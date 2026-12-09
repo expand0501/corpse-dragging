@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<!-- Corpse Dragging by Expand - MCM -->
+<string_table>
+	<string id="ui_mcm_menu_corpse_dragging">
+		<text>Corpse Dragging</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_title">
+		<text>Corpse Dragging</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_author">
+		<text>by Expand</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_main_title">
+		<text>Dragging bodies out of camps</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_enabled">
+		<text>Enable corpse dragging</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_enabled_desc">
+		<text>Idle NPCs of a base or camp drag dead stalkers and mutants out of it. Off = nobody drags anything; a body already being dragged is dropped.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_delay">
+		<text>Wait before dragging (s)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_delay_desc">
+		<text>How long a body lies where it fell before anyone drags it. Gives you time to loot or butcher it first. 0 = right away.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_leave_alone">
+		<text>Leave a looted body alone (s)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_leave_alone_desc">
+		<text>After you open a body, NPCs leave it where it is for this long. If it is being dragged at that moment, they let go.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance">
+		<text>Drop distance outside the camp (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
+		<text>How far beyond the edge of the camp the body is left. Bigger = longer drag.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_strength">
+		<text>Pull strength</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_strength_desc">
+		<text>How hard the dragger pulls the body. Higher drags heavier bodies but can make them jerk; lower makes them lag behind or snag. Heavy mutants need more.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_debug_title">
+		<text>Debug</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_debug">
+		<text>Write debug log</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_debug_desc">
+		<text>Writes who drags which body, and why a drag stopped, to the game log with the tag [CDR]. Leave it off unless you are looking for a problem.</text>
+	</string>
+</string_table>

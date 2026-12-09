@@ -1,0 +1,21 @@
+-- Corpse Dragging by Expand - MCM menu. Defaults and reading: cdr_settings.script.
+
+function on_mcm_load()
+	local d = cdr_settings.defaults
+	return {
+		id = cdr_settings.MCM_ID, sh = true, gr = {
+			{ id = "title", type = "slide", link = "ui_options_slider_radio", text = "ui_mcm_corpse_dragging_title", size = {512, 50}, spacing = 20 },
+			{ id = "author", type = "desc", text = "ui_mcm_corpse_dragging_author", clr = {255, 160, 160, 160} },
+
+			{ id = "main_title", type = "title", text = "ui_mcm_corpse_dragging_main_title", align = "l", clr = {255, 200, 200, 200} },
+			{ id = "enabled", type = "check", val = 1, def = d.enabled },
+			{ id = "delay", type = "track", val = 2, min = 0, max = 600, step = 5, def = d.delay, prec = 0 },
+			{ id = "leave_alone", type = "track", val = 2, min = 30, max = 1800, step = 30, def = d.leave_alone, prec = 0 },
+			{ id = "drop_distance", type = "track", val = 2, min = 5, max = 50, step = 1, def = d.drop_distance, prec = 0 },
+			{ id = "strength", type = "track", val = 2, min = 0.5, max = 4, step = 0.25, def = d.strength, prec = 2 },
+
+			{ id = "debug_title", type = "title", text = "ui_mcm_corpse_dragging_debug_title", align = "l", clr = {255, 200, 200, 200} },
+			{ id = "debug", type = "check", val = 1, def = d.debug },
+		}
+	}
+end

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<!-- Corpse Dragging by Expand - MCM -->
+<string_table>
+	<string id="ui_mcm_menu_corpse_dragging">
+		<text>Corpse Dragging</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_title">
+		<text>Corpse Dragging</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_author">
+		<text>Автор: Expand</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_main_title">
+		<text>Вытаскивание тел из лагерей</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_enabled">
+		<text>Включить вытаскивание тел</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_enabled_desc">
+		<text>Свободные NPC базы или лагеря вытаскивают из него тела мёртвых сталкеров и мутантов. Выключено: никто ничего не таскает, тело, которое тащат сейчас, бросают.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_delay">
+		<text>Ожидание перед вытаскиванием (с)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_delay_desc">
+		<text>Сколько тело лежит там, где упало, прежде чем его начнут тащить. Время, чтобы успеть обыскать или разделать. 0 = сразу.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_leave_alone">
+		<text>Не трогать обыскиваемое тело (с)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_leave_alone_desc">
+		<text>После того как вы открыли тело, NPC не трогают его это время. Если его в этот момент тащат, его бросают.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance">
+		<text>Расстояние выброса за лагерем (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
+		<text>На сколько метров за границей лагеря оставляют тело. Больше = дольше тащить.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_strength">
+		<text>Сила тяги</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_strength_desc">
+		<text>С какой силой тащат тело. Больше: тяжёлые тела идут легче, но дёргаются; меньше: тело отстаёт или цепляется. Тяжёлым мутантам нужно больше.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_debug_title">
+		<text>Отладка</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_debug">
+		<text>Писать отладочный лог</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_debug_desc">
+		<text>Пишет в лог игры с тегом [CDR], кто какое тело тащит и почему перестал. Включайте только при поиске проблем.</text>
+	</string>
+</string_table>

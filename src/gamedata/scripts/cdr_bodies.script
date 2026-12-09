@@ -1,0 +1,189 @@
+-- Corpse Dragging by Expand - which bodies may be dragged, who is dragging what, where to drop it.
+-- Plain tables keyed by object id, rebuilt on every game load. Nothing here runs per frame.
+
+local NO_VERTEX = 4294967295
+local STALE_JOB_MS = 3000          -- the current drag counts as dead when its NPC has not reported for this long
+local FAIL_COOLOFF_MS = 120000     -- a failed body is left alone for this long
+local SHELL_MISSING_MS = 30000     -- re-check a body without physics or reachable ground after this long
+local CLAIM_MS = 150000
+local DEFAULT_CAMP_RADIUS = 50
+local RING_POINTS = 16
+
+local cos, sin, pi = math.cos, math.sin, math.pi
+
+local dead_since, first_seen, skip_until, claim_npc, claim_ms
+local job_npc, job_ms
+
+local function reset_state()
+	dead_since, first_seen, skip_until, claim_npc, claim_ms = {}, {}, {}, {}, {}
+	job_npc, job_ms = nil, nil
+end
+reset_state()
+
+-- Camps: the NPC's smart terrain is a base, or has a campfire. Direct lookups, no scans.
+function camp_of(npc)
+	local smart = xr_gulag.get_npc_smart(npc)
+	if not smart then return end
+	local props = smart.props
+	if props and (tonumber(props.base) or 0) > 0 then return smart end
+	local fires = db.campfire_table_by_smart_names and db.campfire_table_by_smart_names[smart:name()]
+	if fires and next(fires) then return smart end
+end
+
+function camp_radius(smart)
+	return smart.arrive_dist or DEFAULT_CAMP_RADIUS
+end
+
+function skip(id, ms)
+	skip_until[id] = time_global() + ms
+end
+
+function skip_failed(id)
+	skip(id, FAIL_COOLOFF_MS)
+end
+
+-- One drag at a time. Returns false while another NPC is dragging.
+function try_begin(npc_id, now)
+	if job_npc and job_npc ~= npc_id and now - job_ms < STALE_JOB_MS then return false end
+	if job_npc and job_npc ~= npc_id then cdr_pull.stop() end
+	job_npc, job_ms = npc_id, now
+	return true
+end
+
+function touch(npc_id, now)
+	if job_npc == npc_id then job_ms = now end
+end
+
+-- Returns true when npc_id was the current dragger.
+function finish(npc_id)
+	if job_npc ~= npc_id then return false end
+	job_npc, job_ms = nil, nil
+	return true
+end
+
+function is_skipped(id, now)
+	local until_ms = skip_until[id]
+	return until_ms ~= nil and now < until_ms
+end
+
+function claim(body_id, npc_id)
+	claim_npc[body_id], claim_ms[body_id] = npc_id, time_global()
+end
+
+function release(body_id, npc_id)
+	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_ms[body_id] = nil, nil end
+end
+
+local function is_task_target(id)
+	local task = axr_task_manager
+	if not task then return false end
+	if task.hostages_by_id and task.hostages_by_id[id] then return true end
+	if task.bounties_by_id then
+		for _, npc_id in pairs(task.bounties_by_id) do
+			if npc_id == id then return true end
+		end
+	end
+	return false
+end
+
+-- Can this NPC drag this body now? Returns the level vertex to walk to, or nil.
+function check_body(npc, smart, body, now)
+	if not body then return end
+	local id = body:id()
+	if db.actor and id == db.actor:id() then return end
+	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return end
+
+	local until_ms = skip_until[id]
+	if until_ms and now < until_ms then return end
+	local owner = claim_npc[id]
+	if owner and owner ~= npc:id() and now - claim_ms[id] < CLAIM_MS then return end
+
+	local pos = body:position()
+	local sp = smart.position
+	local radius = camp_radius(smart)
+	local dx, dz = pos.x - sp.x, pos.z - sp.z
+	if dx * dx + dz * dz > radius * radius then return end
+
+	if get_object_story_id(id) or is_task_target(id) then
+		skip(id, SHELL_MISSING_MS)
+		return
+	end
+
+	local since = dead_since[id] or first_seen[id]
+	if not since then
+		first_seen[id] = now
+		return
+	end
+	if now - since < cdr_settings.get().delay_ms then return end
+
+	if not body:get_physics_shell() then
+		skip(id, SHELL_MISSING_MS)
+		return
+	end
+
+	local vertex = level.vertex_id(pos)
+	if vertex >= NO_VERTEX or level.vertex_position(vertex):distance_to_sqr(pos) > 16 then
+		vertex = body:level_vertex_id()
+	end
+	if not npc:accessible(vertex) then
+		skip(id, SHELL_MISSING_MS)
+		return
+	end
+	return vertex
+end
+
+-- Walkable points on a ring outside the camp, nearest to the body first.
+function drop_vertices(npc, smart, body_pos)
+	local sp = smart.position
+	local radius = camp_radius(smart)
+	local ring = radius + cdr_settings.get().drop_distance
+	local point = vector()
+	local found, n = {}, 0
+	for k = 0, RING_POINTS - 1 do
+		local angle = k * 2 * pi / RING_POINTS
+		point:set(sp.x + ring * cos(angle), sp.y, sp.z + ring * sin(angle))
+		local vertex = level.vertex_id(point)
+		if vertex < NO_VERTEX then
+			local vp = level.vertex_position(vertex)
+			local ex, ez = vp.x - point.x, vp.z - point.z
+			local cx, cz = vp.x - sp.x, vp.z - sp.z
+			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex) then
+				n = n + 1
+				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos) }
+			end
+		end
+	end
+	table.sort(found, function(a, b) return a.dist < b.dist end)
+	local vertices = {}
+	for i = 1, n do vertices[i] = found[i].vertex end
+	return vertices
+end
+
+local function on_death(victim)
+	if victim then dead_since[victim:id()] = time_global() end
+end
+
+-- The player opened the body: leave it alone for a while, and let go if it is being dragged.
+local function on_use(npc, who)
+	if not npc or not who or not db.actor or who:id() ~= db.actor:id() or npc:alive() then return end
+	skip(npc:id(), cdr_settings.get().leave_alone_ms)
+end
+
+local function on_unregister(se_obj)
+	local id = se_obj and se_obj.id
+	if not id then return end
+	dead_since[id], first_seen[id], skip_until[id], claim_npc[id], claim_ms[id] = nil, nil, nil, nil, nil
+end
+
+local function on_first_update()
+	reset_state()
+	cdr_pull.stop()
+end
+
+function on_game_start()
+	RegisterScriptCallback("npc_on_death_callback", on_death)
+	RegisterScriptCallback("monster_on_death_callback", on_death)
+	RegisterScriptCallback("npc_on_use", on_use)
+	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
+	RegisterScriptCallback("actor_on_first_update", on_first_update)
+end

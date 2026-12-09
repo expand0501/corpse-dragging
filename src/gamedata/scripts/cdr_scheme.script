@@ -1,0 +1,253 @@
+-- Corpse Dragging by Expand - the NPC behaviour (a GOAP scheme, loaded like vanilla's corpse_detection).
+-- An idle NPC of a base or camp that sees an old body inside it walks to the body, drags it out past the camp
+-- radius with cdr_pull, drops it and goes back to normal behaviour.
+-- Idle NPCs run a cheap check once per second (the throttle is in evaluate); all others answer "no" at once.
+
+EVAL_ID = 7340101
+ACT_ID = 7340102
+
+local CHECK_MS = 1000
+local APPROACH_LIMIT_MS = 60000
+local DRAG_LIMIT_MS = 90000
+local GRAB_DIST = 1.6        -- m
+local ARRIVE_DIST = 2.5      -- m from the drop point
+local PROGRESS_MS = 8000     -- the dragger must have moved at least PROGRESS_DIST between two checks
+local PROGRESS_DIST = 1.0
+local SEND_MS = 1000
+local LOOK_MS = 500
+local HAND_HEIGHT = 0.4
+
+local sqrt = math.sqrt
+
+local function end_job(npc, st, failed)
+	local job = st.job
+	if not job then return end
+	st.job = nil
+	if cdr_bodies.finish(npc:id()) then cdr_pull.stop() end
+	cdr_bodies.release(job.body_id, npc:id())
+	if failed then cdr_bodies.skip_failed(job.body_id) end
+end
+
+local function abort(npc, st, why, failed)
+	cdr_settings.log("%s (%d) gave up on body %s: %s", npc:name(), npc:id(), tostring(st.job and st.job.body_id), why)
+	end_job(npc, st, failed)
+end
+
+local function may_work(npc)
+	return npc:alive() and not IsWounded(npc) and not npc:best_enemy() and not xr_danger.has_danger(npc)
+		and not xr_conditions.surge_started()
+end
+
+----------------------------------------------------------------------------------------------------------------------
+-- Evaluator: true while this NPC has a job, or when it has just found one.
+----------------------------------------------------------------------------------------------------------------------
+class "eva_cdr" (property_evaluator)
+function eva_cdr:__init(npc, name, storage) super(nil, name)
+	self.st = storage
+end
+
+function eva_cdr:evaluate()
+	local npc = self.object
+	local st = self.st
+	local tg = time_global()
+
+	local job = st.job
+	if job then
+		if may_work(npc) and tg <= job.deadline then return true end
+		end_job(npc, st, false)
+		return false
+	end
+
+	if not cdr_settings.get().enabled or not npc:alive() then return false end
+	if tg < st.next_check then return false end
+	st.next_check = tg + CHECK_MS + math.random(0, 250)
+
+	if not may_work(npc) or npc:has_info("npcx_is_companion") then return false end
+	local id = npc:id()
+	local storage = db.storage[id]
+	local scheme = storage and storage.active_scheme
+	if scheme == "camper" or scheme == "sleeper" then return false end
+	if get_object_story_id(id) then return false end
+
+	local smart = cdr_bodies.camp_of(npc)
+	if not smart then return false end
+
+	for visible in npc:memory_visible_objects() do
+		local body = visible and visible:object()
+		if body then
+			local vertex = cdr_bodies.check_body(npc, smart, body, tg)
+			if vertex then
+				local drops = cdr_bodies.drop_vertices(npc, smart, body:position())
+				if #drops == 0 then
+					cdr_bodies.skip_failed(body:id())
+				elseif cdr_bodies.try_begin(id, tg) then
+					st.job = {
+						body_id = body:id(), vertex = vertex, drops = drops, drop_i = 1, phase = "approach",
+						deadline = tg + APPROACH_LIMIT_MS, next_send = 0, next_look = 0,
+					}
+					cdr_bodies.claim(body:id(), id)
+					cdr_settings.log("%s (%d) goes to body %d (%s), %d drop points", npc:name(), id, body:id(),
+						body:section(), #drops)
+					return true
+				end
+				return false
+			end
+		end
+	end
+	return false
+end
+
+----------------------------------------------------------------------------------------------------------------------
+-- Action
+----------------------------------------------------------------------------------------------------------------------
+class "act_cdr" (action_base)
+function act_cdr:__init(npc, name, storage) super(nil, name)
+	self.st = storage
+end
+
+function act_cdr:initialize()
+	action_base.initialize(self)
+	local npc = self.object
+	npc:set_desired_position()
+	npc:set_desired_direction()
+	npc:set_path_type(game_object.level_path)
+	state_mgr.set_state(npc, "walk_noweap")
+	local job = self.st.job
+	if job then utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging") end
+end
+
+function act_cdr:execute()
+	action_base.execute(self)
+	local npc, st = self.object, self.st
+	local job = st.job
+	if not job then return end
+
+	local tg = time_global()
+	cdr_bodies.touch(npc:id(), tg)
+
+	local body = level.object_by_id(job.body_id)
+	if not body or body:alive() then return abort(npc, st, "body gone", true) end
+	if cdr_bodies.is_skipped(job.body_id, tg) then return abort(npc, st, "player opened the body", false) end
+
+	local npos = npc:position()
+
+	if job.phase == "approach" then
+		if npos:distance_to(body:position()) <= GRAB_DIST then
+			local ok, why = cdr_pull.start(body, npos.x, npos.y + HAND_HEIGHT, npos.z)
+			if not ok then return abort(npc, st, why, true) end
+			job.phase = "drag"
+			job.deadline = tg + DRAG_LIMIT_MS
+			job.check_ms = tg + PROGRESS_MS
+			job.next_send = 0
+			job.next_look = 0
+			job.check_pos = vector():set(npos)
+			cdr_settings.log("%s (%d) grabbed body %d", npc:name(), npc:id(), job.body_id)
+		elseif tg >= job.next_send then
+			job.next_send = tg + SEND_MS
+			utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging")
+		end
+		return
+	end
+
+	local drop = job.drops[job.drop_i]
+	local dpos = level.vertex_position(drop)
+	local dx, dz = dpos.x - npos.x, dpos.z - npos.z
+	local len = sqrt(dx * dx + dz * dz)
+	if len <= ARRIVE_DIST then
+		cdr_settings.log("%s (%d) dropped body %d", npc:name(), npc:id(), job.body_id)
+		return end_job(npc, st, false)
+	end
+
+	if tg >= job.next_send then
+		job.next_send = tg + SEND_MS
+		npc:set_dest_level_vertex_id(drop)
+	end
+	if tg >= job.next_look then
+		job.next_look = tg + LOOK_MS
+		state_mgr.set_state(npc, "walk_noweap", nil, nil, { look_position = body:position() })
+	end
+	if tg >= job.check_ms then
+		job.check_ms = tg + PROGRESS_MS
+		if npos:distance_to(job.check_pos) < PROGRESS_DIST then
+			job.drop_i = job.drop_i + 1
+			if not job.drops[job.drop_i] then return abort(npc, st, "no way out", true) end
+			job.next_send = 0
+		end
+		job.check_pos:set(npos)
+	end
+
+	local ok, why = cdr_pull.update(npc, dx / len, dz / len)
+	if not ok then return abort(npc, st, why, true) end
+end
+
+function act_cdr:finalize()
+	action_base.finalize(self)
+	end_job(self.object, self.st, false)
+end
+
+----------------------------------------------------------------------------------------------------------------------
+-- Binder (same shape as vanilla's generic schemes)
+----------------------------------------------------------------------------------------------------------------------
+function setup_generic_scheme(npc, ini, scheme, section, stype, temp)
+	xr_logic.assign_storage_and_bind(npc, ini, "corpse_dragging", section, temp)
+end
+
+function add_to_binder(npc, char_ini, scheme, section, st, temp)
+	if not npc then return end
+	local manager = npc:motivation_action_manager()
+	if not manager then return end
+
+	if npc:section() == "actor_visual_stalker" or character_community(npc) == "zombied" or not npc:alive() then
+		manager:add_evaluator(EVAL_ID, property_evaluator_const(false))
+		temp.needs_configured = false
+		return
+	end
+
+	st.next_check = 0
+	local wp = world_property
+	local evaluator = eva_cdr(npc, "eval_corpse_dragging", st)
+	temp.action = act_cdr(npc, "action_corpse_dragging", st)
+	if not evaluator or not temp.action then return end
+	manager:add_evaluator(EVAL_ID, evaluator)
+
+	temp.action:add_precondition(wp(EVAL_ID, true))
+	temp.action:add_precondition(wp(stalker_ids.property_alive, true))
+	temp.action:add_precondition(wp(stalker_ids.property_enemy, false))
+	temp.action:add_precondition(wp(stalker_ids.property_danger, false))
+	temp.action:add_effect(wp(EVAL_ID, false))
+	manager:add_action(ACT_ID, temp.action)
+end
+
+function configure_actions(npc, ini, scheme, section, stype, temp)
+	if not npc then return end
+	local manager = npc:motivation_action_manager()
+	if not manager or not temp.action then return end
+
+	local wp = world_property
+	if _G.schemes["gather_items"] then
+		temp.action:add_precondition(wp(xr_gather_items.evaid, false))
+	end
+	temp.action:add_precondition(wp(xr_evaluators_id.wounded_exist, false))
+	if _G.schemes["corpse_detection"] then
+		temp.action:add_precondition(wp(xr_evaluators_id.corpse_exist, false))
+	end
+	temp.action:add_precondition(wp(xr_evaluators_id.stohe_meet_base + 1, false))
+	temp.action:add_precondition(wp(xr_evaluators_id.sidor_wounded_base, false))
+	temp.action:add_precondition(wp(xr_evaluators_id.abuse_base, false))
+
+	local yields = { xr_actions_id.state_mgr + 2, xr_actions_id.alife }
+	for i = 1, #yields do
+		local action = manager:action(yields[i])
+		if action then action:add_precondition(wp(EVAL_ID, false)) end
+	end
+end
+
+function reset_generic_scheme(npc, scheme, section, stype, st)
+end
+
+function npc_add_precondition(action)
+	if not action then return end
+	action:add_precondition(world_property(EVAL_ID, false))
+end
+
+LoadScheme("cdr_scheme", "corpse_dragging", modules.stype_stalker)

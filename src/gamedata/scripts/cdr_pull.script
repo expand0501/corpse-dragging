@@ -1,0 +1,93 @@
+-- Corpse Dragging by Expand - pulls one ragdoll toward a point behind a walking NPC.
+-- Only the dragger's action calls update(), once per frame while a drag runs; nothing runs otherwise.
+-- Quark engine: physics_shell has no get_mass, so the body mass is summed from its elements.
+
+local STIFFNESS = 60         -- spring, acceleration per metre
+local DAMPING = 12           -- acceleration per m/s of the held part
+local MAX_ACCEL = 45         -- cap, times the strength setting
+local TRAIL = 0.9            -- m, pull point behind the NPC (against its travel direction)
+local ANCHOR_HEIGHT = 0.4    -- m above the NPC's feet
+local BREAK_DIST = 3.5       -- m, the body counts as snagged when the held part is this far from the pull point
+local PHYSICS_STEP_MS = 10   -- a force lasts one physics step, so scale it by frame time
+local MAX_FRAME_MS = 50
+
+local sqrt, min = math.sqrt, math.min
+
+local held_id, held_section, part, held_mass, last_ms
+local velocity
+
+function is_active()
+	return held_id ~= nil
+end
+
+function stop()
+	held_id, held_section, part, held_mass, last_ms = nil, nil, nil, nil, nil
+end
+
+local function shell_of(body)
+	local shell = body and body:get_physics_shell()
+	if shell and shell:get_elements_number() > 0 then return shell end
+end
+
+-- Grab the body part nearest to (x, y, z). Returns true, or false and a reason.
+function start(body, x, y, z)
+	local shell = shell_of(body)
+	if not shell then return false, "no physics" end
+
+	local mass, best, best_dist = 0, 0, nil
+	for i = 0, shell:get_elements_number() - 1 do
+		local element = shell:get_element_by_order(i)
+		mass = mass + element:get_mass()
+		local transform = element:global_transform() -- keeps the matrix alive while .c is read
+		local c = transform.c
+		local dist = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) + (c.z - z) * (c.z - z)
+		if not best_dist or dist < best_dist then
+			best, best_dist = i, dist
+		end
+	end
+	if mass <= 0 then return false, "no mass" end
+
+	held_id, held_section, part, held_mass, last_ms = body:id(), body:section(), best, mass, nil
+	if not velocity then velocity = vector() end
+	return true
+end
+
+-- One frame of pull. (dir_x, dir_z) = unit travel direction of the NPC. Returns true, or false and a reason.
+function update(npc, dir_x, dir_z)
+	if not held_id then return false, "not holding" end
+
+	local body = level.object_by_id(held_id)
+	if not body or body:alive() or body:section() ~= held_section then return false, "body gone" end
+	local shell = shell_of(body)
+	if not shell or part >= shell:get_elements_number() then return false, "physics gone" end
+	local element = shell:get_element_by_order(part)
+	if not element then return false, "physics gone" end
+
+	local now = time_global()
+	local previous = last_ms
+	last_ms = now
+	if not previous then return true end
+	local dt = min(now - previous, MAX_FRAME_MS)
+	if dt <= 0 then return true end
+
+	local pos = npc:position()
+	local ax, ay, az = pos.x - dir_x * TRAIL, pos.y + ANCHOR_HEIGHT, pos.z - dir_z * TRAIL
+	local transform = element:global_transform()
+	local at = transform.c
+	local dx, dy, dz = ax - at.x, ay - at.y, az - at.z
+	if dx * dx + dy * dy + dz * dz > BREAK_DIST * BREAK_DIST then return false, "snagged" end
+
+	element:get_linear_vel(velocity)
+	local fx = dx * STIFFNESS - velocity.x * DAMPING
+	local fy = dy * STIFFNESS - velocity.y * DAMPING
+	local fz = dz * STIFFNESS - velocity.z * DAMPING
+
+	local strength = cdr_settings.get().strength
+	local accel = sqrt(fx * fx + fy * fy + fz * fz)
+	local scale = strength
+	if accel > MAX_ACCEL then scale = MAX_ACCEL * strength / accel end
+	scale = scale * held_mass * dt / PHYSICS_STEP_MS
+
+	element:apply_force(fx * scale, fy * scale, fz * scale)
+	return true
+end
