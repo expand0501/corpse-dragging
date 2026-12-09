@@ -60,6 +60,7 @@ Quark's `physics_shell` has no `get_mass`; sum `element:get_mass()` instead.
 - 0.2.2 tested by Expand 2026-12-09: works. Drag stall of 0.2.1 gone.
 - 0.2.4 untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, simultaneous drags; a walker once lost its drag ~9 s in (see the debug `takeover state:` line). MCM debug description is slightly outdated (aborts are always logged).
 - 0.2.3 test: do the logged ground materials match `ROAD_WORDS`; does the body leave roads.
-- Custom drag animation (.omf) and whether a root-motion animation follows the engine path.
+- Custom drag animation: `cdr_drag.omf` built (motion `cdr_drag_walk_0`, notes in `docs
+otes.md`), not wired to `cdr_scheme` yet; open: whether a root-motion animation follows the engine path.
 - Dead companions: the revival-system mod revives only the player, so no exclusion is needed.
 - Public or private GitHub repository.
