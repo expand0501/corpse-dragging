@@ -15,7 +15,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Interruption | combat, danger, dragger hurt, snagged body, or the player opens the body's loot window: body dropped | **fixed** |
 | Simultaneous drags | one | **fixed** (script) |
 | Offline bodies | nothing happens | **fixed** |
-| Pull strength | default 2.0 (found by Expand's test), slider | **MCM** |
+| Pull strength | default 1.0 (Expand saw less jitter than at 2.0, 2026-12-10), slider | **MCM** |
 
 - Per-frame ragdoll pull approved, only while a drag is running, for one dragger and one body.
 - No custom engine: the engine's NPC capture has no script export, so the drag is forces on the ragdoll.
@@ -23,7 +23,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 
 ## State
 
-0.2.5: drag animation wired in `cdr_scheme` (`add_animation("cdr_drag_walk_0", true, true)` when the drag starts, restarted when `animation_count() == 0`, cleared in `end_job`); MCM `animation` (default on). UNTESTED in game, incl. models that do not use `stalker_animation.omf`.
+0.2.5: drag animation wired in `cdr_scheme` (`add_animation("cdr_drag_walk_0", true, false)` (movement controller OFF: ON froze the NPC) when the drag starts, restarted when `animation_count() == 0`, cleared in `end_job`); MCM `animation` (default on). Working copy after 0.2.5 (unreleased, needs 0.2.6; 2026-12-10 evening: drag state `DRAG_STATE = "sneak_no_wpn"` + `look_position` makes the NPC walk backward facing the body (head <= 57 degrees, verified by log, Expand confirmed in clips); pull holds the chest (`cdr_pull` `GRAB_BONES = bip01_spine1`; Expand: least jitter, body lies legs trailing), pull point 0.35 m high / 0.6 m in front of the NPC's facing, filtered 150 ms, MCM `strength` default 1.0, damping 20, light limb damping (`docs/history.md` 'Grip decision'); looters kept away by the vanilla flag `corpse_already_selected`; open: arms reaching down to the corpse needs a new `cdr_drag_walk_0` on `cr_walk_back_0` (aim arm bones in Blender with matrix assignment, not Euler), then 0.2.6 checks and release): motion rebuilt on `cr_walk_fwd_0` (crouch walk) after Expand saw legs/torso 180 degrees apart and no movement; autotest `drag` passes with it, Expand has not yet judged the look. UNTESTED: other models that do not use `stalker_animation.omf`. Same working copy: vanilla meet action yields to a drag (decision: block meet). Details: `docs/history.md` 2026-12-10.
 0.2.4: fixes only: `is_road` passes 4 args to `level.pick_material` (0.2.3 could never start a drag); scheme has no `corpse_exist = false` precondition (vanilla looting pre-empted it), weight 0.1, approach re-sends `walk_noweap`; log `printf` fixed. Autotest suite `cdr` passes except `wait_loot` (UNCLEAR). Not yet tested by Expand.
 0.2.3: drop points sorted soft ground first (`is_road` in `cdr_bodies`, `level.pick_material`, MCM `off_road`); road word list is a guess, check the `[CDR] ground material` log lines.
 0.2.2 (2026-12-09): vision check dropped, nearest idle NPC is assigned (`cdr_bodies.pick`); mutant `has_loot` error fixed; early drag ends always logged with `[CDR]`. Expand's test of 0.2.1: one NPC dropped the body after 1-2 m, cause unknown (no log lines, debug was off): re-test and read the `[CDR]` lines.
@@ -59,8 +59,8 @@ Quark's `physics_shell` has no `get_mass`; sum `element:get_mass()` instead.
 ## Open items
 
 - 0.2.2 tested by Expand 2026-12-09: works. Drag stall of 0.2.1 gone.
-- 0.2.4 untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, simultaneous drags; a walker once lost its drag ~9 s in (see the debug `takeover state:` line). MCM debug description is slightly outdated (aborts are always logged).
+- 0.2.4 untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, simultaneous drags; the walker losing its drag to the `meet` scheme is fixed in the working copy (meet action yields to a drag, Expand's choice 2026-12-10; `drag_walker` 4/4); check in play that the use-key dialog with a dragger still works. MCM debug description is slightly outdated (aborts are always logged).
 - 0.2.3 test: do the logged ground materials match `ROAD_WORDS`; does the body leave roads.
-- Custom drag animation: `cdr_drag.omf` built (motion `cdr_drag_walk_0`, notes in `docs/notes.md`), wired in 0.2.5; open: does it follow the path, and does every stalker model have the motion.
+- Custom drag animation: `cdr_drag.omf` built (motion `cdr_drag_walk_0`, notes in `docs/notes.md`), wired in 0.2.5; open: Expand to judge the look of the crouch pose, and does every stalker model have the motion (it follows the path: autotest `drag`).
 - Dead companions: the revival-system mod revives only the player, so no exclusion is needed.
 - Public or private GitHub repository.

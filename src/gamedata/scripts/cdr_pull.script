@@ -3,25 +3,31 @@
 -- Quark engine: physics_shell has no get_mass, so the body mass is summed from its elements.
 
 local STIFFNESS = 60         -- spring, acceleration per metre
-local DAMPING = 12           -- acceleration per m/s of the held part
+local DAMPING = 20           -- acceleration per m/s of the held part
 local MAX_ACCEL = 45         -- cap, times the strength setting
-local TRAIL = 0.9            -- m, pull point behind the NPC (against its travel direction)
-local ANCHOR_HEIGHT = 0.4    -- m above the NPC's feet
+local TRAIL = 0.6            -- m, pull point in front of the NPC's facing (it walks backward, facing the body)
+local SMOOTH_MS = 150        -- time constant of the filter on the pull point: takes the step bob out of the target
+local ANCHOR_HEIGHT = 0.35   -- m above the NPC's feet
 local BREAK_DIST = 3.5       -- m, the body counts as snagged when the held part is this far from the pull point
+local LIMB_DAMPING = 3       -- acceleration per m/s on every part that is not held: calms the flailing limbs
+local GRAB_BONES = { "bip01_spine1" } -- held by the chest: least jitter (limbs fight their joint limits); the pull point stays low so the body keeps lying, legs trailing
 local PHYSICS_STEP_MS = 10   -- a force lasts one physics step, so scale it by frame time
 local MAX_FRAME_MS = 50
 
 local sqrt, min = math.sqrt, math.min
 
-local held_id, held_section, part, held_mass, last_ms
-local velocity
+local held_id, held_section, held, held_mass, last_ms -- held: element orders pulled, the force is shared
+local velocity, limb_velocity, masses
+local sx, sy, sz -- filtered pull point
+local pvx, pvy, pvz, log_ms, jit_sum, jit_n, dist_max -- debug: jiggle metric (mean change of the held part's velocity per frame)
 
 function is_active()
 	return held_id ~= nil
 end
 
 function stop()
-	held_id, held_section, part, held_mass, last_ms = nil, nil, nil, nil, nil
+	held_id, held_section, held, held_mass, last_ms, masses = nil, nil, nil, nil, nil, nil
+	pvx, log_ms, sx = nil, nil, nil
 end
 
 local function shell_of(body)
@@ -34,21 +40,39 @@ function start(body, x, y, z)
 	local shell = shell_of(body)
 	if not shell then return false, "no physics" end
 
+	local arms = {} -- global positions of the arm elements (an element has no bone id; match by position)
+	for _, name in ipairs(GRAB_BONES) do
+		local id = body:get_bone_id(name)
+		local arm = id and id >= 0 and shell:get_element_by_bone_id(id)
+		if arm then
+			local c = arm:global_transform().c
+			arms[#arms + 1] = { c.x, c.y, c.z }
+		end
+	end
 	local mass, best, best_dist = 0, 0, nil
+	local arm_parts = {}
+	masses = {}
 	for i = 0, shell:get_elements_number() - 1 do
 		local element = shell:get_element_by_order(i)
-		mass = mass + element:get_mass()
+		local m = element:get_mass()
+		masses[i] = m
+		mass = mass + m
 		local transform = element:global_transform() -- keeps the matrix alive while .c is read
 		local c = transform.c
 		local dist = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) + (c.z - z) * (c.z - z)
 		if not best_dist or dist < best_dist then
 			best, best_dist = i, dist
 		end
+		for _, p in ipairs(arms) do
+			if (c.x - p[1]) ^ 2 + (c.y - p[2]) ^ 2 + (c.z - p[3]) ^ 2 < 1e-6 then arm_parts[#arm_parts + 1] = i end
+		end
 	end
 	if mass <= 0 then return false, "no mass" end
 
-	held_id, held_section, part, held_mass, last_ms = body:id(), body:section(), best, mass, nil
-	if not velocity then velocity = vector() end
+	held_id, held_section, held, held_mass, last_ms = body:id(), body:section(), arm_parts, mass, nil
+	if #held == 0 then held[1] = best end
+	cdr_settings.log("pull: holding %d part(s): %s of %d elements", #held, #arm_parts > 0 and "the chest" or "the nearest part", shell:get_elements_number())
+	if not velocity then velocity, limb_velocity = vector(), vector() end
 	return true
 end
 
@@ -59,9 +83,8 @@ function update(npc, dir_x, dir_z)
 	local body = level.object_by_id(held_id)
 	if not body or body:alive() or body:section() ~= held_section then return false, "body gone" end
 	local shell = shell_of(body)
-	if not shell or part >= shell:get_elements_number() then return false, "physics gone" end
-	local element = shell:get_element_by_order(part)
-	if not element then return false, "physics gone" end
+	if not shell then return false, "physics gone" end
+	local count = shell:get_elements_number()
 
 	local now = time_global()
 	local previous = last_ms
@@ -71,23 +94,72 @@ function update(npc, dir_x, dir_z)
 	if dt <= 0 then return true end
 
 	local pos = npc:position()
-	local ax, ay, az = pos.x - dir_x * TRAIL, pos.y + ANCHOR_HEIGHT, pos.z - dir_z * TRAIL
-	local transform = element:global_transform()
-	local at = transform.c
-	local dx, dy, dz = ax - at.x, ay - at.y, az - at.z
-	if dx * dx + dy * dy + dz * dz > BREAK_DIST * BREAK_DIST then return false, "snagged" end
+	-- the body sits where the NPC faces (it walks backward looking at the corpse); the path direction is only a fallback
+	local face = npc:direction()
+	local fl = face and sqrt(face.x * face.x + face.z * face.z) or 0
+	local ux, uz = -dir_x, -dir_z
+	if fl > 0.3 then ux, uz = face.x / fl, face.z / fl end
+	local tx, ty, tz = pos.x + ux * TRAIL, pos.y + ANCHOR_HEIGHT, pos.z + uz * TRAIL
+	if sx then
+		local a = 1 - math.exp(-dt / SMOOTH_MS)
+		sx, sy, sz = sx + (tx - sx) * a, sy + (ty - sy) * a, sz + (tz - sz) * a
+	else
+		sx, sy, sz = tx, ty, tz
+	end
+	local ax, ay, az = sx, sy, sz
+	local settings = cdr_settings.get()
+	local share = settings.strength / #held * held_mass * dt / PHYSICS_STEP_MS
 
-	element:get_linear_vel(velocity)
-	local fx = dx * STIFFNESS - velocity.x * DAMPING
-	local fy = dy * STIFFNESS - velocity.y * DAMPING
-	local fz = dz * STIFFNESS - velocity.z * DAMPING
+	for h = 1, #held do
+		if held[h] >= count then return false, "physics gone" end
+		local element = shell:get_element_by_order(held[h])
+		if not element then return false, "physics gone" end
+		local at = element:global_transform().c
+		local dx, dy, dz = ax - at.x, ay - at.y, az - at.z
+		local d2 = dx * dx + dy * dy + dz * dz
+		if d2 > BREAK_DIST * BREAK_DIST then return false, "snagged" end
 
-	local strength = cdr_settings.get().strength
-	local accel = sqrt(fx * fx + fy * fy + fz * fz)
-	local scale = strength
-	if accel > MAX_ACCEL then scale = MAX_ACCEL * strength / accel end
-	scale = scale * held_mass * dt / PHYSICS_STEP_MS
+		element:get_linear_vel(velocity)
+		local fx = dx * STIFFNESS - velocity.x * DAMPING
+		local fy = dy * STIFFNESS - velocity.y * DAMPING
+		local fz = dz * STIFFNESS - velocity.z * DAMPING
 
-	element:apply_force(fx * scale, fy * scale, fz * scale)
+		if h == 1 and settings.debug then
+			if pvx then
+				local jx, jy, jz = velocity.x - pvx, velocity.y - pvy, velocity.z - pvz
+				jit_sum, jit_n = (jit_sum or 0) + sqrt(jx * jx + jy * jy + jz * jz), (jit_n or 0) + 1
+			end
+			pvx, pvy, pvz = velocity.x, velocity.y, velocity.z
+			local d = sqrt(d2)
+			if not dist_max or d > dist_max then dist_max = d end
+			if not log_ms then log_ms = now + 1000 end
+			if now >= log_ms then
+				log_ms = now + 1000
+				cdr_settings.log("pull: jitter %.3f m/s per frame, held part %.2f m from the anchor (max), speed %.2f m/s",
+					jit_n and jit_n > 0 and jit_sum / jit_n or 0, dist_max or 0, sqrt(velocity.x * velocity.x + velocity.z * velocity.z))
+				jit_sum, jit_n, dist_max = nil, nil, nil
+			end
+		end
+
+		local accel = sqrt(fx * fx + fy * fy + fz * fz)
+		local scale = share
+		if accel > MAX_ACCEL then scale = share * MAX_ACCEL / accel end
+		element:apply_force(fx * scale, fy * scale, fz * scale)
+	end
+
+	local damp = LIMB_DAMPING * dt / PHYSICS_STEP_MS
+	for i = 0, count - 1 do
+		local is_held = false
+		for h = 1, #held do if held[h] == i then is_held = true end end
+		if not is_held then
+			local other = shell:get_element_by_order(i)
+			if other then
+				other:get_linear_vel(limb_velocity)
+				local k = -masses[i] * damp
+				other:apply_force(limb_velocity.x * k, limb_velocity.y * k, limb_velocity.z * k)
+			end
+		end
+	end
+
 	return true
 end

@@ -142,6 +142,8 @@ function check_body(npc, smart, body, now)
 	if is_open(id, now) then return end
 	local owner = claim_npc[id]
 	if owner and owner ~= npc:id() and now < claim_until[id] then return end
+	local bs = db.storage[id]
+	if bs and bs.corpse_already_selected and bs.corpse_already_selected ~= npc:id() then return end -- another NPC is going to loot it
 
 	local pos = body:position()
 	local sp = smart.position

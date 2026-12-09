@@ -16,10 +16,11 @@ local PROGRESS_DIST = 1.0
 local SEND_MS = 1000
 local LOOK_MS = 500
 local HAND_HEIGHT = 0.4
-local ANIM = "cdr_drag_walk_0" -- motion in cdr_drag.omf; played with the movement controller, so the NPC keeps following its path
+local ANIM = "cdr_drag_walk_0" -- motion in cdr_drag.omf; played WITHOUT the movement controller (with it the motion, which has no root motion, froze the NPC in place: verified by autotest trace, speed 0.00)
 
 local sqrt = math.sqrt
 
+local DRAG_STATE = "sneak_no_wpn" -- crouch walk, danger mental state, weapon strapped
 local function end_job(npc, st, failed)
 	local job = st.job
 	if not job then return end
@@ -27,6 +28,8 @@ local function end_job(npc, st, failed)
 	if job.anim then npc:clear_animations() end
 	if cdr_bodies.finish(npc:id()) then cdr_pull.stop() end
 	cdr_bodies.release(job.body_id, npc:id())
+	local bs = db.storage[job.body_id]
+	if bs and bs.corpse_already_selected == npc:id() then bs.corpse_already_selected = nil end
 	if failed then cdr_bodies.skip_failed(job.body_id) end
 end
 
@@ -78,6 +81,8 @@ function eva_cdr:evaluate()
 			deadline = tg + APPROACH_LIMIT_MS, next_send = 0, next_look = 0,
 		}
 		cdr_bodies.claim(body:id(), id)
+		local bs = db.storage[body:id()]
+		if bs then bs.corpse_already_selected = id end -- vanilla flag (xr_corpse_detection): other NPCs do not pick this body to loot
 		cdr_settings.log("%s (%d) goes to body %d (%s), %d drop points", npc:name(), id, body:id(),
 			body:section(), #drops)
 		return true
@@ -154,7 +159,7 @@ function act_cdr:execute()
 	end
 	if tg >= job.next_look then
 		job.next_look = tg + LOOK_MS
-		state_mgr.set_state(npc, "walk_noweap", nil, nil, { look_position = body:position() })
+		state_mgr.set_state(npc, DRAG_STATE, nil, nil, { look_position = body:position() }) -- danger mental state: the body keeps facing the sight target (engine test 2026-12-10)
 	end
 	if tg >= job.check_ms then
 		job.check_ms = tg + PROGRESS_MS
@@ -166,7 +171,7 @@ function act_cdr:execute()
 		job.check_pos:set(npos)
 	end
 
-	if job.anim and npc:animation_count() == 0 then npc:add_animation(ANIM, true, true) end -- the motion is one cycle: restart it
+	if job.anim and npc:animation_count() == 0 then npc:add_animation(ANIM, true, false) end -- the motion is one cycle: restart it
 	local ok, why = cdr_pull.update(npc, dx / len, dz / len)
 	if not ok then return abort(npc, st, why, true) end
 end
@@ -239,11 +244,12 @@ function configure_actions(npc, ini, scheme, section, stype, temp)
 		temp.action:add_precondition(wp(xr_gather_items.evaid, false))
 	end
 	temp.action:add_precondition(wp(xr_evaluators_id.wounded_exist, false))
-	temp.action:add_precondition(wp(xr_evaluators_id.stohe_meet_base + 1, false))
 	temp.action:add_precondition(wp(xr_evaluators_id.sidor_wounded_base, false))
 	temp.action:add_precondition(wp(xr_evaluators_id.abuse_base, false))
 
-	local yields = { xr_actions_id.state_mgr + 2, xr_actions_id.alife }
+	-- Expand's decision 2026-12-10: the vanilla meet action (greeting the player) yields to a running drag, so the body is
+	-- not dropped when the dragger comes near the player (autotest drag_walker: `meet=true` took over 4 of 7 drags).
+	local yields = { xr_actions_id.state_mgr + 2, xr_actions_id.alife, xr_actions_id.stohe_meet_base + 1 }
 	for i = 1, #yields do
 		local action = manager:action(yields[i])
 		if action then action:add_precondition(wp(EVAL_ID, false)) end
