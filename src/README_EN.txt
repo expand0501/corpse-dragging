@@ -1,4 +1,4 @@
-Corpse Dragging 0.2.5 by Expand
+Corpse Dragging 0.2.6 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. Loot stays on the body.
