@@ -5,7 +5,7 @@
 - The NPC now walks backward facing the body (drag state `sneak_no_wpn` + `look_position`, head turn at most about 57 degrees) and pulls the body by both forearms (strength shared; default pull strength 1.0, less jitter than 2.0).
 - Other NPCs no longer loot the body while it is dragged (vanilla flag `corpse_already_selected`).
 - A dragger no longer loses its drag to the vanilla meet (greeting) action.
-- MCM "Drag animation" is now **off** by default: the custom full-body motion overrides the engine's backward-facing and twisted the body, so the engine's own backward walk is used. The option stays for testing.
+- MCM option "Drag animation" removed (Expand, 2026-12-10): the custom full-body motion overrides the engine's backward-facing and twisted the body, so only the engine's own backward walk is used. `cdr_drag.omf` is no longer played.
 
 ## 0.2.5
 

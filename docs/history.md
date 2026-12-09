@@ -1,5 +1,25 @@
 # Corpse Dragging - history
 
+## Mutant types with animation off 2026-12-10 (working copy after 0.2.5, unreleased)
+
+Profile Claude Test, save claude_test, Quark, live link. Automatic run 20261210-033924 (`mutant_boar`, `mutant_flesh`, `mutant_bloodsucker`, new fixed-victim scenarios; `mutant_dog` also added): PASS 3/3, no Lua errors of ours (the 2 distinct Lua errors / 3 FATAL blocks in the log are base GAMMA's, e.g. `dotmarks_on_before_secondary_action`). Not tested by Expand.
+- Verified: the earlier "mutant dragger walks forward, speed 0.5" was a TEST ARTIFACT. Expand's saved MCM had `corpse_dragging/animation = true` and the `mutant*` scenarios do not override it, so the script animation was on (same FACE numbers as run 022415: speed 0.5, body_vs_move ~0). His clips of run 032749 (03.29-03.32) showed the standing twisted-torso dragger for that reason. With `animation = false` in his MCM: speed 0.95-0.97, body_vs_move 171-180 for boar, flesh and bloodsucker, i.e. the engine backward walk as with stalker bodies.
+- Verified: all three skeletons have `bip01_spine1`: log `pull: holding 1 part(s): the chest of 13 / 11 / 13 elements`.
+- Test bug to fix: the `mutant*` scenarios (and others without an `animation` entry) depend on the saved MCM value; pin `animation=false` in the runner's SCM table.
+- Unknown: the two intermittent `mutant` failures (runs 024345, 025921) were measured with the same saved value (animation on?) and are not yet explained; the earlier `body_vs_move ~0` fix in `cdr_pull.update` (pull point behind the NPC when it walks forward) stays valid for the animation-on case.
+- Untested: dog victim since the MCM change; repeats of the intermittents; looks of the three runs (Expand's clips).
+
+## Mutant drag: body run over by the NPC 2026-12-10 (working copy after 0.2.5, unreleased)
+
+Profile Claude Test, save claude_test, Quark, live link.
+- Expand's clip (02.37.46): the dragged dog hung at the dragger's legs, overlapping them. First guess (dog shorter than a stalker, longer pull distance 0.9 m) was wrong: logged reach 0.75 m dog vs 0.62 m stalker, and trail 0.6 / 0.9 gave the same picture.
+- Verified by the new `FACE` lines in `mutant` plus the `pull: chest in the NPC frame` log: the mutant dragger walks FORWARD (`body_vs_move` ~0, faces away from the corpse, speed 0.5 m/s), the stalker dragger walks backward facing the body (`body_vs_move` 180, speed 0.95). The pull point was placed in front of the NPC's facing, i.e. on the forward path: the NPC ran over the dog (chest 0.15-0.45 m ahead, body root 0.1-0.4 m behind the NPC's feet). Why the mutant case walks forward is unknown.
+- Fix `cdr_pull.update`: the pull point goes in front of the facing only when the facing is against the path (dot < 0); otherwise it goes behind the NPC along the path. Run 20261210-031635 (`mutant`, PASS 2/2): chest ~1.0 m and root 1.5-1.65 m behind the NPC, side offset 0-0.4 m; screenshots taken live during the drag show the dog trailing on the ground clear of the legs. Stalker regression check: run 20261210-032048 (`drag_face_s10`, PASS 8/8): `body_vs_corpse` ~0, `body_vs_move` 180, speed 0.9 m/s, chest 1.4 m ahead, same as before.
+- Mutants also get force x0.5 and limb damping 8 (`MUTANT_FORCE`, `MUTANT_LIMB_DAMPING`): the dog's chest ran 1.4-3.4 m/s with jitter 3-5 m/s per frame at full force, 0.5-1.0 m/s and 2.1-2.8 after. Not tested separately from the direction fix: unknown whether they are still needed.
+- Mutant failures seen on the way (2 of 7 runs, causes not traced, no Lua error of ours): `interrupted (enemy, danger, wound or surge)` (run 024345) and `time limit` with a second dragger that never grabbed (run 025921). UNCLEAR.
+- Debug logging added: `pull: chest in the NPC frame ...` (chest and body root relative to the NPC), runner `mutant` writes `FACE` lines (shared `face_sample`). Expand has not seen the final look.
+- Computer use: the game is granted under the name `AnomalyDX11AVX.exe` only while the process runs (tier full); request it ~1 min after launch, the drag starts ~2.5 min after launch.
+
 ## Grip decision 2026-12-10 (working copy after 0.2.5, unreleased)
 
 Profile Claude Test, Quark, live link. Runs 20261210-021125 and 021837 (`drag_face_s10` x2): 4/4 PASS, no Lua errors.
@@ -8,6 +28,10 @@ Profile Claude Test, Quark, live link. Runs 20261210-021125 and 021837 (`drag_fa
 - Earlier grips (legs: leg jitters; forearms: hands jitter; 0.8 m pull point with the chest: body sat up) are dropped.
 - Two launches died at load (log frozen ~676 KB) with Blender open; a later launch with Blender small loaded fine (cause unverified).
 - Open: 0.2.6 checks (`mutant,interrupt,ground,open_window,wait_loot`, use-key dialog with a dragger), then bump/build. Next session: NPC arm animation (`cdr_drag.omf`).
+
+## 0.2.6 checks 2026-12-10 (working copy after 0.2.5, unreleased)
+
+Profile Claude Test, save claude_test, Quark, live link. Run 20261210-023537 (`mutant,interrupt,ground,open_window,wait_loot`): all 5 PASS (2/2/3/3/2 checks). The 5 engine FATAL blocks in the log are base GAMMA's (`dotmarks_on_before_secondary_action doesn't exist`, verified by triage); no Lua error from a `cdr_*` script (only the load lines match). Automatic run only; not tested by Expand. Untested: use-key dialog with a dragger (needs Expand in play).
 
 ## Drag pose on cr_walk_back_0 + autotest 2026-12-10 (working copy after 0.2.5, unreleased)
 
@@ -80,3 +104,12 @@ Run 20261210-014002 (damping 20, pull point 0.8 m / trail 0.6 m, limb damping 3,
 Expand 2026-12-10: strength 1.0 jittered less than 2.0 (run 014002) -> MCM default strength 1.0 (autotest `defaults_unchanged` updated). Camp NPCs were looting the original body spot while it was dragged (vanilla `xr_corpse_detection` goes to a stored vertex and loots the corpse remotely; `death_manager.create_release_item` also adds items): the drag now sets the vanilla flag `db.storage[body].corpse_already_selected` for its duration (cleared in `end_job`), and `cdr_bodies.check_body` skips bodies another NPC has selected. Run 014638 `drag_face_s10` x2 PASS; the looter case itself is not automated (needs Expand's check in play).
 
 Run 020037 (both forearms held, share of force, strength 1.0): `drag_face_s10` x2 PASS 8/8, no script errors, log `holding 2 part(s): forearms`. Expand's request 2026-12-10: pull by both forearms (done, his clips to judge the jitter) and the NPC extends both hands forward and down towards the corpse (NOT done: needs the animation rebuilt on `cr_walk_back_0` with aimed arm bones; plan below).
+
+## Mutant pull force 1.0 tried 2026-12-10 (run 20261210-034737, profile `Claude Test`, save `claude_test`)
+- Change under test: `MUTANT_FORCE` 0.5 -> 1.0 (animation option already removed). Launch stopped by Expand after `mutant_boar` (PASS 2/2) and the start of `mutant_flesh`; `mutant_bloodsucker` not run.
+- Expand's verdict from two clips (03.49.51, 03.51.44): too much jitter. Verified from the log: chest speed 8-12 m/s, jitter 4.3-8.6 m/s per frame, held part up to 2.3 m from the anchor, chest at times 1.4 m behind the NPC.
+- Result: `MUTANT_FORCE` back to 0.5. Verified: force 1.0 does not fix the distance. Open: the mutant hangs 1.3-1.6 m (chest) from the dragger at force 0.5. Inference (untested): shorten the mutant pull point (`TRAIL` 0.6) or scale it by the chest-to-root distance; `mutant_dog` x10 for the intermittent `mutant` failures not run.
+## Mutant pull point 0.3 m, run 20261210-035658 (profile `Claude Test`, save `claude_test`, working copy after 0.2.5)
+- Change: `MUTANT_TRAIL = 0.3` (mutants only; stalkers keep `TRAIL` 0.6), `MUTANT_FORCE` 0.5, limb damping 8. First launch 20261210-035348 crashed on the first drag frame: my edit dropped the `local SMOOTH_MS` line (Lua error `cdr_pull.script:110`, global `SMOOTH_MS` nil); fixed, `mod-check` does not catch undefined globals.
+- Result: `mutant_boar`, `mutant_flesh`, `mutant_bloodsucker` PASS 3/3 (2 checks each). Speed 0.95-0.96, body_vs_move about 180 (backward walk). Verified from the `[CDR] pull` lines: steady-state chest 1.0-1.2 m in front of the NPC (before: 1.3-1.6, run 033924), body root about 2.0-2.2 m (before: 2.1-2.5). Held part 0.55-0.6 m from the anchor while walking. Jitter metric in the log: boar and bloodsucker 0.1-1.4 m/s per frame, flesh 2.5-5.7 m/s (not compared with the 0.5 force / 0.6 m run, unknown).
+- Open: Expand has not judged the look (no clips of this run). The root stays about 2 m away; a bigger body has a longer chest-to-root offset, so shortening `MUTANT_TRAIL` further moves only the chest. `mutant_dog` x10 for the intermittent `mutant` failures still not run.

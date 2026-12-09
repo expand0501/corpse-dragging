@@ -38,12 +38,6 @@
 	<string id="ui_mcm_corpse_dragging_off_road_desc">
 		<text>On: the body is left on soft ground (earth, grass) instead of asphalt or concrete, when such a spot exists around the camp. If every spot is paved, the nearest one is used. Off: nearest spot, paved or not.</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_animation">
-		<text>Drag animation</text>
-	</string>
-	<string id="ui_mcm_corpse_dragging_animation_desc">
-		<text>On: the NPC holds the body in front of it with both hands while dragging (walks backward). Off: plain backward walk. Applies to the next drag.</text>
-	</string>
 	<string id="ui_mcm_corpse_dragging_strength">
 		<text>Pull strength</text>
 	</string>
