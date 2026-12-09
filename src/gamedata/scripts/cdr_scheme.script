@@ -127,7 +127,7 @@ function act_cdr:execute()
 
 	local body = level.object_by_id(job.body_id)
 	if not body or body:alive() then return abort(npc, st, "body gone", true) end
-	if cdr_bodies.is_skipped(job.body_id, tg) then return abort(npc, st, "player opened the body", false) end
+	if cdr_bodies.is_open(job.body_id, tg) then return abort(npc, st, "player opened the body", false) end
 
 	local npos = npc:position()
 

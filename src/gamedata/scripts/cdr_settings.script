@@ -1,11 +1,10 @@
--- Corpse Dragging 0.2.0 by Expand - settings.
+-- Corpse Dragging 0.2.1 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
 defaults = {
 	enabled = true,        -- master switch
-	delay = 60,            -- seconds a body lies before it can be dragged
-	leave_alone = 300,     -- seconds an NPC leaves a body alone after the player opened it
+	delay = 60,            -- seconds a body that still has loot waits (from death, or from the player closing its loot window)
 	drop_distance = 15,    -- metres beyond the camp radius where the body is dropped
 	strength = 2.0,        -- pull strength
 	debug = false,         -- extra log lines
@@ -27,7 +26,6 @@ local function load_values()
 	values = {
 		enabled = read("enabled") == true,
 		delay_ms = math.max(0, number("delay")) * 1000,
-		leave_alone_ms = math.max(0, number("leave_alone")) * 1000,
 		drop_distance = math.max(1, number("drop_distance")),
 		strength = math.min(4, math.max(0.25, number("strength"))),
 		debug = read("debug") == true,

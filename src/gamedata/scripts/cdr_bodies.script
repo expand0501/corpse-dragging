@@ -5,6 +5,8 @@ local NO_VERTEX = 4294967295
 local STALE_JOB_MS = 3000          -- the current drag counts as dead when its NPC has not reported for this long
 local FAIL_COOLOFF_MS = 120000     -- a failed body is left alone for this long
 local SHELL_MISSING_MS = 30000     -- re-check a body without physics or reachable ground after this long
+local SETTLE_MS = 5000             -- a body is never dragged sooner than this after death (or first sight)
+local OPEN_GRACE_MS = 3000         -- the player used a body but the loot window may not have shown yet
 local CLAIM_MS = 150000
 local DEFAULT_CAMP_RADIUS = 50
 local RING_POINTS = 16
@@ -13,10 +15,12 @@ local cos, sin, pi = math.cos, math.sin, math.pi
 
 local dead_since, first_seen, skip_until, claim_npc, claim_ms
 local job_npc, job_ms
+local open_id, open_ms, open_shown   -- the body whose loot window the player has open
 
 local function reset_state()
 	dead_since, first_seen, skip_until, claim_npc, claim_ms = {}, {}, {}, {}, {}
 	job_npc, job_ms = nil, nil
+	open_id, open_ms, open_shown = nil, nil, nil
 end
 reset_state()
 
@@ -61,10 +65,6 @@ function finish(npc_id)
 	return true
 end
 
-function is_skipped(id, now)
-	local until_ms = skip_until[id]
-	return until_ms ~= nil and now < until_ms
-end
 
 function claim(body_id, npc_id)
 	claim_npc[body_id], claim_ms[body_id] = npc_id, time_global()
@@ -72,6 +72,26 @@ end
 
 function release(body_id, npc_id)
 	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_ms[body_id] = nil, nil end
+end
+
+-- True while the player has this body's loot window open (or has just used the body and it is about to show).
+function is_open(id, now)
+	if open_id ~= id then return false end
+	if open_shown or now - open_ms < OPEN_GRACE_MS then return true end
+	open_id = nil
+	return false
+end
+
+local loot_found
+local function count_item()
+	loot_found = true
+end
+
+-- Any item left in the body's inventory.
+local function has_loot(body)
+	loot_found = false
+	body:iterate_inventory(count_item, body)
+	return loot_found
 end
 
 local function is_task_target(id)
@@ -95,6 +115,7 @@ function check_body(npc, smart, body, now)
 
 	local until_ms = skip_until[id]
 	if until_ms and now < until_ms then return end
+	if is_open(id, now) then return end
 	local owner = claim_npc[id]
 	if owner and owner ~= npc:id() and now - claim_ms[id] < CLAIM_MS then return end
 
@@ -114,7 +135,9 @@ function check_body(npc, smart, body, now)
 		first_seen[id] = now
 		return
 	end
-	if now - since < cdr_settings.get().delay_ms then return end
+	if now - since < SETTLE_MS then return end
+	-- Only a body that still has loot waits; an empty one can go at once.
+	if now - since < cdr_settings.get().delay_ms and has_loot(body) then return end
 
 	if not body:get_physics_shell() then
 		skip(id, SHELL_MISSING_MS)
@@ -163,10 +186,23 @@ local function on_death(victim)
 	if victim then dead_since[victim:id()] = time_global() end
 end
 
--- The player opened the body: leave it alone for a while, and let go if it is being dragged.
+-- The player used a dead body: its loot window is about to open.
 local function on_use(npc, who)
 	if not npc or not who or not db.actor or who:id() ~= db.actor:id() or npc:alive() then return end
-	skip(npc:id(), cdr_settings.get().leave_alone_ms)
+	open_id, open_ms, open_shown = npc:id(), time_global(), false
+end
+
+-- Menu modes: 4 = dead body search. When it closes, a body that still has loot waits again.
+local function on_mode_changed(mode, last_mode)
+	if not open_id then return end
+	if mode == 4 then
+		open_shown = true
+	elseif last_mode == 4 then
+		local id = open_id
+		open_id, open_shown = nil, nil
+		local body = level.object_by_id(id)
+		if body and not body:alive() and has_loot(body) then dead_since[id] = time_global() end
+	end
 end
 
 local function on_unregister(se_obj)
@@ -184,6 +220,7 @@ function on_game_start()
 	RegisterScriptCallback("npc_on_death_callback", on_death)
 	RegisterScriptCallback("monster_on_death_callback", on_death)
 	RegisterScriptCallback("npc_on_use", on_use)
+	RegisterScriptCallback("ActorMenu_on_mode_changed", on_mode_changed)
 	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
 	RegisterScriptCallback("actor_on_first_update", on_first_update)
 end

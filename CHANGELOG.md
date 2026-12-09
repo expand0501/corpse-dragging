@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- A body that still has items waits (MCM, 60 s) from its death or from the moment the player closes its loot window; an empty body is dragged after a 5 s settle time with no wait.
+- A body whose loot window is open is never dragged; if it is being dragged when opened, the dragger lets go.
+- Removed the MCM option "leave a looted body alone" (replaced by the rules above).
+
 ## 0.2.0
 
 - First real version: idle NPCs of a base or camp drag dead stalkers and mutants out of it and drop them beyond the camp edge. No custom animation yet.

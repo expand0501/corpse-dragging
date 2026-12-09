@@ -21,16 +21,10 @@
 		<text>Idle NPCs of a base or camp drag dead stalkers and mutants out of it. Off = nobody drags anything; a body already being dragged is dropped.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_delay">
-		<text>Wait before dragging (s)</text>
+		<text>Wait before dragging a body with loot (s)</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_delay_desc">
-		<text>How long a body lies where it fell before anyone drags it. Gives you time to loot or butcher it first. 0 = right away.</text>
-	</string>
-	<string id="ui_mcm_corpse_dragging_leave_alone">
-		<text>Leave a looted body alone (s)</text>
-	</string>
-	<string id="ui_mcm_corpse_dragging_leave_alone_desc">
-		<text>After you open a body, NPCs leave it where it is for this long. If it is being dragged at that moment, they let go.</text>
+		<text>How long a body that still has items in it waits before anyone drags it. Counted from its death, or from the moment you close its loot window. Empty bodies are dragged without waiting. 0 = no wait.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance">
 		<text>Drop distance outside the camp (m)</text>

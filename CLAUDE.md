@@ -9,10 +9,10 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Mod on/off | on by default | **MCM** |
 | Who drags | one idle, non-hostile NPC of that camp; never companions, traders, story NPCs | **fixed** (script) |
 | Which bodies | dead stalkers **and mutants** inside a base or camp; never story or task-target bodies | **fixed** (script) |
-| Delay after death | 60 s, so the player can loot or butcher first | **MCM** |
+| Wait | 60 s for a body that still has items, from death or from the player closing its loot window; empty bodies go after 5 s (fixed settle time) | **MCM** (60 s) |
 | Loot | stays on the body | **fixed** |
 | Drop spot | reachable point just outside the camp, 40 m limit | **fixed** (script) |
-| Interruption | combat, danger or the dragger hurt: body dropped at once | **fixed** |
+| Interruption | combat, danger, dragger hurt, snagged body, or the player opens the body's loot window: body dropped | **fixed** |
 | Simultaneous drags | one | **fixed** (script) |
 | Offline bodies | nothing happens | **fixed** |
 | Pull strength | default 2.0 (found by Expand's test), slider | **MCM** |
@@ -23,7 +23,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 
 ## State
 
-0.2.0 (2026-12-09): first real version, no custom animation yet. Scripts: `cdr_settings` (defaults + MCM values),
+0.2.1 (2026-12-09; Expand chose the loot rule: wait only if loot is left, empty bodies at once, never while the loot window is open): first real version, no custom animation yet. Scripts: `cdr_settings` (defaults + MCM values),
 `cdr_mcm`, `cdr_bodies` (camp test, body checks, claims, drop points, one drag at a time), `cdr_pull` (ragdoll pull),
 `cdr_scheme` (GOAP scheme `corpse_dragging`, ids 7340101/7340102, loaded with `LoadScheme`).
 Camp = NPC smart terrain with `props.base > 0` or a campfire; radius `smart.arrive_dist`. Drop = ring points at
