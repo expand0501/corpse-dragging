@@ -12,6 +12,7 @@ function on_mcm_load()
 			{ id = "delay", type = "track", val = 2, min = 0, max = 600, step = 5, def = d.delay, prec = 0 },
 			{ id = "drop_distance", type = "track", val = 2, min = 5, max = 50, step = 1, def = d.drop_distance, prec = 0 },
 			{ id = "off_road", type = "check", val = 1, def = d.off_road },
+			{ id = "animation", type = "check", val = 1, def = d.animation },
 			{ id = "strength", type = "track", val = 2, min = 0.5, max = 4, step = 0.25, def = d.strength, prec = 2 },
 
 			{ id = "debug_title", type = "title", text = "ui_mcm_corpse_dragging_debug_title", align = "l", clr = {255, 200, 200, 200} },

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Drag animation: the dragger holds the body in front of it with both hands while walking backward (new motion `cdr_drag_walk_0` in `cdr_drag.omf`, built from the vanilla backward walk with the hands pose of a vanilla item-holding motion). First version, the look may need tuning.
+- New MCM option "Drag animation" (on by default): off = plain backward walk as in 0.2.4.
+- Not yet tested in game: whether the motion plays on every stalker model and follows the path.
+
 ## 0.2.4
 
 - Fix: no drag could start in 0.2.3: the ground-material check called `level.pick_material` with 3 arguments instead of 4, so every drop-point check threw an error inside the scheme's evaluator.

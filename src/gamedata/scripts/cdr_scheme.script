@@ -16,6 +16,7 @@ local PROGRESS_DIST = 1.0
 local SEND_MS = 1000
 local LOOK_MS = 500
 local HAND_HEIGHT = 0.4
+local ANIM = "cdr_drag_walk_0" -- motion in cdr_drag.omf; played with the movement controller, so the NPC keeps following its path
 
 local sqrt = math.sqrt
 
@@ -23,6 +24,7 @@ local function end_job(npc, st, failed)
 	local job = st.job
 	if not job then return end
 	st.job = nil
+	if job.anim then npc:clear_animations() end
 	if cdr_bodies.finish(npc:id()) then cdr_pull.stop() end
 	cdr_bodies.release(job.body_id, npc:id())
 	if failed then cdr_bodies.skip_failed(job.body_id) end
@@ -122,6 +124,7 @@ function act_cdr:execute()
 			local ok, why = cdr_pull.start(body, npos.x, npos.y + HAND_HEIGHT, npos.z)
 			if not ok then return abort(npc, st, why, true) end
 			job.phase = "drag"
+			job.anim = cdr_settings.get().animation
 			job.deadline = tg + DRAG_LIMIT_MS
 			job.check_ms = tg + PROGRESS_MS
 			job.next_send = 0
@@ -163,6 +166,7 @@ function act_cdr:execute()
 		job.check_pos:set(npos)
 	end
 
+	if job.anim and npc:animation_count() == 0 then npc:add_animation(ANIM, true, true) end -- the motion is one cycle: restart it
 	local ok, why = cdr_pull.update(npc, dx / len, dz / len)
 	if not ok then return abort(npc, st, why, true) end
 end

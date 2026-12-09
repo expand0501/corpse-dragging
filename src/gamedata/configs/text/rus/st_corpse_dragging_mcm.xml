@@ -38,6 +38,12 @@
 	<string id="ui_mcm_corpse_dragging_off_road_desc">
 		<text>Вкл: тело оставляют на мягкой земле (грунт, трава), а не на асфальте или бетоне, если вокруг лагеря есть такое место. Если всё вокруг покрыто, берётся ближайшее. Выкл: ближайшее место, с покрытием или без.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_animation">
+		<text>Анимация перетаскивания</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_animation_desc">
+		<text>Вкл: НПС тащит тело, держа его перед собой обеими руками (идёт спиной вперёд). Выкл: обычная ходьба спиной вперёд. Действует со следующего перетаскивания.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_strength">
 		<text>Сила тяги</text>
 	</string>

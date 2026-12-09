@@ -23,6 +23,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 
 ## State
 
+0.2.5: drag animation wired in `cdr_scheme` (`add_animation("cdr_drag_walk_0", true, true)` when the drag starts, restarted when `animation_count() == 0`, cleared in `end_job`); MCM `animation` (default on). UNTESTED in game, incl. models that do not use `stalker_animation.omf`.
 0.2.4: fixes only: `is_road` passes 4 args to `level.pick_material` (0.2.3 could never start a drag); scheme has no `corpse_exist = false` precondition (vanilla looting pre-empted it), weight 0.1, approach re-sends `walk_noweap`; log `printf` fixed. Autotest suite `cdr` passes except `wait_loot` (UNCLEAR). Not yet tested by Expand.
 0.2.3: drop points sorted soft ground first (`is_road` in `cdr_bodies`, `level.pick_material`, MCM `off_road`); road word list is a guess, check the `[CDR] ground material` log lines.
 0.2.2 (2026-12-09): vision check dropped, nearest idle NPC is assigned (`cdr_bodies.pick`); mutant `has_loot` error fixed; early drag ends always logged with `[CDR]`. Expand's test of 0.2.1: one NPC dropped the body after 1-2 m, cause unknown (no log lines, debug was off): re-test and read the `[CDR]` lines.
@@ -60,6 +61,6 @@ Quark's `physics_shell` has no `get_mass`; sum `element:get_mass()` instead.
 - 0.2.2 tested by Expand 2026-12-09: works. Drag stall of 0.2.1 gone.
 - 0.2.4 untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, simultaneous drags; a walker once lost its drag ~9 s in (see the debug `takeover state:` line). MCM debug description is slightly outdated (aborts are always logged).
 - 0.2.3 test: do the logged ground materials match `ROAD_WORDS`; does the body leave roads.
-- Custom drag animation: `cdr_drag.omf` built (motion `cdr_drag_walk_0`, notes in `docs/notes.md`), not wired to `cdr_scheme` yet; open: whether a root-motion animation follows the engine path.
+- Custom drag animation: `cdr_drag.omf` built (motion `cdr_drag_walk_0`, notes in `docs/notes.md`), wired in 0.2.5; open: does it follow the path, and does every stalker model have the motion.
 - Dead companions: the revival-system mod revives only the player, so no exclusion is needed.
 - Public or private GitHub repository.
