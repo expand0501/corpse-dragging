@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.4
+
+- Fix: no drag could start in 0.2.3: the ground-material check called `level.pick_material` with 3 arguments instead of 4, so every drop-point check threw an error inside the scheme's evaluator.
+- Fix: vanilla looting pre-empted the drag while the body still had loot; the scheme no longer requires `corpse_exist = false` and has a lower action weight.
+- Fix: an NPC on a `walker` scheme stood still on the way to the body; the approach now re-sends the walk state.
+- Fix: `[CDR]` log lines with several values printed only the first one.
+- Debug log only: `takeover state:` line with the NPC's current action and evaluators when the drag starts.
+- Tested by autotest only, not yet by hand in game. `ROAD_WORDS` is still a guess (only `materials\earth` seen).
+
+## 0.2.3
+
+- Drop spot off the pavement: one downward ray per candidate point (16, once per job start) reads the ground material; soft ground is preferred over asphalt / concrete. If every point is paved the nearest one is used. New MCM option "Drop bodies off the pavement" (on by default).
+- The game's real material names are logged once each as `[CDR] ground material <name>`; the road word list in `cdr_bodies.script` (`ROAD_WORDS`) is a guess until Expand's test shows the names.
+
+## 0.2.2
+
+- No line of sight needed any more: for each tracked dead body in a camp, the idle NPC of that camp nearest to it (that can reach it) is chosen to drag it out.
+- Fix: the error "IterateInventory non-CInventoryOwner" for mutant bodies (mutants have no inventory, so they count as empty).
+- Drags that end early are now always logged with the reason (`[CDR] ... gave up / stopped / lost the drag`), also without the debug option.
+- Limit: only bodies that died while the level was loaded are tracked (bodies from before a save load are not).
+
 ## 0.2.1
 
 - A body that still has items waits (MCM, 60 s) from its death or from the moment the player closes its loot window; an empty body is dragged after a 5 s settle time with no wait.

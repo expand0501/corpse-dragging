@@ -5,20 +5,26 @@ local NO_VERTEX = 4294967295
 local STALE_JOB_MS = 3000          -- the current drag counts as dead when its NPC has not reported for this long
 local FAIL_COOLOFF_MS = 120000     -- a failed body is left alone for this long
 local SHELL_MISSING_MS = 30000     -- re-check a body without physics or reachable ground after this long
-local SETTLE_MS = 5000             -- a body is never dragged sooner than this after death (or first sight)
+local SETTLE_MS = 5000             -- a body is never dragged sooner than this after death
 local OPEN_GRACE_MS = 3000         -- the player used a body but the loot window may not have shown yet
-local CLAIM_MS = 150000
+local CLAIM_MS = 150000             -- a started drag keeps its body this long
+local ASSIGN_MS = 6000             -- the chosen helper has this long to pick the body up
 local DEFAULT_CAMP_RADIUS = 50
 local RING_POINTS = 16
+-- Paved ground: a game material name containing one of these (lower case) counts as road. The names the game
+-- really uses are logged once each ([CDR] ground material) so this list can be corrected.
+local ROAD_WORDS = { "asphalt", "concrete", "road", "pavement", "tile", "beton" }
+local PROBE_UP, PROBE_DIST = 1.0, 3.0
 
 local cos, sin, pi = math.cos, math.sin, math.pi
 
-local dead_since, first_seen, skip_until, claim_npc, claim_ms
+local dead_since, skip_until, claim_npc, claim_until
 local job_npc, job_ms
+local seen_materials = {}
 local open_id, open_ms, open_shown   -- the body whose loot window the player has open
 
 local function reset_state()
-	dead_since, first_seen, skip_until, claim_npc, claim_ms = {}, {}, {}, {}, {}
+	dead_since, skip_until, claim_npc, claim_until = {}, {}, {}, {}
 	job_npc, job_ms = nil, nil
 	open_id, open_ms, open_shown = nil, nil, nil
 end
@@ -66,12 +72,29 @@ function finish(npc_id)
 end
 
 
-function claim(body_id, npc_id)
-	claim_npc[body_id], claim_ms[body_id] = npc_id, time_global()
+function claim(body_id, npc_id, ms)
+	claim_npc[body_id], claim_until[body_id] = npc_id, time_global() + (ms or CLAIM_MS)
 end
 
 function release(body_id, npc_id)
-	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_ms[body_id] = nil, nil end
+	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_until[body_id] = nil, nil end
+end
+
+-- Cheap "can work now" test shared by the evaluator and the helper choice.
+function may_work(npc)
+	return npc:alive() and not IsWounded(npc) and not npc:best_enemy() and not xr_danger.has_danger(npc)
+		and not xr_conditions.surge_started()
+end
+
+-- Idle NPC that may be sent to drag: not a companion, camper, sleeper or story NPC; not zombified.
+function is_idle_helper(npc)
+	if not may_work(npc) or npc:has_info("npcx_is_companion") then return false end
+	local id = npc:id()
+	local storage = db.storage[id]
+	local scheme = storage and storage.active_scheme
+	if scheme == "camper" or scheme == "sleeper" then return false end
+	if get_object_story_id(id) or character_community(npc) == "zombied" then return false end
+	return true
 end
 
 -- True while the player has this body's loot window open (or has just used the body and it is about to show).
@@ -89,6 +112,7 @@ end
 
 -- Any item left in the body's inventory.
 local function has_loot(body)
+	if not IsStalker(body) then return false end -- mutants have no inventory
 	loot_found = false
 	body:iterate_inventory(count_item, body)
 	return loot_found
@@ -117,7 +141,7 @@ function check_body(npc, smart, body, now)
 	if until_ms and now < until_ms then return end
 	if is_open(id, now) then return end
 	local owner = claim_npc[id]
-	if owner and owner ~= npc:id() and now - claim_ms[id] < CLAIM_MS then return end
+	if owner and owner ~= npc:id() and now < claim_until[id] then return end
 
 	local pos = body:position()
 	local sp = smart.position
@@ -130,12 +154,8 @@ function check_body(npc, smart, body, now)
 		return
 	end
 
-	local since = dead_since[id] or first_seen[id]
-	if not since then
-		first_seen[id] = now
-		return
-	end
-	if now - since < SETTLE_MS then return end
+	local since = dead_since[id]
+	if not since or now - since < SETTLE_MS then return end
 	-- Only a body that still has loot waits; an empty one can go at once.
 	if now - since < cdr_settings.get().delay_ms and has_loot(body) then return end
 
@@ -155,6 +175,52 @@ function check_body(npc, smart, body, now)
 	return vertex
 end
 
+-- The idle NPC of this camp nearest to the body that can reach it, or nil. Direct lookup in the camp's NPC list.
+local function nearest_helper(smart, body, vertex)
+	local best, best_d
+	local bpos = body:position()
+	for npc_id in pairs(smart.npc_info or {}) do
+		local n = level.object_by_id(npc_id)
+		if n and is_idle_helper(n) and n:accessible(vertex) then
+			local d = n:position():distance_to_sqr(bpos)
+			if not best_d or d < best_d then best, best_d = n, d end
+		end
+	end
+	return best
+end
+
+-- Next body this NPC should drag: any tracked dead body of its camp, if this NPC is the nearest idle helper.
+-- Otherwise the nearest helper is given the body for a few seconds and picks it up on its next check.
+function pick(npc, smart, now)
+	for id in pairs(dead_since) do
+		local body = level.object_by_id(id)
+		local vertex = body and check_body(npc, smart, body, now)
+		if vertex then
+			local helper = nearest_helper(smart, body, vertex)
+			if not helper or helper:id() == npc:id() then return body, vertex end
+			claim(id, helper:id(), ASSIGN_MS)
+		end
+	end
+end
+
+-- Is the ground at this point paved? One downward ray at the static level geometry. Unknown = not paved.
+local function is_road(vp)
+	local pick = level.pick_material
+	if not pick then return false end
+	local start = vector():set(vp.x, vp.y + PROBE_UP, vp.z)
+	local name = pick(start, vector():set(0, -1, 0), PROBE_DIST + PROBE_UP, nil)
+	if type(name) ~= "string" or name == "$null" then return false end
+	name = name:lower()
+	if not seen_materials[name] then
+		seen_materials[name] = true
+		cdr_settings.warn("ground material %s", name)
+	end
+	for i = 1, #ROAD_WORDS do
+		if name:find(ROAD_WORDS[i], 1, true) then return true end
+	end
+	return false
+end
+
 -- Walkable points on a ring outside the camp, nearest to the body first.
 function drop_vertices(npc, smart, body_pos)
 	local sp = smart.position
@@ -162,6 +228,7 @@ function drop_vertices(npc, smart, body_pos)
 	local ring = radius + cdr_settings.get().drop_distance
 	local point = vector()
 	local found, n = {}, 0
+	local off_road = cdr_settings.get().off_road
 	for k = 0, RING_POINTS - 1 do
 		local angle = k * 2 * pi / RING_POINTS
 		point:set(sp.x + ring * cos(angle), sp.y, sp.z + ring * sin(angle))
@@ -172,11 +239,15 @@ function drop_vertices(npc, smart, body_pos)
 			local cx, cz = vp.x - sp.x, vp.z - sp.z
 			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex) then
 				n = n + 1
-				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos) }
+				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false }
 			end
 		end
 	end
-	table.sort(found, function(a, b) return a.dist < b.dist end)
+	-- Soft ground first (when the option is on), nearest to the body first within each group.
+	table.sort(found, function(a, b)
+		if a.road ~= b.road then return b.road end
+		return a.dist < b.dist
+	end)
 	local vertices = {}
 	for i = 1, n do vertices[i] = found[i].vertex end
 	return vertices
@@ -208,7 +279,7 @@ end
 local function on_unregister(se_obj)
 	local id = se_obj and se_obj.id
 	if not id then return end
-	dead_since[id], first_seen[id], skip_until[id], claim_npc[id], claim_ms[id] = nil, nil, nil, nil, nil
+	dead_since[id], skip_until[id], claim_npc[id], claim_until[id] = nil, nil, nil, nil
 end
 
 local function on_first_update()

@@ -1,4 +1,4 @@
--- Corpse Dragging 0.2.1 by Expand - settings.
+-- Corpse Dragging 0.2.4 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -7,6 +7,7 @@ defaults = {
 	delay = 60,            -- seconds a body that still has loot waits (from death, or from the player closing its loot window)
 	drop_distance = 15,    -- metres beyond the camp radius where the body is dropped
 	strength = 2.0,        -- pull strength
+	off_road = true,       -- prefer a drop spot on soft ground over asphalt / concrete
 	debug = false,         -- extra log lines
 }
 
@@ -28,6 +29,7 @@ local function load_values()
 		delay_ms = math.max(0, number("delay")) * 1000,
 		drop_distance = math.max(1, number("drop_distance")),
 		strength = math.min(4, math.max(0.25, number("strength"))),
+		off_road = read("off_road") == true,
 		debug = read("debug") == true,
 	}
 end
@@ -37,8 +39,13 @@ function get()
 	return values
 end
 
+-- Always logged: why a drag ended early.
+function warn(fmt, ...)
+	printf("%s", string.format("[CDR] " .. fmt, ...))
+end
+
 function log(fmt, ...)
-	if get().debug then printf("[CDR] " .. fmt, ...) end
+	if get().debug then printf("%s", string.format("[CDR] " .. fmt, ...)) end
 end
 
 local function on_option_change()

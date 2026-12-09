@@ -7,7 +7,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Part | Rule | Setting |
 |---|---|---|
 | Mod on/off | on by default | **MCM** |
-| Who drags | one idle, non-hostile NPC of that camp; never companions, traders, story NPCs | **fixed** (script) |
+| Who drags | the idle, non-hostile NPC of that camp nearest to the body (no vision check, chosen from `smart.npc_info`); never companions, traders, story NPCs | **fixed** (script) |
 | Which bodies | dead stalkers **and mutants** inside a base or camp; never story or task-target bodies | **fixed** (script) |
 | Wait | 60 s for a body that still has items, from death or from the player closing its loot window; empty bodies go after 5 s (fixed settle time) | **MCM** (60 s) |
 | Loot | stays on the body | **fixed** |
@@ -23,6 +23,9 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 
 ## State
 
+0.2.4: fixes only: `is_road` passes 4 args to `level.pick_material` (0.2.3 could never start a drag); scheme has no `corpse_exist = false` precondition (vanilla looting pre-empted it), weight 0.1, approach re-sends `walk_noweap`; log `printf` fixed. Autotest suite `cdr` passes except `wait_loot` (UNCLEAR). Not yet tested by Expand.
+0.2.3: drop points sorted soft ground first (`is_road` in `cdr_bodies`, `level.pick_material`, MCM `off_road`); road word list is a guess, check the `[CDR] ground material` log lines.
+0.2.2 (2026-12-09): vision check dropped, nearest idle NPC is assigned (`cdr_bodies.pick`); mutant `has_loot` error fixed; early drag ends always logged with `[CDR]`. Expand's test of 0.2.1: one NPC dropped the body after 1-2 m, cause unknown (no log lines, debug was off): re-test and read the `[CDR]` lines.
 0.2.1 (2026-12-09; Expand chose the loot rule: wait only if loot is left, empty bodies at once, never while the loot window is open): first real version, no custom animation yet. Scripts: `cdr_settings` (defaults + MCM values),
 `cdr_mcm`, `cdr_bodies` (camp test, body checks, claims, drop points, one drag at a time), `cdr_pull` (ragdoll pull),
 `cdr_scheme` (GOAP scheme `corpse_dragging`, ids 7340101/7340102, loaded with `LoadScheme`).
@@ -54,7 +57,9 @@ Quark's `physics_shell` has no `get_mass`; sum `element:get_mass()` instead.
 
 ## Open items
 
-- In-game test of 0.2.0: does the scheme start, does the NPC walk backwards, do gates and walls work.
+- 0.2.2 tested by Expand 2026-12-09: works. Drag stall of 0.2.1 gone.
+- 0.2.4 untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, simultaneous drags; a walker once lost its drag ~9 s in (see the debug `takeover state:` line). MCM debug description is slightly outdated (aborts are always logged).
+- 0.2.3 test: do the logged ground materials match `ROAD_WORDS`; does the body leave roads.
 - Custom drag animation (.omf) and whether a root-motion animation follows the engine path.
-- Dead companions that the revival-system mod might revive: not excluded yet.
+- Dead companions: the revival-system mod revives only the player, so no exclusion is needed.
 - Public or private GitHub repository.

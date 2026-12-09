@@ -32,6 +32,12 @@
 	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
 		<text>На сколько метров за границей лагеря оставляют тело. Больше = дольше тащить.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_off_road">
+		<text>Оттаскивать тела с дорог</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_off_road_desc">
+		<text>Вкл: тело оставляют на мягкой земле (грунт, трава), а не на асфальте или бетоне, если вокруг лагеря есть такое место. Если всё вокруг покрыто, берётся ближайшее. Выкл: ближайшее место, с покрытием или без.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_strength">
 		<text>Сила тяги</text>
 	</string>

@@ -1,6 +1,6 @@
 -- Corpse Dragging by Expand - the NPC behaviour (a GOAP scheme, loaded like vanilla's corpse_detection).
--- An idle NPC of a base or camp that sees an old body inside it walks to the body, drags it out past the camp
--- radius with cdr_pull, drops it and goes back to normal behaviour.
+-- The idle NPC of a base or camp that is nearest to an old body inside it (no line of sight needed) walks to the
+-- body, drags it out past the camp radius with cdr_pull, drops it and goes back to normal behaviour.
 -- Idle NPCs run a cheap check once per second (the throttle is in evaluate); all others answer "no" at once.
 
 EVAL_ID = 7340101
@@ -29,13 +29,8 @@ local function end_job(npc, st, failed)
 end
 
 local function abort(npc, st, why, failed)
-	cdr_settings.log("%s (%d) gave up on body %s: %s", npc:name(), npc:id(), tostring(st.job and st.job.body_id), why)
+	cdr_settings.warn("%s (%d) gave up on body %s: %s", npc:name(), npc:id(), tostring(st.job and st.job.body_id), why)
 	end_job(npc, st, failed)
-end
-
-local function may_work(npc)
-	return npc:alive() and not IsWounded(npc) and not npc:best_enemy() and not xr_danger.has_danger(npc)
-		and not xr_conditions.surge_started()
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -53,7 +48,9 @@ function eva_cdr:evaluate()
 
 	local job = st.job
 	if job then
-		if may_work(npc) and tg <= job.deadline then return true end
+		if cdr_bodies.may_work(npc) and tg <= job.deadline then return true end
+		cdr_settings.warn("%s (%d) stopped dragging body %s: %s", npc:name(), npc:id(), tostring(job.body_id),
+			tg > job.deadline and "time limit" or "interrupted (enemy, danger, wound or surge)")
 		end_job(npc, st, false)
 		return false
 	end
@@ -62,37 +59,26 @@ function eva_cdr:evaluate()
 	if tg < st.next_check then return false end
 	st.next_check = tg + CHECK_MS + math.random(0, 250)
 
-	if not may_work(npc) or npc:has_info("npcx_is_companion") then return false end
+	if not cdr_bodies.is_idle_helper(npc) then return false end
 	local id = npc:id()
-	local storage = db.storage[id]
-	local scheme = storage and storage.active_scheme
-	if scheme == "camper" or scheme == "sleeper" then return false end
-	if get_object_story_id(id) then return false end
 
 	local smart = cdr_bodies.camp_of(npc)
 	if not smart then return false end
 
-	for visible in npc:memory_visible_objects() do
-		local body = visible and visible:object()
-		if body then
-			local vertex = cdr_bodies.check_body(npc, smart, body, tg)
-			if vertex then
-				local drops = cdr_bodies.drop_vertices(npc, smart, body:position())
-				if #drops == 0 then
-					cdr_bodies.skip_failed(body:id())
-				elseif cdr_bodies.try_begin(id, tg) then
-					st.job = {
-						body_id = body:id(), vertex = vertex, drops = drops, drop_i = 1, phase = "approach",
-						deadline = tg + APPROACH_LIMIT_MS, next_send = 0, next_look = 0,
-					}
-					cdr_bodies.claim(body:id(), id)
-					cdr_settings.log("%s (%d) goes to body %d (%s), %d drop points", npc:name(), id, body:id(),
-						body:section(), #drops)
-					return true
-				end
-				return false
-			end
-		end
+	local body, vertex = cdr_bodies.pick(npc, smart, tg)
+	if not body then return false end
+	local drops = cdr_bodies.drop_vertices(npc, smart, body:position())
+	if #drops == 0 then
+		cdr_bodies.skip_failed(body:id())
+	elseif cdr_bodies.try_begin(id, tg) then
+		st.job = {
+			body_id = body:id(), vertex = vertex, drops = drops, drop_i = 1, phase = "approach",
+			deadline = tg + APPROACH_LIMIT_MS, next_send = 0, next_look = 0,
+		}
+		cdr_bodies.claim(body:id(), id)
+		cdr_settings.log("%s (%d) goes to body %d (%s), %d drop points", npc:name(), id, body:id(),
+			body:section(), #drops)
+		return true
 	end
 	return false
 end
@@ -144,6 +130,7 @@ function act_cdr:execute()
 			cdr_settings.log("%s (%d) grabbed body %d", npc:name(), npc:id(), job.body_id)
 		elseif tg >= job.next_send then
 			job.next_send = tg + SEND_MS
+			state_mgr.set_state(npc, "walk_noweap") -- an NPC under another scheme (walker) keeps standing otherwise
 			utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging")
 		end
 		return
@@ -182,6 +169,24 @@ end
 
 function act_cdr:finalize()
 	action_base.finalize(self)
+	local job = self.st.job
+	if job then
+		if cdr_settings.get().debug then
+			local m = self.object:motivation_action_manager()
+			local parts = {}
+			local ev = { enemy = stalker_ids.property_enemy, danger = stalker_ids.property_danger, wounded = xr_evaluators_id.wounded_exist,
+				meet = xr_evaluators_id.stohe_meet_base + 1, abuse = xr_evaluators_id.abuse_base, corpse = xr_evaluators_id.corpse_exist,
+				alife = xr_actions_id.alife, items = stalker_ids.property_items }
+			for k, id in pairs(ev) do
+				local ok, r = pcall(function() return m:evaluator(id):evaluate() end)
+				parts[#parts + 1] = k .. "=" .. tostring(ok and r)
+			end
+			local okc, cur = pcall(function() return m:current_action_id() end)
+			cdr_settings.log("takeover state: action %s, %s", tostring(okc and cur), table.concat(parts, " "))
+		end
+		cdr_settings.warn("%s (%d) lost the drag of body %s: another action took over (phase %s)", self.object:name(),
+			self.object:id(), tostring(job.body_id), job.phase)
+	end
 	end_job(self.object, self.st, false)
 end
 
@@ -210,6 +215,8 @@ function add_to_binder(npc, char_ini, scheme, section, st, temp)
 	if not evaluator or not temp.action then return end
 	manager:add_evaluator(EVAL_ID, evaluator)
 
+	-- Cheaper than vanilla actions, so a body that still has loot (corpse_detection wants it too) does not pull the dragger away.
+	temp.action:set_weight(0.1)
 	temp.action:add_precondition(wp(EVAL_ID, true))
 	temp.action:add_precondition(wp(stalker_ids.property_alive, true))
 	temp.action:add_precondition(wp(stalker_ids.property_enemy, false))
@@ -228,9 +235,6 @@ function configure_actions(npc, ini, scheme, section, stype, temp)
 		temp.action:add_precondition(wp(xr_gather_items.evaid, false))
 	end
 	temp.action:add_precondition(wp(xr_evaluators_id.wounded_exist, false))
-	if _G.schemes["corpse_detection"] then
-		temp.action:add_precondition(wp(xr_evaluators_id.corpse_exist, false))
-	end
 	temp.action:add_precondition(wp(xr_evaluators_id.stohe_meet_base + 1, false))
 	temp.action:add_precondition(wp(xr_evaluators_id.sidor_wounded_base, false))
 	temp.action:add_precondition(wp(xr_evaluators_id.abuse_base, false))

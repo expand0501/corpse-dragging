@@ -32,6 +32,12 @@
 	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
 		<text>How far beyond the edge of the camp the body is left. Bigger = longer drag.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_off_road">
+		<text>Drop bodies off the pavement</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_off_road_desc">
+		<text>On: the body is left on soft ground (earth, grass) instead of asphalt or concrete, when such a spot exists around the camp. If every spot is paved, the nearest one is used. Off: nearest spot, paved or not.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_strength">
 		<text>Pull strength</text>
 	</string>
