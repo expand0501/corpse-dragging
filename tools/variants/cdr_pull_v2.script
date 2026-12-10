@@ -25,6 +25,22 @@ local velocity, limb_velocity, masses
 local force_scale, limb_damping, trail
 local sx, sy, sz
 
+-- The body's collar point (same as cdr_pull; cdr_scheme needs it for the approach).
+local GRIP_BONES = { "bip01_neck", "bip01_spine2", "neck", "neck_r", "head" }
+local COLLAR_TRUST = 2.5 -- m
+function collar_of(body)
+	if not body then return end
+	local root = body:position()
+	for _, name in ipairs(GRIP_BONES) do
+		if cdr_settings.bone_id(body, name) then
+			local p = body:bone_position(name)
+			if p and p:distance_to_sqr(root) <= COLLAR_TRUST * COLLAR_TRUST then return p end
+			return root
+		end
+	end
+	return root
+end
+
 function is_active()
 	return held_id ~= nil
 end

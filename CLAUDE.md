@@ -81,7 +81,8 @@ boar 250, giant 1000 (Expand: not 5000).
 `docs\history.md`: "Per-body grip rows", "A/B pull model 2 vs 3", "Pull model 3", "Drag motion v2", "Mutant drag", "Grip decision",
 autotest runs. `docs\notes.md`: drag animation build notes. Autotest suite: `tools\autotest\suites\cdr.md`;
 A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants, restores in `finally`: check the header afterwards),
-`tools\cdr_pullstats.ps1`; variants in `tools\variants\` (v2, v3 = current, v31 untested).
+`tools\cdr_pullstats.ps1`; variants in `tools\variants\` (v3 = copy of the current `cdr_pull` as of 0.3.0, v2 = old model + `collar_of`; v31 = old untested
+ramp/clear-of-legs idea, no longer matches: the current model has its own ramp and `min_r`).
 
 ## Animation
 
