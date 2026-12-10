@@ -1,18 +1,20 @@
 # Corpse Dragging
 
-What the mod does for S.T.A.L.K.E.R. Anomaly G.A.M.M.A., in two or three sentences.
+Idle NPCs of a base or camp in S.T.A.L.K.E.R. Anomaly G.A.M.M.A. drag dead stalkers and mutants out of the camp with
+their own drag animation and drop them beyond its edge. Loot stays on the body.
 
-[Download the latest release](https://github.com/expand0501/corpse-dragging/releases/latest).
+[Releases](https://github.com/expand0501/corpse-dragging/releases) (prerelease for now).
 
-Install with MO2; it can be added or removed mid-playthrough (or say why not). Mods to disable, if any. See the
-[English instructions](src/README_EN.txt) or the [Russian instructions](src/README_RU.txt).
+Install with MO2 (any priority); it can be added or removed mid-playthrough, nothing is saved in the save file. No other
+mods to disable. See the [English instructions](src/README_EN.txt) or the [Russian instructions](src/README_RU.txt).
 
-Report issues with the MO2 profile, engine build, MCM settings and the relevant `[TAG]` lines from the X-Ray log.
+Report issues with the MO2 profile, engine build, MCM settings and the `[CDR]` lines from the X-Ray log.
 
-By Expand. Credits for the mods and systems this one builds on.
+By Expand.
 
 ## По-русски
 
-Что делает мод, в двух-трёх предложениях.
+NPC лагерей и баз в S.T.A.L.K.E.R. Anomaly G.A.M.M.A. вытаскивают тела мёртвых сталкеров и мутантов из лагеря со своей
+анимацией и оставляют за его границей. Лут остаётся на теле.
 
-[Скачать последнюю версию](https://github.com/expand0501/corpse-dragging/releases/latest) · [Инструкция на русском](src/README_RU.txt)
+[Релизы](https://github.com/expand0501/corpse-dragging/releases) (пока пре-релиз) · [Инструкция на русском](src/README_RU.txt)

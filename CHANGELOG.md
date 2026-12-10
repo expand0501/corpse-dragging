@@ -1,11 +1,21 @@
 # Changelog
 
-## 0.2.6
+## 0.3.0 (prerelease)
 
-- The NPC now walks backward facing the body (drag state `sneak_no_wpn` + `look_position`, head turn at most about 57 degrees) and pulls the body by both forearms (strength shared; default pull strength 1.0, less jitter than 2.0).
-- Other NPCs no longer loot the body while it is dragged (vanilla flag `corpse_already_selected`).
+0.2.6 was a test build and was never published; this entry covers everything since 0.2.5.
+
+- New drag animation `cdr_drag_pull_0` (`cdr_drag.omf`, plus speed copies in `cdr_drag_speeds.omf`): the NPC crouches and walks forward, chest turned, pulling the body behind it with one hand. MCM option "Drag animation" (on by default); off = the engine's backward walk facing the body.
+- New pull model: a velocity servo on the body's chest and a grip servo that lifts the collar to the hand. Far less jitter, the body no longer ends up in the NPC's legs.
+- Mutants are dragged too, with a tuned pull per type: dog, pseudodog, psy dog, cat, snork, burer, controller, bloodsucker, psysucker, flesh, boar, fracture, lurker (kikimora), chimera, pseudogiant. Never dragged: tushkano, rat, poltergeist.
+- Drag speed (MCM "Heavy bodies", one checkbox per type): a light body is dragged at a crouching run, a heavy one at a crouching walk. By default only boars, chimeras and pseudogiants are heavy. Speeds follow the dragger's own movement speeds, so the mod fits both base GAMMA and builds with changed NPC speeds.
+- Default drop distance outside the camp is now 30 m (was 15 m).
+- One NPC drags each body. Traders and other service NPCs (mechanics, medics, guides, companions) never drag.
+- The NPC gives up a body it cannot reach (an anomaly field in the way, a body far from its object) and another NPC takes it after 120 s.
+- A body that snags is dropped cleanly. The pseudogiant's limit is 5 m (its body trails far behind).
+- Other NPCs no longer loot the body while it is dragged; a dead or offline looter no longer blocks a body.
 - A dragger no longer loses its drag to the vanilla meet (greeting) action.
-- MCM option "Drag animation" removed (Expand, 2026-12-10): the custom full-body motion overrides the engine's backward-facing and twisted the body, so only the engine's own backward walk is used. `cdr_drag.omf` is no longer played.
+- Fix: crashes ("lua recovery" quits) right after a burer or chimera kill: a missing bone id was passed to the engine.
+- Russian MCM: the lurker checkbox is now labelled "Snork" (as in the Russian game text).
 
 ## 0.2.5
 

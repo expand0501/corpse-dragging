@@ -9,21 +9,99 @@ ACT_ID = 7340102
 local CHECK_MS = 1000
 local APPROACH_LIMIT_MS = 60000
 local DRAG_LIMIT_MS = 90000
-local GRAB_DIST = 1.6        -- m
+-- Grab (Expand 2026-12-10): close to the body, overlap at the grab allowed; a grab from 2.2 m slid the body 2 m to the NPC.
+-- The NPC walks to a point beside the collar on the drop point's side, so after the grab it walks away from the body.
+local GRAB_DIST = 1.0        -- m from the body's collar point (cdr_pull.collar_of)
+local ARRIVED_DIST = 0.6     -- m from the approach point: grab there too (the collar may be off the AI map)
+local REACH_DIST = 2.5       -- m: at the approach point with the collar farther than this, the body is given up
+local STALL_MS = 10000       -- approach: no STALL_GAIN closer to the collar in this time = no way there (an anomaly
+local STALL_GAIN = 1.0       -- field across the path: the NPC turned back and stood until the time limit, session 10)
+-- approach points tried in order: {m from the collar, angle (rad) off the line collar -> first drop point}
+local APPROACH_TRY = { {0.7, 0}, {1.2, 0}, {0.8, 0.6}, {0.8, -0.6}, {1.2, 1.0}, {1.2, -1.0} }
 local ARRIVE_DIST = 2.5      -- m from the drop point
 local PROGRESS_MS = 8000     -- the dragger must have moved at least PROGRESS_DIST between two checks
 local PROGRESS_DIST = 1.0
 local SEND_MS = 1000
 local LOOK_MS = 500
 local HAND_HEIGHT = 0.4
+-- Drag motions: one pose (crouch, chest turned right, right arm reaching back to the body; tools/cdr_build_drag.py) at
+-- several playback rates, one per NPC speed, so the feet do not slide: a script motion plays at its own fixed rate.
+-- Crouch-walk legs up to 1.25 m/s, crouch-run legs from 1.5 m/s. cdr_drag.omf: cdr_drag_pull_0 (0.5 m/s);
+-- cdr_drag_speeds.omf: the copies. Played without the movement controller (with it the NPC froze, autotest 2026-12-10):
+-- the movement state moves the NPC, the motion only poses it.
+local MOTIONS = { -- { m/s, motion }, ascending
+	{ 0.5, "cdr_drag_pull_0" }, { 0.75, "cdr_drag_pull_0_s075" }, { 1.0, "cdr_drag_pull_0_s100" }, { 1.25, "cdr_drag_pull_0_s125" },
+	{ 1.5, "cdr_drag_run_0_s150" }, { 1.75, "cdr_drag_run_0_s175" }, { 2.0, "cdr_drag_run_0_s200" }, { 2.5, "cdr_drag_run_0_s250" },
+	{ 3.0, "cdr_drag_run_0_s300" }, { 3.5, "cdr_drag_run_0_s350" }, { 4.0, "cdr_drag_run_0_s400" },
+}
 
-local sqrt = math.sqrt
+local sqrt, abs, cos, sin = math.sqrt, math.abs, math.cos, math.sin
+local sformat = string.format
 
-local DRAG_STATE = "sneak_no_wpn" -- crouch walk, danger mental state, weapon strapped
+-- Drag speed by body class (Expand 2026-12-10; light/heavy per corpse type in MCM, cdr_settings.is_heavy). The usual
+-- setup is a dragger whose alert crouch walk is slower than its calm walk (Expand's build, xAGNA: 0.5 / 1.1 m/s);
+-- otherwise (base GAMMA, NPCs Faster Reactions: 1.9 / 1.1 m/s) the crouch walk is not the slow state:
+--   animation on,  usual:     light = crouch run,  heavy = crouch walk
+--   animation on,  otherwise: light = crouch walk, heavy = calm walk (the motion keeps the crouched look)
+--   animation off, usual:     light = crouch run,  heavy = crouch walk (engine backward walk facing the body)
+--   animation off, otherwise: every body = crouch walk (never a standing walk)
+-- A model without the motions counts as animation off. Crouch states are alert with the weapon strapped.
+-- An NPC's speed per movement state comes from its `movement_speeds` ltx section (read only, cached per section).
+-- With a motion playing the NPC walks forward and looks along its path, so the engine's look bone callbacks add no twist
+-- to the motion's torso and head. Without it the NPC walks backward looking at the body.
+local CROUCH_WALK, CROUCH_RUN, STAND_WALK = "sneak_no_wpn", "sneak_run_no_wpn", "walk_noweap"
+local SPEED_KEY = {
+	[CROUCH_WALK] = "danger_crouch_walk_forward",
+	[CROUCH_RUN] = "danger_crouch_run_forward",
+	[STAND_WALK] = "free_stand_walk_forward",
+}
+local speeds_of = {} -- movement_speeds section -> { ltx key -> m/s or nil }
+
+local function speeds(npc)
+	local sec = ini_sys:r_string_ex(npc:section(), "movement_speeds")
+	if not sec or not ini_sys:section_exist(sec) then return end
+	local s = speeds_of[sec]
+	if not s then
+		s = {}
+		for _, key in pairs(SPEED_KEY) do s[key] = ini_sys:r_float_ex(sec, key) end
+		speeds_of[sec] = s
+	end
+	return s
+end
+
+-- The motion whose speed is nearest to v (cdr_drag_pull_0 when v is unknown).
+local function motion_for(v)
+	if not v then return MOTIONS[1][2] end
+	local best, best_d = MOTIONS[1][2], math.huge
+	for i = 1, #MOTIONS do
+		local d = abs(MOTIONS[i][1] - v)
+		if d < best_d then best, best_d = MOTIONS[i][2], d end
+	end
+	return best
+end
+
+-- Sets job.state, job.speed (m/s, nil when the ltx lacks it) and job.motion (nil = no motion) for this dragger.
+local function choose_gait(npc, job, with_anim)
+	local s = speeds(npc)
+	local crouch, stand = s and s[SPEED_KEY[CROUCH_WALK]], s and s[SPEED_KEY[STAND_WALK]]
+	local state
+	if not (crouch and stand and crouch >= stand) then
+		state = job.heavy and CROUCH_WALK or CROUCH_RUN
+	elseif with_anim then
+		state = job.heavy and STAND_WALK or CROUCH_WALK
+	else
+		state = CROUCH_WALK
+	end
+	job.state = state
+	job.speed = s and s[SPEED_KEY[state]]
+	job.motion = with_anim and motion_for(job.speed) or nil
+end
+
 local function end_job(npc, st, failed)
 	local job = st.job
 	if not job then return end
 	st.job = nil
+	if job.motion then npc:clear_animations() end
 	if cdr_bodies.finish(npc:id()) then cdr_pull.stop() end
 	cdr_bodies.release(job.body_id, npc:id())
 	local bs = db.storage[job.body_id]
@@ -52,6 +130,9 @@ function eva_cdr:evaluate()
 	local job = st.job
 	if job then
 		if cdr_bodies.may_work(npc) and tg <= job.deadline then return true end
+		-- an approach that ran out of time (the NPC stood still, so the stall check never fired): another helper gets the
+		-- body, this NPC is not sent to it again at once
+		if tg > job.deadline and job.phase == "approach" then cdr_bodies.mark_no_way(job.body_id, npc:id()) end
 		cdr_settings.warn("%s (%d) stopped dragging body %s: %s", npc:name(), npc:id(), tostring(job.body_id),
 			tg > job.deadline and "time limit" or "interrupted (enemy, danger, wound or surge)")
 		end_job(npc, st, false)
@@ -74,8 +155,32 @@ function eva_cdr:evaluate()
 	if #drops == 0 then
 		cdr_bodies.skip_failed(body:id())
 	elseif cdr_bodies.try_begin(id, tg) then
+		-- approach point: beside the collar toward the first drop point, when that spot is on the AI map and reachable
+		local cp, dp = cdr_pull.collar_of(body), level.vertex_position(drops[1])
+		local ex, ez = dp.x - cp.x, dp.z - cp.z
+		local el = sqrt(ex * ex + ez * ez)
+		local side_x, side_z, side_i
+		if el > 0.01 then
+			local ux, uz = ex / el, ez / el
+			local p = vector()
+			for i = 1, #APPROACH_TRY do
+				local d, a = APPROACH_TRY[i][1], APPROACH_TRY[i][2]
+				local ca, sa = cos(a), sin(a)
+				local dx, dz = ux * ca - uz * sa, ux * sa + uz * ca
+				local side = level.vertex_id(p:set(cp.x + dx * d, cp.y, cp.z + dz * d))
+				-- the vertex must lie at the point: off the AI map, vertex_id can name a vertex far from it (run 102007)
+				if side and side < 4294967295 and npc:accessible(side) and level.vertex_position(side):distance_to_sqr(p) < 1 then
+					vertex, side_x, side_z, side_i = side, ux, uz, i
+					break
+				end
+			end
+		end
+		if not side_i then -- no side point: the vertex under the collar (the ragdoll may lie away from the object's vertex)
+			local v = level.vertex_id(cp)
+			if v and v < 4294967295 and npc:accessible(v) and level.vertex_position(v):distance_to_sqr(cp) < 2.25 then vertex = v end
+		end
 		st.job = {
-			body_id = body:id(), vertex = vertex, drops = drops, drop_i = 1, phase = "approach",
+			body_id = body:id(), vertex = vertex, side_x = side_x, side_z = side_z, side_i = side_i, drops = drops, drop_i = 1, phase = "approach",
 			deadline = tg + APPROACH_LIMIT_MS, next_send = 0, next_look = 0,
 		}
 		cdr_bodies.claim(body:id(), id)
@@ -123,20 +228,69 @@ function act_cdr:execute()
 	local npos = npc:position()
 
 	if job.phase == "approach" then
-		if npos:distance_to(body:position()) <= GRAB_DIST then
-			local ok, why = cdr_pull.start(body, npos.x, npos.y + HAND_HEIGHT, npos.z)
+		-- grab near the collar once on the drop side (side_x nil: no side point, any side), or at the approach point
+		local cp = cdr_pull.collar_of(body)
+		local cd = cp and npos:distance_to(cp) or 1e9
+		local near = cd <= GRAB_DIST and (not job.side_x or (npos.x - cp.x) * job.side_x + (npos.z - cp.z) * job.side_z > 0)
+		local arrived = not near and npos:distance_to(level.vertex_position(job.vertex)) <= ARRIVED_DIST
+		local standing = npc:movement_type() == 2 -- eMovementTypeStand
+		if not standing then job.walked = true end
+		if not job.best_cd or cd < job.best_cd - STALL_GAIN then
+			job.best_cd, job.best_ms = cd, tg
+		elseif near or arrived then -- at the body: the grab below, never a stall
+			job.best_ms = tg
+		elseif standing and not job.walked then -- still getting up from an animpoint (~9 s, run 143752); standing after
+			job.best_ms = tg                    -- walking counts (turned back and stood for 45 s, run 162821)
+		elseif tg - job.best_ms > STALL_MS then
+			cdr_bodies.mark_no_way(job.body_id, npc:id())
+			return abort(npc, st, sformat("no way to the body (%.1f m away, best %.1f m)", cd, job.best_cd), false)
+		end
+		if arrived and cd > REACH_DIST then
+			-- the ragdoll is not where the NPC could go (bloodsucker: collar ~48 m from the object, runs 095144, 102007)
+			return abort(npc, st, sformat("body out of reach (collar %.1f m away)", cd), true)
+		end
+		if near or arrived then
+			local ok, why = cdr_pull.start(npc, body, npos.x, npos.y + HAND_HEIGHT, npos.z)
 			if not ok then return abort(npc, st, why, true) end
 			job.phase = "drag"
+			job.heavy = cdr_settings.is_heavy(body)
+			choose_gait(npc, job, cdr_settings.get().animation) -- read at the grab: a change applies to the next drag
 			job.deadline = tg + DRAG_LIMIT_MS
 			job.check_ms = tg + PROGRESS_MS
 			job.next_send = 0
 			job.next_look = 0
 			job.check_pos = vector():set(npos)
-			cdr_settings.log("%s (%d) grabbed body %d", npc:name(), npc:id(), job.body_id)
+			cdr_settings.log("%s (%d) grabbed body %d: %s, state %s (%s m/s), motion %s", npc:name(), npc:id(), job.body_id,
+				job.heavy and "heavy" or "light", job.state, tostring(job.speed), tostring(job.motion))
+			if cdr_settings.get().debug then -- does the way to the drop point lead over the body? (cos > 0: body ahead)
+				local bp, dp = body:position(), level.vertex_position(job.drops[job.drop_i])
+				local bx, bz, ex, ez = bp.x - npos.x, bp.z - npos.z, dp.x - npos.x, dp.z - npos.z
+				local bl, el = sqrt(bx * bx + bz * bz), sqrt(ex * ex + ez * ez)
+				cdr_settings.log("grab: body root %.2f m, collar %.2f m, drop point %.1f m, cos(body, drop) %.2f", bl,
+					cp and npos:distance_to(cp) or -1, el, bl > 0 and el > 0 and (bx * ex + bz * ez) / (bl * el) or 0)
+				if cp and npos:distance_to(cp) > 5 then -- ragdoll vs object position disagreement (bloodsucker, runs 095144, 102007)
+					local bn = cdr_settings.bone_id(body, "bip01_neck") and body:bone_position("bip01_neck")
+					cdr_settings.log("grab: far collar: npc %.1f %.1f %.1f, root %.1f %.1f %.1f, collar %.1f %.1f %.1f, neck bone %s, body vertex %s",
+						npos.x, npos.y, npos.z, bp.x, bp.y, bp.z, cp.x, cp.y, cp.z,
+						bn and sformat("%.1f %.1f %.1f", bn.x, bn.y, bn.z) or "none", tostring(body:level_vertex_id()))
+				end
+			end
 		elseif tg >= job.next_send then
 			job.next_send = tg + SEND_MS
 			state_mgr.set_state(npc, "walk_noweap") -- an NPC under another scheme (walker) keeps standing otherwise
-			utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging")
+			local to = utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging")
+			if cdr_settings.get().debug then
+				cdr_settings.log("approach: %.2f m to the collar, dest vertex %s (approach vertex %s, %.2f m from the collar, %s), npc vertex %s",
+					cp and npos:distance_to(cp) or -1, tostring(to), tostring(job.vertex), cp and level.vertex_position(job.vertex):distance_to(cp) or -1,
+					job.side_i and ("drop side " .. job.side_i) or "body vertex", tostring(npc:level_vertex_id()))
+				-- approach stall (runs 132414, 135515: the NPC turns back ~20 m from the body and stands at one vertex)
+				local mgr = npc:motivation_action_manager()
+				local stor = db.storage[npc:id()]
+				cdr_settings.log("approach: path %s, detail %s, move %s, action %s, scheme %s, in [%s], out [%s]",
+					tostring(npc:path_type()), tostring(npc:detail_path_type()), tostring(npc:movement_type()),
+					tostring(mgr and mgr:initialized() and mgr:current_action_id()), tostring(stor and stor.active_scheme),
+					tostring(npc:in_restrictions()), tostring(npc:out_restrictions()))
+			end
 		end
 		return
 	end
@@ -156,7 +310,11 @@ function act_cdr:execute()
 	end
 	if tg >= job.next_look then
 		job.next_look = tg + LOOK_MS
-		state_mgr.set_state(npc, DRAG_STATE, nil, nil, { look_position = body:position() }) -- danger mental state: the body keeps facing the sight target (engine test 2026-12-10)
+		if job.motion then
+			state_mgr.set_state(npc, job.state)
+		else
+			state_mgr.set_state(npc, job.state, nil, nil, { look_position = body:position() }) -- the body keeps facing the sight target (engine test 2026-12-10)
+		end
 	end
 	if tg >= job.check_ms then
 		job.check_ms = tg + PROGRESS_MS
@@ -168,7 +326,17 @@ function act_cdr:execute()
 		job.check_pos:set(npos)
 	end
 
-	local ok, why = cdr_pull.update(npc, dx / len, dz / len)
+	if job.motion and npc:animation_count() == 0 then -- the motion is one cycle: restart it
+		npc:add_animation(job.motion, true, false)
+		if npc:animation_count() == 0 then -- the model lacks the motion (the engine logged it): animation-off gait
+			local missing = job.motion
+			choose_gait(npc, job, false)
+			job.next_look = 0
+			cdr_settings.warn("%s (%d) has no motion %s (model %s): backward walk, state %s", npc:name(), npc:id(), missing,
+				npc:get_visual_name(), job.state)
+		end
+	end
+	local ok, why = cdr_pull.steer(npc, dx / len, dz / len, job.motion ~= nil) -- the pull itself runs every frame in cdr_pull
 	if not ok then return abort(npc, st, why, true) end
 end
 

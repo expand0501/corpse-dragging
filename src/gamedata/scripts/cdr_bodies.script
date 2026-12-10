@@ -18,13 +18,21 @@ local PROBE_UP, PROBE_DIST = 1.0, 3.0
 
 local cos, sin, pi = math.cos, math.sin, math.pi
 
-local dead_since, skip_until, claim_npc, claim_until
+-- Never dragged: the poltergeist (its object is removed at death); tushkano and rat (too small to drag; carry
+-- postponed, Expand 2026-12-10).
+local NEVER = {}
+for _, name in ipairs({ "poltergeist_s", "tushkano_s", "rat_s" }) do
+	if clsid[name] then NEVER[clsid[name]] = true end
+end
+
+local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that body again for this long
+local dead_since, skip_until, claim_npc, claim_until, no_way
 local job_npc, job_ms
 local seen_materials = {}
 local open_id, open_ms, open_shown   -- the body whose loot window the player has open
 
 local function reset_state()
-	dead_since, skip_until, claim_npc, claim_until = {}, {}, {}, {}
+	dead_since, skip_until, claim_npc, claim_until, no_way = {}, {}, {}, {}, {}
 	job_npc, job_ms = nil, nil
 	open_id, open_ms, open_shown = nil, nil, nil
 end
@@ -86,13 +94,24 @@ function may_work(npc)
 		and not xr_conditions.surge_started()
 end
 
--- Idle NPC that may be sent to drag: not a companion, camper, sleeper or story NPC; not zombified.
+-- Traders and other service NPCs never drag (ZoneCars' vehicle dealer, community stalker, dragged a body in run
+-- 163727): trader class or community, a section named trader, or a logic section with a trade line (the tests of
+-- vanilla utils_obj.is_trader, without its nil storage) or a map spot (level_spot: trader, mechanic, medic, guide...).
+local function is_trader(npc, storage)
+	if IsTrader(npc) or character_community(npc) == "trader" or npc:section():find("trader", 1, true) then return true end
+	local ini, logic = storage and storage.ini, storage and storage.section_logic
+	if not (ini and logic and ini:section_exist(logic)) then return false end
+	return ini:line_exist(logic, "trade") or ini:line_exist(logic, "level_spot")
+end
+
+-- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified.
 function is_idle_helper(npc)
 	if not may_work(npc) or npc:has_info("npcx_is_companion") then return false end
 	local id = npc:id()
 	local storage = db.storage[id]
 	local scheme = storage and storage.active_scheme
 	if scheme == "camper" or scheme == "sleeper" then return false end
+	if is_trader(npc, storage) then return false end
 	if get_object_story_id(id) or character_community(npc) == "zombied" then return false end
 	return true
 end
@@ -136,6 +155,7 @@ function check_body(npc, smart, body, now)
 	local id = body:id()
 	if db.actor and id == db.actor:id() then return end
 	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return end
+	if NEVER[body:clsid()] then return end
 
 	local until_ms = skip_until[id]
 	if until_ms and now < until_ms then return end
@@ -143,7 +163,11 @@ function check_body(npc, smart, body, now)
 	local owner = claim_npc[id]
 	if owner and owner ~= npc:id() and now < claim_until[id] then return end
 	local bs = db.storage[id]
-	if bs and bs.corpse_already_selected and bs.corpse_already_selected ~= npc:id() then return end -- another NPC is going to loot it
+	local looter = bs and bs.corpse_already_selected
+	if looter and looter ~= npc:id() then -- another NPC is going to loot or drag it, unless that NPC died or went offline
+		local lo = level.object_by_id(looter)        -- (its action's finalize may never have cleared the flag)
+		if lo and lo:alive() then return end
+	end
 
 	local pos = body:position()
 	local sp = smart.position
@@ -178,12 +202,22 @@ function check_body(npc, smart, body, now)
 end
 
 -- The idle NPC of this camp nearest to the body that can reach it, or nil. Direct lookup in the camp's NPC list.
+-- The NPC walked toward the body but got no closer (its way blocked, e.g. by an anomaly it must avoid: runs 132414,
+-- 135515, 141744): another helper gets the body.
+function mark_no_way(body_id, npc_id)
+	local t = no_way[body_id]
+	if not t then t = {} no_way[body_id] = t end
+	t[npc_id] = time_global() + NO_WAY_MS
+end
+
 local function nearest_helper(smart, body, vertex)
 	local best, best_d
 	local bpos = body:position()
+	local blocked = no_way[body:id()]
+	local now = time_global()
 	for npc_id in pairs(smart.npc_info or {}) do
 		local n = level.object_by_id(npc_id)
-		if n and is_idle_helper(n) and n:accessible(vertex) then
+		if n and not (blocked and blocked[npc_id] and now < blocked[npc_id]) and is_idle_helper(n) and n:accessible(vertex) then
 			local d = n:position():distance_to_sqr(bpos)
 			if not best_d or d < best_d then best, best_d = n, d end
 		end
@@ -199,8 +233,13 @@ function pick(npc, smart, now)
 		local vertex = body and check_body(npc, smart, body, now)
 		if vertex then
 			local helper = nearest_helper(smart, body, vertex)
-			if not helper or helper:id() == npc:id() then return body, vertex end
-			claim(id, helper:id(), ASSIGN_MS)
+			if helper and helper:id() == npc:id() then return body, vertex end
+			if helper then
+				claim(id, helper:id(), ASSIGN_MS)
+			else -- no helper listed (the NPC may be missing from npc_info) unless this one found no way to it
+				local blocked = no_way[id]
+				if not (blocked and blocked[npc:id()] and now < blocked[npc:id()]) then return body, vertex end
+			end
 		end
 	end
 end
@@ -256,7 +295,9 @@ function drop_vertices(npc, smart, body_pos)
 end
 
 local function on_death(victim)
-	if victim then dead_since[victim:id()] = time_global() end
+	if not victim then return end
+	local id = victim:id()
+	dead_since[id] = time_global()
 end
 
 -- The player used a dead body: its loot window is about to open.
@@ -281,7 +322,7 @@ end
 local function on_unregister(se_obj)
 	local id = se_obj and se_obj.id
 	if not id then return end
-	dead_since[id], skip_until[id], claim_npc[id], claim_until[id] = nil, nil, nil, nil
+	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id] = nil, nil, nil, nil, nil
 end
 
 local function on_first_update()

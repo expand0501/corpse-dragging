@@ -1,15 +1,43 @@
--- Corpse Dragging 0.2.6 by Expand - settings.
+-- Corpse Dragging 0.3.0 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
 defaults = {
 	enabled = true,        -- master switch
 	delay = 60,            -- seconds a body that still has loot waits (from death, or from the player closing its loot window)
-	drop_distance = 15,    -- metres beyond the camp radius where the body is dropped
+	drop_distance = 30,  -- metres beyond the camp radius where the body is dropped
 	strength = 1.0,        -- pull strength
 	off_road = true,       -- prefer a drop spot on soft ground over asphalt / concrete
-	debug = false,         -- extra log lines
+	animation = true,      -- the dragger plays cdr_drag_pull_0 (walks forward, one arm reaching back); off: engine backward walk facing the body
+	debug = false,        -- extra log lines
 }
+
+-- Corpse types for the MCM "heavy" checkboxes (unchecked = light): the dragger is faster with a light body (cdr_scheme).
+-- `cls` = clsid names, looked up at load (a name this engine lacks is skipped). Stalkers (zombified included) are
+-- matched by IsStalker; a mutant class in no row is light. Poltergeist, tushkano, rat: never (cdr_bodies).
+-- Order = MCM order. Weights (ph_mass) for reference: dog 40, cat 50, stalker 80, bloodsucker 150, boar 250, giant 1000.
+BODY_TYPES = {
+	{ key = "stalker",     heavy = false },
+	{ key = "zombie",      heavy = false, cls = { "zombie_s" } },
+	{ key = "dog",         heavy = false, cls = { "dog_s" } },
+	{ key = "pseudodog",   heavy = false, cls = { "pseudodog_s", "psy_dog_s" } },
+	{ key = "cat",         heavy = false, cls = { "cat_s" } },
+	{ key = "snork",       heavy = false, cls = { "snork_s" } },
+	{ key = "burer",       heavy = false, cls = { "burer_s" } },
+	{ key = "controller",  heavy = false, cls = { "controller_s" } },
+	{ key = "bloodsucker", heavy = false, cls = { "bloodsucker_s" } },
+	{ key = "psysucker",   heavy = false, cls = { "psysucker_s" } },
+	{ key = "flesh",       heavy = false, cls = { "flesh_s" } },
+	{ key = "boar",        heavy = true,  cls = { "boar_s" } },
+	{ key = "fracture",    heavy = false, cls = { "fracture_s" } },
+	{ key = "lurker",      heavy = false, cls = { "lurker_s" } },
+	{ key = "chimera",     heavy = true,  cls = { "chimera_s" } },
+	{ key = "gigant",      heavy = true,  cls = { "gigant_s" } },
+}
+for i = 1, #BODY_TYPES do
+	local t = BODY_TYPES[i]
+	defaults["heavy_" .. t.key] = t.heavy
+end
 
 local values
 
@@ -28,10 +56,37 @@ local function load_values()
 		enabled = read("enabled") == true,
 		delay_ms = math.max(0, number("delay")) * 1000,
 		drop_distance = math.max(1, number("drop_distance")),
-		strength = math.min(4, math.max(0.25, number("strength"))),
+		strength = math.min(4, math.max(0.5, number("strength"))),
 		off_road = read("off_road") == true,
+		animation = read("animation") == true,
 		debug = read("debug") == true,
+		heavy_stalker = read("heavy_stalker") == true,
+		heavy_by_clsid = {},
 	}
+	for i = 1, #BODY_TYPES do
+		local t = BODY_TYPES[i]
+		local heavy = read("heavy_" .. t.key) == true
+		for j = 1, t.cls and #t.cls or 0 do
+			local c = clsid[t.cls[j]]
+			if c then values.heavy_by_clsid[c] = heavy end
+		end
+	end
+end
+
+-- Bone id of `name` on obj, or nil when the model has no such bone. get_bone_id returns 65535 (BI_NONE) for a missing
+-- bone, never -1; that id passed to get_element_by_bone_id reads past the bone array (luabind fatal error = the
+-- "lua recovery" quits, lurker run 20261210-120504, xray-monolith script_game_object.cpp bone_id / PHShell get_Element).
+local BI_NONE = 65535
+function bone_id(obj, name)
+	local id = obj and obj:get_bone_id(name)
+	if id and id ~= BI_NONE then return id end
+end
+
+-- true when this body counts as heavy (MCM checkboxes); a mutant class without a checkbox is light.
+function is_heavy(body)
+	local v = get()
+	if IsStalker(body) then return v.heavy_stalker end
+	return v.heavy_by_clsid[body:clsid()] == true
 end
 
 function get()

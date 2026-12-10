@@ -1,0 +1,156 @@
+-- Corpse Dragging by Expand - pull model 2 (session-start working copy 2026-12-10), A/B baseline only.
+-- start/steer wrappers map the model 3 calls onto the old ones; behaviour unchanged (pull from the action update).
+
+local STIFFNESS = 60
+local DAMPING = 20
+local MAX_ACCEL = 45
+local TRAIL = 0.6
+local MUTANT_TRAIL = 0.3
+local REACH_BACK = 0.75
+local REACH_RIGHT = 0.3
+local SMOOTH_MS = 150
+local MUTANT_FORCE = 0.5
+local MUTANT_LIMB_DAMPING = 8
+local ANCHOR_HEIGHT = 0.35
+local BREAK_DIST = 3.5
+local LIMB_DAMPING = 3
+local GRAB_BONES = { "bip01_spine1" }
+local PHYSICS_STEP_MS = 10
+local MAX_FRAME_MS = 50
+
+local sqrt, min = math.sqrt, math.min
+
+local held_id, held_section, held, held_mass, last_ms
+local velocity, limb_velocity, masses
+local force_scale, limb_damping, trail
+local sx, sy, sz
+
+function is_active()
+	return held_id ~= nil
+end
+
+function stop()
+	held_id, held_section, held, held_mass, last_ms, masses, force_scale, limb_damping = nil, nil, nil, nil, nil, nil, nil, nil
+	sx = nil
+end
+
+local function shell_of(body)
+	local shell = body and body:get_physics_shell()
+	if shell and shell:get_elements_number() > 0 then return shell end
+end
+
+local function old_start(body, x, y, z)
+	local shell = shell_of(body)
+	if not shell then return false, "no physics" end
+	local arms = {}
+	for _, name in ipairs(GRAB_BONES) do
+		local id = body:get_bone_id(name)
+		local arm = id and id >= 0 and shell:get_element_by_bone_id(id)
+		if arm then
+			local c = arm:global_transform().c
+			arms[#arms + 1] = { c.x, c.y, c.z }
+		end
+	end
+	local mass, best, best_dist = 0, 0, nil
+	local arm_parts = {}
+	masses = {}
+	for i = 0, shell:get_elements_number() - 1 do
+		local element = shell:get_element_by_order(i)
+		local m = element:get_mass()
+		masses[i] = m
+		mass = mass + m
+		local transform = element:global_transform()
+		local c = transform.c
+		local dist = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) + (c.z - z) * (c.z - z)
+		if not best_dist or dist < best_dist then
+			best, best_dist = i, dist
+		end
+		for _, p in ipairs(arms) do
+			if (c.x - p[1]) ^ 2 + (c.y - p[2]) ^ 2 + (c.z - p[3]) ^ 2 < 1e-6 then arm_parts[#arm_parts + 1] = i end
+		end
+	end
+	if mass <= 0 then return false, "no mass" end
+	held_id, held_section, held, held_mass, last_ms = body:id(), body:section(), arm_parts, mass, nil
+	if #held == 0 then held[1] = best end
+	local mutant = IsMonster(body)
+	force_scale, limb_damping, trail = mutant and MUTANT_FORCE or 1, mutant and MUTANT_LIMB_DAMPING or LIMB_DAMPING, mutant and MUTANT_TRAIL or TRAIL
+	cdr_settings.log("pull: holding %d part(s) (model 2 A/B)", #held)
+	if not velocity then velocity, limb_velocity = vector(), vector() end
+	return true
+end
+
+local function update(npc, dir_x, dir_z, reach)
+	if not held_id then return false, "not holding" end
+	local body = level.object_by_id(held_id)
+	if not body or body:alive() or body:section() ~= held_section then return false, "body gone" end
+	local shell = shell_of(body)
+	if not shell then return false, "physics gone" end
+	local count = shell:get_elements_number()
+	local now = time_global()
+	local previous = last_ms
+	last_ms = now
+	if not previous then return true end
+	local dt = min(now - previous, MAX_FRAME_MS)
+	if dt <= 0 then return true end
+	local pos = npc:position()
+	local face = npc:direction()
+	local fl = face and sqrt(face.x * face.x + face.z * face.z) or 0
+	local ux, uz = -dir_x, -dir_z
+	local tx, ty, tz
+	if reach then
+		local fx, fz = dir_x, dir_z
+		if fl > 0.3 then fx, fz = face.x / fl, face.z / fl end
+		tx, ty, tz = pos.x - fx * REACH_BACK + fz * REACH_RIGHT, pos.y + ANCHOR_HEIGHT, pos.z - fz * REACH_BACK - fx * REACH_RIGHT
+	else
+		if fl > 0.3 and face.x * dir_x + face.z * dir_z < 0 then ux, uz = face.x / fl, face.z / fl end
+		tx, ty, tz = pos.x + ux * trail, pos.y + ANCHOR_HEIGHT, pos.z + uz * trail
+	end
+	if sx then
+		local a = 1 - math.exp(-dt / SMOOTH_MS)
+		sx, sy, sz = sx + (tx - sx) * a, sy + (ty - sy) * a, sz + (tz - sz) * a
+	else
+		sx, sy, sz = tx, ty, tz
+	end
+	local ax, ay, az = sx, sy, sz
+	local settings = cdr_settings.get()
+	local share = settings.strength * force_scale / #held * held_mass * dt / PHYSICS_STEP_MS
+	for h = 1, #held do
+		if held[h] >= count then return false, "physics gone" end
+		local element = shell:get_element_by_order(held[h])
+		if not element then return false, "physics gone" end
+		local at = element:global_transform().c
+		local dx, dy, dz = ax - at.x, ay - at.y, az - at.z
+		local d2 = dx * dx + dy * dy + dz * dz
+		if d2 > BREAK_DIST * BREAK_DIST then return false, "snagged" end
+		element:get_linear_vel(velocity)
+		local fx = dx * STIFFNESS - velocity.x * DAMPING
+		local fy = dy * STIFFNESS - velocity.y * DAMPING
+		local fz = dz * STIFFNESS - velocity.z * DAMPING
+		local accel = sqrt(fx * fx + fy * fy + fz * fz)
+		local scale = share
+		if accel > MAX_ACCEL then scale = share * MAX_ACCEL / accel end
+		element:apply_force(fx * scale, fy * scale, fz * scale)
+	end
+	local damp = limb_damping * dt / PHYSICS_STEP_MS
+	for i = 0, count - 1 do
+		local is_held = false
+		for h = 1, #held do if held[h] == i then is_held = true end end
+		if not is_held then
+			local other = shell:get_element_by_order(i)
+			if other then
+				other:get_linear_vel(limb_velocity)
+				local k = -masses[i] * damp
+				other:apply_force(limb_velocity.x * k, limb_velocity.y * k, limb_velocity.z * k)
+			end
+		end
+	end
+	return true
+end
+
+function start(npc, body, x, y, z)
+	return old_start(body, x, y, z)
+end
+
+function steer(npc, dx, dz, with_reach)
+	return update(npc, dx, dz, with_reach)
+end

@@ -38,11 +38,119 @@
 	<string id="ui_mcm_corpse_dragging_off_road_desc">
 		<text>On: the body is left on soft ground (earth, grass) instead of asphalt or concrete, when such a spot exists around the camp. If every spot is paved, the nearest one is used. Off: nearest spot, paved or not.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_animation">
+		<text>Drag animation</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_animation_desc">
+		<text>On: the mod's own animation. The NPC walks away from the body in a crouch, chest turned, pulling it behind with one hand. Off: a simpler animation built into the game. The NPC crouches and walks backward, facing the body. Applies to the next drag.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_strength">
 		<text>Pull strength</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_strength_desc">
 		<text>How hard the dragger pulls the body. Higher drags heavier bodies but can make them jerk; lower makes them lag behind or snag. Heavy mutants need more.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_weight_title">
+		<text>Heavy bodies</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_weight_desc">
+		<text>Checked = heavy. A light body is dragged at a crouching run, a heavy one at a crouching walk. Where NPCs crouch faster than they walk (base GAMMA): light = crouching walk, heavy = normal walking speed in the crouched drag pose; with the drag animation off, every body at a crouching walk. Mutants not listed are light; tushkano and rats are not dragged. Applies to the next drag.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_stalker">
+		<text>Stalkers and zombified</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_stalker_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_zombie">
+		<text>Zombies (mutants)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_zombie_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_dog">
+		<text>Blind dogs</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_dog_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_pseudodog">
+		<text>Pseudodogs and psy-dogs</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_pseudodog_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_cat">
+		<text>Cats</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_cat_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_snork">
+		<text>Snorks</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_snork_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_burer">
+		<text>Burers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_burer_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_controller">
+		<text>Controllers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_controller_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_bloodsucker">
+		<text>Bloodsuckers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_bloodsucker_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_psysucker">
+		<text>Psysuckers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_psysucker_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_flesh">
+		<text>Fleshes</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_flesh_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_boar">
+		<text>Boars</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_boar_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_fracture">
+		<text>Fractures</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_fracture_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_lurker">
+		<text>Lurkers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_lurker_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_chimera">
+		<text>Chimeras</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_chimera_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_gigant">
+		<text>Pseudogiants</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_heavy_gigant_desc">
+		<text>Checked: a dead body of this kind is heavy and dragged slower. Unchecked: light, dragged faster.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_debug_title">
 		<text>Debug</text>
