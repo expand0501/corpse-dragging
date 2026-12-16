@@ -1,0 +1,476 @@
+-- Corpse Dragging by Expand - carries one small body (tushkano, rat) in the right hand of an NPC, held by the tail
+-- (Expand 2026-12-13). While it is carried, one actor_on_update callback (registered at the pickup, removed at the put-down)
+-- moves the ragdoll every frame; the carrier's GOAP action only steers it (steer). Nothing runs otherwise.
+-- Two velocity servos: the tail part goes to the hand, the trunk hangs straight below it by the tail's length. The tail
+-- part alone (2-4 kg) cannot hold the body (rat 25 kg, tushkano 147 kg) without shaking, so the trunk takes most of the weight.
+-- A torque on the trunk turns it head down, its side to the carrier's leg (turn). It needs a torque: trunk, thighs and neck are
+-- one rigid part in the models, and a force always acts at that part's middle.
+
+local HAND_BONE = "bip01_r_hand"
+local FIST_BONE = "bip01_r_finger1" -- the knuckles: the middle of the closed hand; without it PALM m below the wrist bone
+-- tail bones from the body outward: held at the farthest one that keeps the head off the ground (HANG_MAX)
+local TAIL_BONES = { "bip01_tail", "bip01_tail1", "bip01_tail2", "bip01_tail3" }
+local TAIL_ALL = { "bip01_tail", "bip01_tail1", "bip01_tail2", "bip01_tail3", "bip01_tail4" }
+local HANG_MAX = 0.80        -- m from the hand down to the nose (the hand is 0.85-0.98 m up while it walks)
+local NOSE = 0.12            -- m from the last part's bone to the nose
+-- the trunk hangs so that the nose is at most this far below the hand; a tail longer than that bends. At 0.79 the paws touched the
+-- ground when the hand was low (runs 20261213-070033, -071445)
+local NOSE_MAX = 0.75
+-- bones fixed to the trunk: its long axis (toward the head) and its width
+local AXIS_BONES = { "bip01_spine", "bip01_spine1" }
+local WIDTH_BONES = { "bip01_r_thigh", "bip01_l_thigh" }
+-- where the approach looks for the tail
+local HOLD_BONES = { "bip01_tail1", "bip01_tail" }
+local ROOT_BONE = "bip01_pelvis"
+local HOLD_TRUST = 1.5       -- m: a tail bone farther than this from the body's root is not trusted
+local GAIN = 10.0            -- 1/s: velocity asked per metre of distance
+local HOLD_GAIN = 15.0       -- the same for the held tail part, which the body pulls out of the fist
+local VMAX = 2.5             -- m/s: cap of that correction
+local TAU_MS = 35            -- the held part reaches the asked velocity with this time constant
+-- share of the body mass the tail servo moves, at most SHARE_MAX times the part's own mass: with a fixed 2 kg the tail hung down
+-- and the head up (run 20261213-051620: tail 0.47 m from the palm)
+local HOLD_SHARE = 0.4
+local SHARE_MAX = 6
+local ROOT_SHARE = 0.4       -- share of the body mass the trunk servo moves
+local ROOT_TAU_MS = 30       -- the trunk's own time constant
+-- every other part is given the speed asked of the trunk (its turn included) with this time constant: the body swings with the
+-- hand as one. With only the trunk driven its limbs held it back and it swung behind the hand (Expand's clip, run 20261213-061807)
+local LIMB_TAU_MS = 45
+local SUPPORT = 0.6          -- share of its own weight each part is relieved of (the trunk carries the rest): the limbs dangle
+-- a part closer than CLEAR m beside the carrier's middle (its leg) is moved outward: CLEAR_GAIN 1/s, at most CLEAR_MAX m/s
+local CLEAR, CLEAR_GAIN, CLEAR_MAX = 0.30, 10, 1.5
+-- A hind leg of the tushkano rests either folded inward or spread out sideways, and no push gets it out of there (runs 20261213-074356,
+-- -075306). So the whole body is turned about the vertical, at most SWIVEL_MAX, until no part reaches more than REACH m from its middle
+-- toward the carrier: the spread leg then trails behind. It counts fully from REACH_IN + REACH_FADE m: the head, which hangs near the
+-- middle, made the body turn to and fro by 20 degrees (run 20261213-080143).
+local REACH, REACH_IN, REACH_FADE, SWIVEL_MAX, SWIVEL_TAU_MS = 0.08, 0.10, 0.05, math.rad(75), 250
+-- the end of the tail beyond the fist bends over it: pushed TAIL_BACK x its weight toward the body's back (that way the joints give
+-- most: pushed toward the belly it stood out level, run 20261213-065545) and TAIL_DOWN x its weight down, on top of its own
+local TAIL_BACK, TAIL_DOWN = 0.5, 1.0
+local TAIL_TAU_MS = 120
+local GRAVITY = 19.62        -- m/s2, the engine's world gravity (xray-monolith Physics.cpp default_world_gravity)
+local TURN_GAIN = 10         -- 1/s: turn speed asked per radian off
+local TURN_MAX = 7           -- rad/s: its cap
+local TURN_TAU_MS = 60       -- the trunk reaches the asked turn speed with this time constant
+-- which way round the body hangs: -1 = belly backward, 1 = forward. Belly forward, the paws caught on the ground and tilted the body by
+-- 30 degrees (run 20261213-071445)
+local SIDE = -1
+local YAW = 2                -- the turn of its side to the leg counts this much more
+local TURN_R2 = 0.014        -- m2: body mass x this = the inertia the torque is sized for
+-- the body is turned only while the hand is up: full from HANG_LOW + HANG_SPAN m over the feet (kneeling, it lies on the ground)
+local HANG_LOW, HANG_SPAN = 0.35, 0.3
+-- The palm's point (P) and the pelvis's point (Q) are filtered with SMOOTH_MS. The speed asked leads by LEAD_MS of its own change, which makes up for the time the parts
+-- need to reach it, and the place asked trails by TRAIL_MS, where a part that follows the speed is: so the body swings as wide as the
+-- hand and at the same time. (Asked for the hand's own place, it swung 1.25 times as wide, 40 ms late, run 20261213-063423.)
+local SMOOTH_MS, LEAD_MS, LEAD_TAU_MS, TRAIL_MS = 25, 38, 40, 15
+-- The tail is taken into the fist over GRIP_MS, with at most GRIP_MAX times the part's own mass: the body stays where it lies while the
+-- carrier kneels (up to 5 s). It rises when the hand does (LIFT_UP m over the feet, at the latest LIFT_WAIT ms after the grip), over
+-- RAMP_MS. Lifted to the hand of the kneeling carrier it was held level over the ground, where its hind legs bent over their joint
+-- limits (run 20261213-073554).
+local GRIP_MS, GRIP_MAX = 900, 1.5
+local LIFT_UP, LIFT_WAIT, RAMP_MS = 0.42, 8000, 450
+local PALM = 0.07            -- m from the wrist bone down to the palm
+local GRIP_OUT = 0.01        -- m the held part is farther out from the carrier than the fist
+local OUT = 0.08             -- the same for the body, which hangs at least BODY_RIGHT m beside the carrier's middle (its leg)
+local BODY_RIGHT = 0.40
+-- hand point when the bone is stale (carrier not drawn): m right of and above the carrier's feet; the bone counts as stale farther
+-- than HAND_TRUST from that point (kneeling, the hand is ~0.9 m away: the body hung in the air behind the carrier with 0.8)
+local REST_RIGHT, REST_UP, HAND_TRUST = 0.3, 0.8, 1.2
+local ROOT_MIN_UP = 0.12     -- m above the carrier's feet: the pelvis is not pulled lower (the hand is at the ground while it kneels)
+local BREAK_DIST, BREAK_MS = 1.2, 1500 -- pelvis this far from its point for this long = caught
+local STALE_MS = 1500        -- the carry stops when the carrier's action has not steered it for this long
+local STEP_MS = 10           -- a force lasts one physics step (engine fixed_step 0.01 s)
+local MAX_FRAME_MS = 50
+
+local sqrt, min, max, exp, atan2, deg = math.sqrt, math.min, math.max, math.exp, math.atan2, math.deg
+local sin, cos, asin = math.sin, math.cos, math.asin
+
+local carries = {}           -- body id -> its running carry
+local failures = {}          -- body id -> why its carry ended by itself, kept until the action reads it
+local C                      -- the carry frame() is working on
+local vel = vector()         -- scratch
+local frame                  -- forward declaration (callback)
+
+local function shell_of(body)
+	local shell = body and body:get_physics_shell()
+	if shell and shell:get_elements_number() > 0 then return shell end
+end
+
+-- Where the body is held (tail bone), else its root position; nil without a body. Second result: the bone's name.
+function hold_point(body)
+	if not body then return end
+	local root = body:position()
+	for i = 1, #HOLD_BONES do
+		local p = cdr_settings.bone_id(body, HOLD_BONES[i]) and body:bone_position(HOLD_BONES[i])
+		if p and p:distance_to_sqr(root) <= HOLD_TRUST * HOLD_TRUST then return p, HOLD_BONES[i] end
+	end
+	return root
+end
+
+-- Is any body being carried?
+function is_active()
+	return next(carries) ~= nil
+end
+
+-- Ends the carry of this body (no effect when it is not carried).
+function stop(body_id)
+	failures[body_id] = nil
+	if not carries[body_id] then return end
+	carries[body_id] = nil
+	if not next(carries) then UnregisterScriptCallback("actor_on_update", frame) end
+end
+
+function stop_all()
+	if next(carries) then UnregisterScriptCallback("actor_on_update", frame) end
+	carries, failures = {}, {}
+end
+
+local function fail(why)
+	stop(C.body)
+	failures[C.body] = why
+end
+
+-- Index of the physics part nearest to p, not `skip`.
+local function nearest(shell, count, p, skip)
+	local best, best_d
+	for i = 0, count - 1 do
+		local e = i ~= skip and shell:get_element_by_order(i)
+		if e then
+			local c = e:global_transform().c
+			local d = (c.x - p.x) ^ 2 + (c.y - p.y) ^ 2 + (c.z - p.z) ^ 2
+			if not best_d or d < best_d then best, best_d = i, d end
+		end
+	end
+	return best
+end
+
+local function unit(x, y, z)
+	local l = sqrt(x * x + y * y + z * z)
+	if l < 0.01 then return end
+	return x / l, y / l, z / l
+end
+
+-- World direction -> the part's own axes (m = its transform), and back.
+local function to_part(m, x, y, z)
+	local i, j, k = m.i, m.j, m.k
+	return { x * i.x + y * i.y + z * i.z, x * j.x + y * j.y + z * j.z, x * k.x + y * k.y + z * k.z }
+end
+local function to_world(m, v)
+	local i, j, k = m.i, m.j, m.k
+	return i.x * v[1] + j.x * v[2] + k.x * v[3], i.y * v[1] + j.y * v[2] + k.y * v[3], i.z * v[1] + j.z * v[2] + k.z * v[3]
+end
+
+local function bone_at(body, bone)
+	return cdr_settings.bone_id(body, bone) and body:bone_position(bone) or nil
+end
+
+-- npc takes the body by the tail. Returns true, or false and a reason.
+function start(npc, body)
+	local id = body:id()
+	stop(id)
+	local shell = shell_of(body)
+	if not shell then return false, "no physics" end
+	local tail, rp = bone_at(body, TAIL_BONES[1]), bone_at(body, ROOT_BONE)
+	if not (tail and rp) then return false, "no tail to hold" end
+	local count = shell:get_elements_number()
+	local root = nearest(shell, count, rp)
+	if not root then return false, "physics changed" end
+	local mass, masses = 0, {}
+	for i = 0, count - 1 do
+		local e = shell:get_element_by_order(i)
+		if not e then return false, "physics changed" end
+		masses[i] = e:get_mass()
+		mass = mass + masses[i]
+	end
+	if mass <= 0 then return false, "no mass" end
+
+	-- the trunk's long axis (toward the head) and width, and the tail's root, all in the trunk part's own axes
+	local m = shell:get_element_by_order(root):global_transform()
+	local a1, a2, w1, w2 = bone_at(body, AXIS_BONES[1]), bone_at(body, AXIS_BONES[2]), bone_at(body, WIDTH_BONES[1]), bone_at(body, WIDTH_BONES[2])
+	if not (a1 and a2 and w1 and w2) then return false, "unknown skeleton" end
+	local ax, ay, az = unit(a2.x - a1.x, a2.y - a1.y, a2.z - a1.z)
+	if not ax then return false, "unknown skeleton" end
+	local wx, wy, wz = w2.x - w1.x, w2.y - w1.y, w2.z - w1.z
+	local k = wx * ax + wy * ay + wz * az
+	wx, wy, wz = unit(wx - ax * k, wy - ay * k, wz - az * k)
+	if not wx then return false, "unknown skeleton" end
+	local ox, oy, oz = tail.x - m.c.x, tail.y - m.c.y, tail.z - m.c.z
+	local below = -(ox * ax + oy * ay + oz * az) -- the part's origin is this far below the tail's root when it hangs
+	local front = ox * (ay * wz - az * wy) + oy * (az * wx - ax * wz) + oz * (ax * wy - ay * wx) -- and the root this far toward axis x width
+
+	-- how far the body reaches below the tail's root, then the farthest tail bone that keeps it off the ground
+	local reach = 0
+	for i = 0, count - 1 do
+		local c = shell:get_element_by_order(i):global_transform().c
+		reach = max(reach, (c.x - tail.x) * ax + (c.y - tail.y) * ay + (c.z - tail.z) * az)
+	end
+	local hold, bone, len, at = nil, nil, 0, 0
+	local from = tail
+	for i = 2, #TAIL_BONES do
+		local p = bone_at(body, TAIL_BONES[i])
+		if not p or p:distance_to(from) > HOLD_TRUST then break end
+		at = at + p:distance_to(from)
+		if hold and at + reach + NOSE > HANG_MAX then break end
+		hold, bone, len, from = nearest(shell, count, p, root), TAIL_BONES[i], at, p
+	end
+	if not hold then return false, "no tail to hold" end
+	local free = {} -- the tail's parts beyond the fist
+	for i = 2, #TAIL_ALL do
+		local p = bone_at(body, TAIL_ALL[i])
+		if p and free[0] then
+			local e = nearest(shell, count, p, root)
+			if e and e ~= hold then free[e] = true end
+		end
+		if TAIL_ALL[i] == bone then free[0] = true end
+	end
+	free[0] = nil
+	if not next(carries) then RegisterScriptCallback("actor_on_update", frame) end
+	carries[id] = { npc = npc:id(), body = id, section = body:section(), hold = hold, root = root, free = free, masses = masses, mass = mass,
+		len = len + below - max(0, len + reach + NOSE - NOSE_MAX), front = front, axis = to_part(m, ax, ay, az), width = to_part(m, wx, wy, wz),
+		t0 = time_global(), ms = time_global(), n = 0, swivel = 0 }
+	cdr_settings.log("carry: holds %s by part %d (%.2f kg), trunk part %d (%.2f kg), %d parts, mass %.1f, tail %.2f m, body %.2f m, trunk %.2f m below the tail's root, %.2f m from the NPC",
+		bone, hold, masses[hold], root, masses[root], count, mass, len, reach, below, npc:position():distance_to(from))
+	return true
+end
+
+-- Called by the carrier's action. Returns true, or false and why the carry ended.
+function steer(body_id, npc)
+	if failures[body_id] then return false, failures[body_id] end
+	local c = carries[body_id]
+	if not c or c.npc ~= npc:id() then return false, "not holding" end
+	c.ms = time_global()
+	return true
+end
+
+-- The palm, the unit vector to the carrier's right, how far the palm is to its right, the carrier's position, and whether the
+-- hand bone was trusted.
+local function hand_point(npc)
+	local pos, face = npc:position(), npc:direction()
+	local l = face and sqrt(face.x * face.x + face.z * face.z) or 0
+	local rx, rz = 0, 0
+	if l > 0.3 then rx, rz = face.z / l, -face.x / l end
+	local x, y, z = pos.x + rx * REST_RIGHT, pos.y + REST_UP, pos.z + rz * REST_RIGHT
+	local hand = npc:bone_position(HAND_BONE)
+	local ok = hand and (hand.x - x) ^ 2 + (hand.y - y) ^ 2 + (hand.z - z) ^ 2 <= HAND_TRUST * HAND_TRUST
+	if ok then
+		x, y, z = hand.x, hand.y - PALM, hand.z
+		local fist = cdr_settings.bone_id(npc, FIST_BONE) and npc:bone_position(FIST_BONE)
+		if fist then x, y, z = fist.x, fist.y, fist.z end
+	end
+	return x, y, z, rx, rz, (x - pos.x) * rx + (z - pos.z) * rz, pos, ok
+end
+
+-- True when the carrier's hand is down at the ground (kneeling).
+function hand_low(npc)
+	local _, y, _, _, _, _, pos = hand_point(npc)
+	return y - pos.y < HANG_LOW + 0.05
+end
+
+-- Turns the trunk head down with its width along (rx, rz); share 0-1. Returns how far it is from head down (radians) and the turn
+-- speed asked.
+local function turn(e, rx, rz, share, alpha)
+	local m = e:global_transform()
+	local ax, ay, az = to_world(m, C.axis)
+	local wx, wy, wz = to_world(m, C.width)
+	local s = sqrt(ax * ax + az * az)
+	local tilt = atan2(s, -ay)
+	if share <= 0 or not e.apply_torque then return tilt, 0, 0, 0 end
+	local ex, ey, ez
+	if s < 0.05 and ay > 0 then
+		ex, ey, ez = wx * tilt, wy * tilt, wz * tilt -- head straight up: over its width
+	else
+		local k = s > 0.001 and tilt / s or 1
+		ex, ey, ez = az * k, 0, -ax * k
+	end
+	if ay < 0 then ey = ey - (wz * rx - wx * rz) * SIDE * ay * YAW end
+	ex, ey, ez = ex * TURN_GAIN, ey * TURN_GAIN, ez * TURN_GAIN
+	local l = sqrt(ex * ex + ey * ey + ez * ez)
+	if l > TURN_MAX then
+		l = TURN_MAX / l
+		ex, ey, ez = ex * l, ey * l, ez * l
+	end
+	e:get_angular_vel(vel)
+	local k = C.mass * TURN_R2 * share * alpha * 1000 / STEP_MS
+	e:apply_torque((ex - vel.x) * k, (ey - vel.y) * k, (ez - vel.z) * k)
+	return tilt, ex * share, ey * share, ez * share
+end
+
+-- A point the body follows: filtered place (x, y, z), its speed (v) and that speed's change (a).
+local function new_point(x, y, z)
+	return { x = x, y = y, z = z, vx = 0, vy = 0, vz = 0, ax = 0, ay = 0, az = 0 }
+end
+local function follow(P, x, y, z, a, b, dt)
+	local s = 1000 / dt
+	local vx, vy, vz = (x - P.x) * a * s, (y - P.y) * a * s, (z - P.z) * a * s
+	P.x, P.y, P.z = P.x + (x - P.x) * a, P.y + (y - P.y) * a, P.z + (z - P.z) * a
+	P.ax, P.ay, P.az = P.ax + ((vx - P.vx) * s - P.ax) * b, P.ay + ((vy - P.vy) * s - P.ay) * b, P.az + ((vz - P.vz) * s - P.az) * b
+	P.vx, P.vy, P.vz = vx, vy, vz
+end
+
+-- Moves one part along with point P: gain = 1/s on the distance, share = kg the force is sized for, lift = kg of weight it carries on top. Returns the distance
+-- and the velocity asked.
+local function servo(e, P, gain, share, lift, alpha, dt)
+	local c = e:global_transform().c
+	local at, lead = (SMOOTH_MS - TRAIL_MS) / 1000, LEAD_MS / 1000
+	local dx, dy, dz = P.x + P.vx * at - c.x, P.y + P.vy * at - c.y, P.z + P.vz * at - c.z
+	local d = sqrt(dx * dx + dy * dy + dz * dz)
+	local g = d * gain > VMAX and VMAX / d or gain
+	e:get_linear_vel(vel)
+	local k = share * alpha * 1000 / STEP_MS
+	local vx, vy, vz = P.vx + P.ax * lead + dx * g, P.vy + P.ay * lead + dy * g, P.vz + P.az * lead + dz * g
+	e:apply_force((vx - vel.x) * k, (vy - vel.y) * k + lift * GRAVITY * dt / STEP_MS, (vz - vel.z) * k)
+	return d, vx, vy, vz
+end
+
+-- Debug (settings.debug): sums every frame, one line a second.
+local function debug_frame(now, shell, count, pos, hx, hy, hz, trusted, d_root, tilt)
+	local D = C.D
+	if not D then D = { t = now, n = 0, gap = 0, root = 0, ok = 0, jit = 0, low = 99, near = 99, inside = 0, tilt = 0, tilt_max = 0 } C.D = D end
+	local c = shell:get_element_by_order(C.hold):global_transform().c
+	D.n, D.gap, D.root = D.n + 1, D.gap + sqrt((c.x - hx) ^ 2 + (c.y - hy) ^ 2 + (c.z - hz) ^ 2), D.root + d_root
+	D.tilt, D.tilt_max = D.tilt + tilt, max(D.tilt_max, tilt)
+	if trusted then D.ok = D.ok + 1 end
+	local e = shell:get_element_by_order(C.root)
+	e:get_linear_vel(vel)
+	if C.jx then D.jit = D.jit + (vel.x - C.jx) ^ 2 + (vel.y - C.jy) ^ 2 + (vel.z - C.jz) ^ 2 end
+	C.jx, C.jy, C.jz = vel.x, vel.y, vel.z
+	for i = 0, count - 1 do
+		local p = shell:get_element_by_order(i):global_transform().c
+		local r = sqrt((p.x - pos.x) ^ 2 + (p.z - pos.z) ^ 2)
+		if r < D.near then D.near = r end
+		if r < 0.15 then D.inside = D.inside + 1 end
+		if p.y - pos.y < D.low then D.low = p.y - pos.y end
+	end
+	if now - D.t < 1000 then return end
+	local rc = e:global_transform().c
+	cdr_settings.log("carry: frame n %d, tail to hand %.2f m, pelvis off %.2f m, hand up %.2f, pelvis up %.2f, lowest part %.2f, nearest part %.2f m from the axis, %d part-frames inside 0.15, jitter %.2f m/s, hand seen %d%%, off head down %d deg (most %d), swivel %d deg [body %d]",
+		D.n, D.gap / D.n, D.root / D.n, hy - pos.y, rc.y - pos.y, D.low, D.near, D.inside, sqrt(D.jit / D.n), D.ok * 100 / D.n, deg(D.tilt / D.n), deg(D.tilt_max), deg(C.swivel), C.body)
+	C.D = nil
+end
+
+-- Turn of the body that brings a part, near m toward the carrier and back m behind the trunk's middle, to REACH m toward the carrier.
+local function swivel_for(near, back)
+	local a = atan2(near, back) - asin(REACH / sqrt(near * near + back * back))
+	return min(SWIVEL_MAX, a * min(1, (near - REACH_IN) / REACH_FADE))
+end
+
+-- One frame of the carry C.
+local function carry_frame()
+	local now = time_global()
+	if now - C.ms > STALE_MS then fail("carrier stopped steering") return end
+	local body, npc = level.object_by_id(C.body), level.object_by_id(C.npc)
+	if not body or body:alive() or body:section() ~= C.section then fail("body gone") return end
+	if not npc or not npc:alive() then fail("carrier gone") return end
+	local shell = shell_of(body)
+	local count = shell and shell:get_elements_number() or 0
+	if C.hold >= count or C.root >= count then fail("physics gone") return end
+	local last = C.last
+	C.last = now
+	if not last then return end
+	local dt = min(now - last, MAX_FRAME_MS)
+	if dt <= 0 then return end
+
+	local grip = min(1, (now - C.t0) / GRIP_MS)
+	grip = grip * grip * (3 - 2 * grip)
+	local hold, root = shell:get_element_by_order(C.hold), shell:get_element_by_order(C.root)
+	if not (hold and root) then fail("physics gone") return end
+	-- the point of the held part and that of the trunk, filtered, with their own speed
+	local hx, hy, hz, rx, rz, right, pos, trusted = hand_point(npc)
+	if not C.sx then
+		local c = hold:global_transform().c
+		C.sx, C.sy, C.sz = c.x, c.y, c.z
+	end
+	if not C.lift and (not trusted or hy - pos.y > LIFT_UP or now - C.t0 > LIFT_WAIT) then
+		local p = root:global_transform().c
+		C.lift, C.px, C.py, C.pz = now, p.x, p.y, p.z
+	end
+	local ramp = C.lift and min(1, (now - C.lift) / RAMP_MS) or 0
+	ramp = ramp * ramp * (3 - 2 * ramp)
+	local hang = min(1, max(0, (hy - pos.y - HANG_LOW) / HANG_SPAN)) * ramp
+	-- the trunk: farther out, and shifted along its front so that the tail's root, not its middle, is below the hand
+	local cs, sn = cos(C.swivel), sin(C.swivel)
+	local bx, bz = rx * cs - rz * sn, rz * cs + rx * sn -- where the body's outer side faces: the carrier's right, turned by the swivel
+	local out, front = max(right + OUT, BODY_RIGHT) - right, C.front * hang * SIDE
+	local px, py, pz = hx + rx * out + bz * front, max(hy - C.len, pos.y + ROOT_MIN_UP), hz + rz * out - bx * front
+	hx, hz = hx + rx * GRIP_OUT, hz + rz * GRIP_OUT
+	hx, hy, hz = C.sx + (hx - C.sx) * grip, C.sy + (hy - C.sy) * grip, C.sz + (hz - C.sz) * grip
+	local P, Q = C.P, C.Q
+	if not P then
+		P = new_point(hx, hy, hz)
+		C.P = P
+	end
+	local a, b = 1 - exp(-dt / SMOOTH_MS), 1 - exp(-dt / LEAD_TAU_MS)
+	follow(P, hx, hy, hz, a, b, dt)
+	local masses = C.masses
+	local m = masses[C.hold]
+	servo(hold, P, HOLD_GAIN, min(C.mass * HOLD_SHARE, m * (GRIP_MAX + (SHARE_MAX - GRIP_MAX) * ramp)) * grip, m * grip, 1 - exp(-dt / TAU_MS), dt)
+	if not C.lift then return end -- it kneels: the body lies where it is
+
+	px, py, pz = C.px + (px - C.px) * ramp, C.py + (py - C.py) * ramp, C.pz + (pz - C.pz) * ramp
+	if not Q then
+		Q = new_point(px, py, pz)
+		C.Q = Q
+	end
+	follow(Q, px, py, pz, a, b, dt)
+	local alpha = 1 - exp(-dt / ROOT_TAU_MS)
+	local d, rvx, rvy, rvz = servo(root, Q, GAIN, C.mass * ROOT_SHARE * ramp,
+		(masses[C.root] + (C.mass - masses[C.root] - m) * (1 - SUPPORT)) * ramp, alpha, dt)
+	local tilt, ex, ey, ez = turn(root, bx, bz, hang, 1 - exp(-dt / TURN_TAU_MS))
+	if ramp >= 1 and d > BREAK_DIST then
+		C.off = C.off or now
+		if now - C.off > BREAK_MS then fail("body caught") return end
+	else
+		C.off = nil
+	end
+
+	-- the other parts: relieved of part of their weight, moved and turned along with the trunk, kept off the carrier's leg
+	local la = (1 - exp(-dt / LIMB_TAU_MS)) * 1000 / STEP_MS * ramp
+	local ta = (1 - exp(-dt / TAIL_TAU_MS)) * 1000 / STEP_MS * ramp
+	local g = GRAVITY * dt / STEP_MS * ramp
+	local rt = root:global_transform()
+	local rc = rt.c
+	local cx, cy, cz = rc.x, rc.y, rc.z
+	local ax, ay, az = to_world(rt, C.axis)
+	local wx, wy, wz = to_world(rt, C.width)
+	local fx, fy, fz = ay * wz - az * wy, az * wx - ax * wz, ax * wy - ay * wx -- the belly side
+	local need = 0
+	for i = 0, count - 1 do
+		local e = i ~= C.hold and i ~= C.root and masses[i] and shell:get_element_by_order(i)
+		if e then
+			local w = masses[i]
+			e:get_linear_vel(vel)
+			if C.free[i] then
+				local k, back = w * ta, w * g * hang * TAIL_BACK * SIDE
+				e:apply_force((P.vx - vel.x) * k + bz * back, (P.vy - vel.y) * k - w * g * hang * TAIL_DOWN, (P.vz - vel.z) * k - bx * back)
+			else
+				local c = e:global_transform().c
+				local x, y, z = c.x - cx, c.y - cy, c.z - cz
+				local off = CLEAR - ((c.x - pos.x) * rx + (c.z - pos.z) * rz)
+				-- toward the carrier (width axis, SIDE -1) and toward the belly, which faces backward
+				local near, back = -SIDE * (x * wx + y * wy + z * wz), x * fx + y * fy + z * fz
+				if near > REACH_IN then need = max(need, swivel_for(near, back)) end
+				off = off > 0 and min(CLEAR_MAX, off * CLEAR_GAIN) * hang or 0
+				local k = w * la
+				e:apply_force((rvx + ey * z - ez * y + rx * off - vel.x) * k, (rvy + ez * x - ex * z - vel.y) * k + w * g * SUPPORT,
+					(rvz + ex * y - ey * x + rz * off - vel.z) * k)
+			end
+		end
+	end
+	C.swivel = C.swivel + (need - C.swivel) * (1 - exp(-dt / SWIVEL_TAU_MS))
+	if cdr_settings.get().debug then debug_frame(now, shell, count, pos, hx, hy, hz, trusted, d, tilt) end
+end
+
+frame = function()
+	for _, c in pairs(carries) do -- a carry that fails removes itself, which pairs allows
+		C = c
+		carry_frame()
+	end
+end
+
+local function on_net_destroy()
+	stop_all()
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+end

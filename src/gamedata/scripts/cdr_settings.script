@@ -6,15 +6,18 @@ defaults = {
 	enabled = true,        -- master switch
 	delay = 60,            -- seconds a body that still has loot waits (from death, or from the player closing its loot window)
 	drop_distance = 30,  -- metres beyond the camp radius where the body is dropped
+	max_drags = 2,         -- bodies moved at the same time in all camps together (dragged or carried; a two-NPC team is one)
 	strength = 1.0,        -- pull strength
 	off_road = true,       -- prefer a drop spot on soft ground over asphalt / concrete
 	animation = true,      -- the dragger plays cdr_drag_pull_0 (walks forward, one arm reaching back); off: engine backward walk facing the body
+	carry_tiny = true,     -- tushkano and rat bodies are carried in the hand (cdr_carry); off: they stay where they lie
+	team_giant = true,     -- two NPCs drag a pseudogiant (both must be free at once); off: one NPC
 	debug = false,        -- extra log lines
 }
 
 -- Corpse types for the MCM "heavy" checkboxes (unchecked = light): the dragger is faster with a light body (cdr_scheme).
 -- `cls` = clsid names, looked up at load (a name this engine lacks is skipped). Stalkers (zombified included) are
--- matched by IsStalker; a mutant class in no row is light. Poltergeist, tushkano, rat: never (cdr_bodies).
+-- matched by IsStalker; a mutant class in no row is light. Poltergeist: never; tushkano, rat: carried (cdr_bodies).
 -- Order = MCM order. Weights (ph_mass) for reference: dog 40, cat 50, stalker 80, bloodsucker 150, boar 250, giant 1000.
 BODY_TYPES = {
 	{ key = "stalker",     heavy = false },
@@ -56,9 +59,12 @@ local function load_values()
 		enabled = read("enabled") == true,
 		delay_ms = math.max(0, number("delay")) * 1000,
 		drop_distance = math.max(1, number("drop_distance")),
+		max_drags = math.min(5, math.max(1, math.floor(number("max_drags") + 0.5))),
 		strength = math.min(4, math.max(0.5, number("strength"))),
 		off_road = read("off_road") == true,
 		animation = read("animation") == true,
+		carry_tiny = read("carry_tiny") == true,
+		team_giant = read("team_giant") == true,
 		debug = read("debug") == true,
 		heavy_stalker = read("heavy_stalker") == true,
 		heavy_by_clsid = {},

@@ -11,6 +11,10 @@ the reaching arm <= 15 deg behind the torso's side plane. The script prints the 
 Run (portable Blender in F:\\Claude Code\\external):
   blender.exe --background --python cdr_build_drag.py            -> preview PNGs in external\\out\\drag2
   blender.exe --background --python cdr_build_drag.py -- export  -> external\\out\\drag2\\stalker_bandit1a.omf
+  add "left" (e.g. "-- left export", "-- left speeds export"): the whole finished motion mirrored, legs included (left
+  hand reaching back), motion names cdr_dragl_*: the second dragger of a two-NPC team (2026-12-12); output in
+  external\\out\\drag2_left / drag_speeds_left. Only the upper body mirrored put the torso 104-108 deg from the
+  vanilla crouch legs (they are turned right; limit 90).
 """
 import math, os, sys
 import bpy
@@ -19,10 +23,11 @@ from mathutils import Matrix, Vector, Quaternion
 EXT = r"F:\Claude Code\external"
 ACTORS = os.path.join(EXT, "unpacked", "meshes", "actors")
 SPEEDS = "speeds" in sys.argv
-OUT = os.path.join(EXT, "out", "drag_speeds" if SPEEDS else "drag2")
+LEFT = "left" in sys.argv
+OUT = os.path.join(EXT, "out", ("drag_speeds" if SPEEDS else "drag2") + ("_left" if LEFT else ""))
 os.makedirs(OUT, exist_ok=True)
 
-NAME = "cdr_drag_pull_0"
+NAME = "cdr_dragl_pull_0" if LEFT else "cdr_drag_pull_0"
 BASE = "cr_walk_fwd_0"
 SPEED = 0.55          # motion playback speed: the cycle covers ~1.8 m in 1.83 s at 1.0; the dragger moved ~0.5 m/s with a script motion (run 022415)
 
@@ -31,8 +36,8 @@ SPEED = 0.55          # motion playback speed: the cycle covers ~1.8 m in 1.83 s
 # Crouch-walk legs up to 1.25 m/s, crouch-run legs (cr_run_fwd_0) from 1.5 m/s (Expand: walk legs step too fast above
 # ~1.5). Name = <motion>_s<cm/s>; cdr_scheme picks the copy nearest to the NPC's state speed (0.5 = cdr_drag_pull_0).
 SPEED_COPIES = [
-    ("cdr_drag_pull_0", "cr_walk_fwd_0", (0.75, 1.0, 1.25)),
-    ("cdr_drag_run_0", "cr_run_fwd_0", (1.5, 1.75, 2.0, 2.5, 3.0, 3.5, 4.0)),
+    ("cdr_dragl_pull_0" if LEFT else "cdr_drag_pull_0", "cr_walk_fwd_0", (0.75, 1.0, 1.25)),
+    ("cdr_dragl_run_0" if LEFT else "cdr_drag_run_0", "cr_run_fwd_0", (1.5, 1.75, 2.0, 2.5, 3.0, 3.5, 4.0)),
 ]
 
 TORSO_YAW = 45.0      # deg, chest turned to the right of the walking direction (limit 90 from the feet)
@@ -223,6 +228,44 @@ def pose(act):
     print("HAND mean (right, forward, up) = %.2f %.2f %.2f m" % (hm.x, hm.y, hm.z))
 
 
+def mirror_name(n):
+    if "_l_" in n: return n.replace("_l_", "_r_")
+    if "_r_" in n: return n.replace("_r_", "_l_")
+    return n
+
+
+def mirror(act):
+    """Mirror every bone of act across the character's middle plane (x -> -x), left and right swapped. The rest
+    skeleton is symmetric, so bone b gets M @ Q[mirror(b)] @ M on its own rest orientation (Q = pose x rest^-1)."""
+    arm.animation_data.action = act; arm.animation_data.action_slot = act.slots[0]
+    f0, f1 = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+    M = Matrix.Diagonal((-1.0, 1.0, 1.0))
+    order = sorted(P, key=lambda pb: len(pb.parent_recursive))
+    src = {}
+    for f in range(f0, f1 + 1):
+        bpy.context.scene.frame_set(f); bpy.context.view_layer.update()
+        src[f] = {pb.name: (pb.matrix.to_3x3() @ REST[pb.name].inverted(), pb.head.copy()) for pb in P}
+    prev = {}
+    for f in range(f0, f1 + 1):
+        bpy.context.scene.frame_set(f)
+        for pb in order:
+            q, h = src[f][mirror_name(pb.name)]
+            m = ((M @ q @ M) @ REST[pb.name]).to_4x4()
+            m.translation = M @ h
+            pb.matrix = m
+            bpy.context.view_layer.update()
+            e = pb.rotation_euler.copy()
+            if pb.name in prev: e.make_compatible(prev[pb.name])
+            pb.rotation_euler = e
+            prev[pb.name] = e.copy()
+            pb.keyframe_insert("rotation_euler", frame=f)
+            pb.keyframe_insert("location", frame=f)
+    hs = []
+    for f in range(f0, f1 + 1):
+        bpy.context.scene.frame_set(f); hs.append(P["bip01_l_hand"].head.copy())
+    hm = sum(hs, Vector()) / len(hs)
+    print("MIRRORED %s: left hand mean (right, forward, up) = %.2f %.2f %.2f m" % (act.name, hm.x, hm.y, hm.z))
+
 
 arm.animation_data_create()
 bases = [BASE] if not SPEEDS else [b for _, b, _ in SPEED_COPIES]
@@ -235,6 +278,7 @@ if not SPEEDS:
     act.slots[0].name_display = "xray"
     act.xray.speed = SPEED
     pose(act)
+    if LEFT: mirror(act)
     names.append(NAME)
 else:
     for motion, base, targets in SPEED_COPIES:
@@ -242,6 +286,7 @@ else:
         g = ground_speed(src)
         src.slots[0].name_display = "xray"
         pose(src)
+        if LEFT: mirror(src)
         for i, v in enumerate(targets):
             act = src if i == len(targets) - 1 else src.copy()
             act.name = "%s_s%03d" % (motion, round(v * 100))

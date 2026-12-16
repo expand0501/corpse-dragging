@@ -29,8 +29,9 @@ local ARM_MATCH = 0.15       -- m: the chest element is the one nearest to a gra
 local ARM_MATCH_FAR = 0.35   -- next grab bone is tried, then the element nearest to the first one within this (burer:
                              -- no element within 0.15 m of "chest", the grab fell back to a 5 kg part, session 10)
 
--- Drag motion (reach): the pull point follows the dragger's right hand, so the body's collar sits in the hand.
-local HAND_BONE = "bip01_r_hand"
+-- Drag motion (reach): the pull point follows the dragger's right hand, so the body's collar sits in the hand. The
+-- second dragger of a team plays the mirrored motion and holds with its left hand.
+local HAND_BONE = { [1] = "bip01_r_hand", [-1] = "bip01_l_hand" }
 -- the point of the body that goes to the hand (first one the model has): biped, burer ("neck"), kikimora / chimera
 -- ("neck_r", the big head), giant (no neck: "head")
 local GRIP_BONES = { "bip01_neck", "bip01_spine2", "neck", "neck_r", "head" }
@@ -51,7 +52,8 @@ local HEAD_BONE = "bip01_head" -- debug probe only: the head part is counted on 
 -- force = share of the pull; limb_tau = limb damping (ms); grip_share = share of the body mass the grip servo lifts the
 -- collar with; hang = scale on the collar -> chest length the chest hangs behind the hand; min_r = the chest stays at
 -- least this far (m) from the NPC's vertical axis (keeps it out of its legs).
-local BODY_DEFAULT = { force = 1, limb_tau = LIMB_TAU_MS, grip_share = 0.35, hang = 1, min_r = 0.55, break_dist = BREAK_DIST }
+-- grip_max = SHARE_MAX for the grip parts only.
+local BODY_DEFAULT = { force = 1, limb_tau = LIMB_TAU_MS, grip_share = 0.35, hang = 1, min_r = 0.55, break_dist = BREAK_DIST, chest = 1, grip_max = SHARE_MAX }
 local STALKER = { grip_share = 0.25 } -- jitter rose with the grip servo at 0.35 (run 20261210-083545)
 local MUTANT = {
 	-- grip share 0.5 / hang 0.7 came from the flesh row (gap 0.72 -> 0.42 m; 0.7 / 1.4 swung the body through the legs,
@@ -76,11 +78,63 @@ do
 	for _, row in pairs(MUTANT) do fill(row) end
 end
 
+-- Held by the legs (feet_of): each foot to its dragger's hand with most of the mass, the chest only follows behind
+-- (chest = share of the chest servo; one point in the middle of the round body let it roll). Starting values.
+-- grip_max 18 (Expand 2026-12-12, session 19): the foot part (~8 kg) asks 0.45 x 255 = 115 kg = 14x its mass, SHARE_MAX 12
+-- cut it to 96 kg while a foot trailed 1.0-1.6 m (session 18); 18 = where a light part starts to shake (see SHARE_MAX)
+-- hold = share of the chest servo while the pair turns the body around its chest (hold_chest)
+local TEAM_LEGS = {
+	[clsid.gigant_s] = { force = 0.75, limb_tau = 300, grip_share = 0.45, chest = 0.2, hold = 0.6, hang = 1, min_r = 0.8, break_dist = 5, grip_max = 18 },
+}
+-- The giant falls behind (Expand 2026-12-12): the farther a foot trails its hand, the harder the pair pulls. From near to
+-- far (m, the worse of the two feet, smoothed over ms) the chest's share goes from the row's chest to LEGS_LAG.chest and
+-- the feet's share grows to grip times the row's (1.25 x 115 kg = the grip_max limit: above it the light foot part shakes).
+-- Run 20261212-162044: feet 0.3-0.7 m off while the body follows, 1-3.7 m when it falls behind, both feet at the force cap.
+local LEGS_LAG = { near = 0.6, far = 1.2, ms = 400, chest = 0.6, grip = 1.25 }
+-- Foot servo of a team (session 26): the pull was proportional only and fed with the chest point's speed (0 while the chest
+-- is held), so a foot stayed 0.3-0.6 m off its walking hand. Each foot now follows its own hand's speed (at most vmax m/s)
+-- and the offset that stays is added up (ki 1/s2, leaking over leak_ms, at most imax m/s).
+local LEGS_GRIP = { ki = 3, leak_ms = 2000, imax = 1.5, vmax = 1.5 }
+-- The held chest gives way while the pair turns (session 26): a hand farther from the chest than its leg is long draws the
+-- hold point after it, at most shift m off the chest's old place and never nearer than clear m to a helper. Run
+-- 20261212-215448 #2: the front helper's outer hand ~2 m from the chest, the foot 0.6 m short of it toward the chest.
+-- After the turn the chest stays held, following its legs, until both helpers face away from it (cos away) or for ms:
+-- let go at once, it was pulled across the pair while they still stood along the circle.
+-- clear 1.5: body parts came into a helper only while the chest was 0.95-1.5 m from it (runs 20261212-215448, -221249; 1.2
+-- before). Pushed off the front helper the hold point slides back along the circle, which brings it nearer to the hand.
+local LEGS_HOLD = { shift = 0.6, clear = 1.5, tries = 4, away = 0.5, ms = 3000 }
+-- The toes stay out of their own helper (Expand 2026-12-12: no giant's feet inside the helpers): the servo holds the wrist, so
+-- toes turned sideways reached into it (run 20261212-233240). Toes nearer than r m (flat) to the helper's axis move the
+-- foot's target outward, past the hand, by gain x the missing distance, at most max m; checked every ms. From a push of
+-- full m on, the foot is pulled with its whole share at once, not with the share that grows over GRIP_RAMP_MS after the grab.
+-- Run 20261213-001402 (gain 1.5, max 0.4, no full): toes inside 184 times while pushed, 112 of them in the first second.
+-- A brake on the foot's speed toward its helper did not keep the toes out (run 20261213-012352, removed): the helper itself
+-- turns (cdr_scheme debug_face). near = m, debug only: the fastest approach of the toes is logged from here on.
+local TOE_CLEAR = { r = 0.45, gain = 2.5, max = 0.6, full = 0.2, ms = 100, near = 0.7 }
+-- The toes hang below the wrist the servo holds (0.2-0.5 m, runs 20261213-011010 to -020037): the wrist goes that much higher
+-- than the hand, at most up m over the helper's feet, and only as far behind the hand as the toes reach flat (with their full
+-- length they ended 0.2 m behind it). Measured every TOE_CLEAR.ms, at most the toes' length.
+-- Toes above their wrist (a giant on its side): the wrist goes lower instead, not under low m.
+local DROOP = { up = 1.4, low = 0.2 }
+local WRIST_CLEAR = 0.55   -- m flat from the helper's axis: the foot part's target is never nearer
+local LEG_LEN_MIN, LEG_LEN_MAX = 0.5, 2.5 -- m: limits of the foot -> chest length measured at the grab
+for _, row in pairs(TEAM_LEGS) do for k, v in pairs(BODY_DEFAULT) do if row[k] == nil then row[k] = v end end end
+
 local sqrt, min, max, exp = math.sqrt, math.min, math.max, math.exp
 
+-- State of the drag being worked on: these locals hold one drag at a time (held_id = its body, nil = none). The others wait in
+-- their record in drags; enter() swaps. A new state local must go into reset, save and load too.
+local drags = {}    -- body id -> record (save / load) of every running drag
+local failures = {} -- body id -> why its pull ended by itself, kept until the action reads it with steer
 local held_id, held_section, held, held_mass, last_ms, masses
-local npc_id, dir_x, dir_z, reach, steer_ms, failure
-local force_scale, limb_tau, grip_bone, grip_part, grip_len, grip_share, head_part
+-- Draggers: list of { id, side (1 = right hand, -1 = left hand), x, z = unit travel direction (nil until steered),
+-- reach, ms = last steer time, grip = grip element (nil = none), turned, gx, gy, gz = filtered grip target }
+local DR = {}
+-- Per frame (no tables allocated per frame): each dragger's object, position, hand, facing; cleared in reset()
+local F_NPC, F_POS, F_HAND, F_FX, F_FZ = {}, {}, {}, {}, {}
+local force_scale, limb_tau, grip_bone, grip_len, grip_share, head_part
+local grip_max = SHARE_MAX -- the body row's cap for the grip parts
+local chest_share = 1 -- share of the body mass the chest servo pulls with (held by the legs: TEAM_LEGS chest)
 local chest_min_r = BODY_DEFAULT.min_r
 local sx, sy, sz, svx, svy, svz -- filtered pull point and its velocity
 local G = {}                     -- grip servo: filtered target x, y, z (nil = not running); lx, lz = chest at the grab;
@@ -89,6 +143,57 @@ local velocity, limb_velocity
 local D = {}                     -- debug sums, reset every second (settings.debug only)
 
 local frame -- forward declaration (callback)
+
+-- Debug line about the drag being worked on: ends with its body.
+local function log(fmt, ...)
+	if not cdr_settings.get().debug then return end
+	cdr_settings.log("%s [body %s]", string.format(fmt, ...), tostring(held_id))
+end
+
+local function reset()
+	held_id, held_section, held, held_mass, last_ms, masses = nil, nil, nil, nil, nil, nil
+	grip_bone, grip_len, grip_share, head_part = nil, nil, nil, nil
+	sx, svx = nil, nil
+	DR = {}
+	F_NPC, F_POS, F_HAND, F_FX, F_FZ = {}, {}, {}, {}, {}
+	G = {}
+	D = {}
+end
+
+local function save(r)
+	r.section, r.held, r.mass, r.last_ms, r.masses = held_section, held, held_mass, last_ms, masses
+	r.DR, r.G, r.D = DR, G, D
+	r.F_NPC, r.F_POS, r.F_HAND, r.F_FX, r.F_FZ = F_NPC, F_POS, F_HAND, F_FX, F_FZ
+	r.force_scale, r.limb_tau, r.grip_bone, r.grip_len, r.grip_share, r.head_part = force_scale, limb_tau, grip_bone, grip_len, grip_share, head_part
+	r.grip_max, r.chest_share, r.chest_min_r = grip_max, chest_share, chest_min_r
+	r.sx, r.sy, r.sz, r.svx, r.svy, r.svz = sx, sy, sz, svx, svy, svz
+end
+
+local function load(id, r)
+	held_id, held_section, held, held_mass, last_ms, masses = id, r.section, r.held, r.mass, r.last_ms, r.masses
+	DR, G, D = r.DR, r.G, r.D
+	F_NPC, F_POS, F_HAND, F_FX, F_FZ = r.F_NPC, r.F_POS, r.F_HAND, r.F_FX, r.F_FZ
+	force_scale, limb_tau, grip_bone, grip_len, grip_share, head_part = r.force_scale, r.limb_tau, r.grip_bone, r.grip_len, r.grip_share, r.head_part
+	grip_max, chest_share, chest_min_r = r.grip_max, r.chest_share, r.chest_min_r
+	sx, sy, sz, svx, svy, svz = r.sx, r.sy, r.sz, r.svx, r.svy, r.svz
+end
+
+-- Puts the loaded drag back into its record.
+local function park()
+	local r = held_id and drags[held_id]
+	if r then save(r) end
+end
+
+-- Makes the drag of this body the one worked on. Returns false when it is not being dragged.
+local function enter(body_id)
+	local r = body_id and drags[body_id]
+	if not r then return false end
+	if held_id ~= body_id then
+		park()
+		load(body_id, r)
+	end
+	return true
+end
 
 -- The body's collar point (the part that goes to the hand), else its root position. nil when the body is gone.
 -- A collar far from the root is not trusted (bloodsucker 2026-12-10: neck bone 48.8 m from the root at the grab).
@@ -106,18 +211,306 @@ function collar_of(body)
 	return root
 end
 
-function is_active()
-	return held_id ~= nil
+-- Feet of a body held by its legs (pseudogiant, Expand 2026-12-12: the layout B drag still rolled the giant). The giant
+-- walks on its two big limbs, the skeleton's arm chains (leftarm / leftforearm / lefthand; the small upper arms are
+-- lefttop*): bone dump run 20261212-012421. First pair the model has; a foot far from the root is not trusted.
+local FEET = { { "lefthand", "righthand" }, { "leftforearm", "rightforearm" } }
+local FOOT_TRUST = 4.0 -- m
+-- The foot bone is the wrist; the foot reaches well past it. Held by the wrist, the toes lay in the helper's back
+-- (Expand 2026-12-12, screenshot in run 20261212-223221), so a helper holds and stands at the toes: their last joints.
+local TOES = {
+	lefthand = { "leftindex2", "leftmiddle2", "leftring2", "leftpink2" },
+	righthand = { "rightindex2", "rightmiddle2", "rightring2", "rightpink2" },
+}
+local TOE_MAX = 0.9 -- m: a toe farther from its wrist is not trusted
+
+-- The middle of a foot's toes, and how far the farthest toe is from the foot bone (m); the foot bone itself and 0 for a foot
+-- without toe bones; nil without the foot bone.
+function toe_of(body, foot)
+	local w = cdr_settings.bone_id(body, foot) and body:bone_position(foot)
+	if not w then return end
+	local x, y, z, n, len = 0, 0, 0, 0, 0
+	for _, name in ipairs(TOES[foot] or {}) do
+		local t = cdr_settings.bone_id(body, name) and body:bone_position(name)
+		local d = t and t:distance_to(w)
+		if d and d <= TOE_MAX then
+			x, y, z, n = x + t.x, y + t.y, z + t.z, n + 1
+			if d > len then len = d end
+		end
+	end
+	if n == 0 then return w, 0 end
+	return vector():set(x / n, y / n, z / n), len
 end
 
-function stop()
-	if held_id then UnregisterScriptCallback("actor_on_update", frame) end
-	held_id, held_section, held, held_mass, last_ms, masses = nil, nil, nil, nil, nil, nil
-	npc_id, reach, steer_ms, failure, grip_bone, grip_part, dir_x = nil, nil, nil, nil, nil, nil, nil
-	grip_len, grip_share, head_part = nil, nil, nil
-	sx, svx = nil, nil
-	G = {}
-	D = {}
+-- Returns left foot bone, its toes' position, right foot bone, its toes' position.
+function feet_of(body)
+	if not body then return end
+	local root = body:position()
+	for _, pair in ipairs(FEET) do
+		if cdr_settings.bone_id(body, pair[1]) and cdr_settings.bone_id(body, pair[2]) then
+			local p1, p2 = body:bone_position(pair[1]), body:bone_position(pair[2])
+			if p1 and p2 and p1:distance_to_sqr(root) <= FOOT_TRUST * FOOT_TRUST and p2:distance_to_sqr(root) <= FOOT_TRUST * FOOT_TRUST then
+				return pair[1], (toe_of(body, pair[1])), pair[2], (toe_of(body, pair[2]))
+			end
+			return
+		end
+	end
+end
+
+-- The middle of the body's trunk: the bone the chest servo holds (GRAB_BONES), else the collar point. The giant's feet lie
+-- near its head, so head -> feet gives no usable body direction.
+function chest_of(body)
+	if not body then return end
+	for _, name in ipairs(GRAB_BONES) do
+		local p = cdr_settings.bone_id(body, name) and body:bone_position(name)
+		if p then return p end
+	end
+	return collar_of(body)
+end
+
+-- A team turning the body (cdr_scheme plan_turn): the chest is held where it lay at the grab while the feet go round it.
+-- Trailing behind the hands, it was pulled sideways across the pair's circle, which rolled the body into both NPCs.
+-- Off: let go once both helpers face away from it (hold_point).
+function hold_chest(body_id, on)
+	if not enter(body_id) then return end
+	if on then
+		G.hold, G.rel = true, nil
+	elseif G.hold then
+		G.rel = G.rel or time_global()
+	end
+end
+
+-- How far (x, z) the foot's target of dragger k moves outward from its helper (TOE_CLEAR): between the direction of the hand
+-- at h and that of the toes, so toes beside the helper leave it on their side, not through it.
+function toe_push(dr, k, h, body, now)
+	local p = F_POS[k]
+	local ox, oz = h.x - p.x, h.z - p.z
+	local l = sqrt(ox * ox + oz * oz)
+	if now >= (dr.toe_ms or 0) then
+		local ms = dr.at and now - dr.at or 0 -- the helper's own speed since the last check (m/s): 0 at once when it stops
+		if ms > 0 then dr.hvx, dr.hvz = (p.x - dr.hx) * 1000 / ms, (p.z - dr.hz) * 1000 / ms else dr.hvx, dr.hvz = 0, 0 end
+		dr.at, dr.hx, dr.hz = now, p.x, p.z
+		dr.toe_ms, dr.push, dr.tx, dr.tz = now + TOE_CLEAR.ms, 0, 0, 0
+		local t = dr.foot and toe_of(body, dr.foot)
+		local w = t and body:bone_position(dr.foot)
+		dr.droop = w and max(-dr.toe, min(dr.toe, w.y - t.y)) or 0
+		dr.flat = w and min(dr.toe, sqrt((w.x - t.x) ^ 2 + (w.z - t.z) ^ 2)) or dr.toe
+		if t and t.y < p.y + 1.8 then
+			local x, z = t.x - p.x, t.z - p.z
+			local r = sqrt(x * x + z * z)
+			if r < TOE_CLEAR.r then
+				dr.push = min(TOE_CLEAR.max, (TOE_CLEAR.r - r) * TOE_CLEAR.gain)
+				if r > 0.01 then dr.tx, dr.tz = x / r, z / r end
+			end
+			if cdr_settings.get().debug then
+				debug_toe_near(dr, k, t, r, body)
+				debug_toe_speed(dr, k, x, z, r, ms)
+			end
+		end
+		dr.full = min(1, dr.push / TOE_CLEAR.full)
+		if dr.push > (D.push or 0) then D.push = dr.push end
+	end
+	if dr.push == 0 or l < 0.01 then return 0, 0 end
+	local x, z = ox / l + dr.tx, oz / l + dr.tz
+	local d = sqrt(x * x + z * z)
+	if d < 0.01 then x, z, d = ox, oz, l end -- the toes exactly opposite the hand
+	return x / d * dr.push, z / d * dr.push
+end
+
+-- Debug: the moment of this second the toes were nearest to their own helper: where they were in its frame, the foot part's
+-- distance from it, and how far the toes point away from the line chest -> foot, along which wrist_point expects them.
+function debug_toe_near(dr, k, t, r, body)
+	local near = D.toe_near or {}
+	D.toe_near = near
+	if near[k] and near[k].r <= r then return end
+	local p, fx, fz = F_POS[k], F_FX[k] or dr.x, F_FZ[k] or dr.z
+	local w, c = body:bone_position(dr.foot), chest_of(body)
+	local x, z = t.x - p.x, t.z - p.z
+	local off = math.deg(math.atan2(t.z - w.z, t.x - w.x) - math.atan2(w.z - c.z, w.x - c.x))
+	near[k] = { r = r, back = -(x * fx + z * fz), side = x * fz - z * fx, wrist = sqrt((w.x - p.x) ^ 2 + (w.z - p.z) ^ 2),
+		off = (off + 180) % 360 - 180, push = dr.push, ms = time_global() - G.grab }
+end
+
+-- Debug: the moment of this second the toes came nearer to their own helper the fastest (from TOE_CLEAR.near m on), and what
+-- asked for it: the hand's speed and the summed offset fed to the foot (LEGS_GRIP), both toward the helper.
+-- At the nearest moment (debug_toe_near) that speed is 0.
+function debug_toe_speed(dr, k, x, z, r, ms)
+	local closing = dr.r and ms > 0 and (dr.r - r) * 1000 / ms or 0
+	dr.r = r
+	local fast = D.toe_fast or {}
+	D.toe_fast = fast
+	if closing <= 0 or r < 0.01 or r > TOE_CLEAR.near or not dr.px or fast[k] and fast[k].v >= closing then return end
+	x, z = -x / r, -z / r
+	fast[k] = { v = closing, r = r, hand = dr.vx * x + dr.vz * z, sum = dr.ix * x + dr.iz * z, own = dr.hvx * x + dr.hvz * z,
+		push = dr.push, ms = time_global() - G.grab }
+end
+
+-- Where the foot part goes (x, z) for the hand at h: the toes' flat length from it toward the chest, so the toes are in the hand.
+function wrist_point(dr, k, h, shell, body, now)
+	local hx, hz = toe_push(dr, k, h, body, now)
+	hx, hz = h.x + hx, h.z + hz
+	local chest = shell:get_element_by_order(held[1])
+	if not chest then return hx, hz end
+	local m = chest:global_transform()
+	local ox, oz = m.c.x - hx, m.c.z - hz
+	local l = sqrt(ox * ox + oz * oz)
+	if l < 0.01 then return hx, hz end
+	local x, z = hx + ox / l * dr.flat, hz + oz / l * dr.flat
+	-- the wrist too stays WRIST_CLEAR from its helper: in the turn the line hand -> chest can cross the helper (run 20261213-023014)
+	local p = F_POS[k]
+	local px, pz = x - p.x, z - p.z
+	local r = sqrt(px * px + pz * pz)
+	if r > 0.01 and r < WRIST_CLEAR then x, z = p.x + px * WRIST_CLEAR / r, p.z + pz * WRIST_CLEAR / r end
+	return x, z
+end
+
+-- Debug: toes within 0.3 m of a helper's axis count as overlap too (a part is only its wrist end).
+function debug_toes(body)
+	for j = 1, #DR do
+		local t = toe_of(body, DR[j].foot)
+		for k = 1, t and #DR or 0 do
+			local p = F_POS[k]
+			local r = sqrt((t.x - p.x) ^ 2 + (t.z - p.z) ^ 2)
+			if t.y < p.y + 1.8 and r < 0.3 then D.inside, D.toes = (D.inside or 0) + 1, (D.toes or 0) + 1 end
+		end
+	end
+end
+
+-- (x, z) moved out to LEGS_HOLD.clear m from each helper.
+function hold_clear(x, z)
+	for k = 1, #DR do
+		local p = F_POS[k]
+		local px, pz = x - p.x, z - p.z
+		local r = sqrt(px * px + pz * pz)
+		if r > 0.01 and r < LEGS_HOLD.clear then x, z = p.x + px * LEGS_HOLD.clear / r, p.z + pz * LEGS_HOLD.clear / r end
+	end
+	return x, z
+end
+
+-- Where the held chest goes this frame (LEGS_HOLD), or nil when the hold has just ended. Module functions, not locals, here
+-- and foot_feed: pull_frame() is near the 60-upvalue limit.
+function hold_point(now, shell)
+	if G.rel then
+		local away = true
+		for k = 1, #DR do
+			local p, fx, fz = F_POS[k], F_FX[k] or DR[k].x, F_FZ[k] or DR[k].z
+			local ox, oz = p.x - (sx or G.lx), p.z - (sz or G.lz)
+			if ox * fx + oz * fz < LEGS_HOLD.away * sqrt(ox * ox + oz * oz) then away = false end
+		end
+		if away or now - G.rel > LEGS_HOLD.ms then
+			log("pull: chest let go %.1f s after the turn%s", (now - G.rel) / 1000, away and "" or ", time over")
+			G.hold, G.rel, G.shift = nil, nil, nil
+			return
+		end
+	end
+	local x, z = G.lx, G.lz
+	local chest = shell:get_element_by_order(held[1])
+	local cm = chest and chest:global_transform()
+	for k = 1, #DR do -- a leg is as long as the longest chest -> foot distance seen so far
+		local dr = DR[k]
+		local grip = cm and dr.grip and shell:get_element_by_order(dr.grip)
+		if grip then
+			local gm = grip:global_transform()
+			local l = sqrt((gm.c.x - cm.c.x) ^ 2 + (gm.c.z - cm.c.z) ^ 2)
+			dr.len = min(LEG_LEN_MAX, max(dr.len or LEG_LEN_MIN, l))
+		end
+	end
+	for _ = 1, LEGS_HOLD.tries do -- both rules in turn: within a leg's length of each hand, clear of each helper
+		for k = 1, #DR do
+			local h, len = F_HAND[k], DR[k].len and DR[k].len + DR[k].toe -- the hand is at the toes
+			if h and len then
+				local ox, oz = h.x - x, h.z - z
+				local d = sqrt(ox * ox + oz * oz)
+				if d > len then x, z = x + ox * (d - len) / d, z + oz * (d - len) / d end
+			end
+		end
+		x, z = hold_clear(x, z)
+	end
+	local ox, oz = x - G.lx, z - G.lz
+	local d = sqrt(ox * ox + oz * oz)
+	if not G.rel and d > LEGS_HOLD.shift then x, z = G.lx + ox * LEGS_HOLD.shift / d, G.lz + oz * LEGS_HOLD.shift / d end
+	x, z = hold_clear(x, z)
+	G.shift = sqrt((x - G.lx) ^ 2 + (z - G.lz) ^ 2)
+	return x, G.ly, z
+end
+
+-- The speed a team member's foot is asked for on top of the servo's own correction (LEGS_GRIP): its hand's speed plus the
+-- summed offset. a = the pull point filter's share for this frame.
+function foot_feed(dr, grip, a, dt, strength)
+	if not dr.px then
+		dr.vx, dr.vy, dr.vz, dr.ix, dr.iy, dr.iz = 0, 0, 0, 0, 0, 0
+	else
+		dr.vx = dr.vx + ((dr.gx - dr.px) * 1000 / dt - dr.vx) * a
+		dr.vy = dr.vy + ((dr.gy - dr.py) * 1000 / dt - dr.vy) * a
+		dr.vz = dr.vz + ((dr.gz - dr.pz) * 1000 / dt - dr.vz) * a
+		local m = grip:global_transform()
+		local keep, add = exp(-dt / LEGS_GRIP.leak_ms), LEGS_GRIP.ki * strength * dt / 1000
+		dr.ix = dr.ix * keep + (dr.gx - m.c.x) * add
+		dr.iy = dr.iy * keep + (dr.gy - m.c.y) * add
+		dr.iz = dr.iz * keep + (dr.gz - m.c.z) * add
+		local il = sqrt(dr.ix ^ 2 + dr.iy ^ 2 + dr.iz ^ 2)
+		if il > LEGS_GRIP.imax then
+			local f = LEGS_GRIP.imax / il
+			dr.ix, dr.iy, dr.iz = dr.ix * f, dr.iy * f, dr.iz * f
+		end
+	end
+	dr.px, dr.py, dr.pz = dr.gx, dr.gy, dr.gz
+	local vl = sqrt(dr.vx ^ 2 + dr.vy ^ 2 + dr.vz ^ 2)
+	local f = vl > LEGS_GRIP.vmax and LEGS_GRIP.vmax / vl or 1
+	return dr.vx * f + dr.ix, dr.vy * f + dr.iy, dr.vz * f + dr.iz
+end
+
+-- m from each dragger's hand to the body part it holds (leader, follower); nil while that grip does not pull.
+function grip_off(body_id)
+	if not enter(body_id) then return end
+	return DR[1] and DR[1].d, DR[2] and DR[2].d
+end
+
+-- Is any body being pulled?
+function is_active()
+	return next(drags) ~= nil
+end
+
+-- m: how far the drag motion's hand sits to the side of the NPC's axis (cdr_scheme spaces a team by it)
+function hand_inset()
+	return REACH_RIGHT
+end
+
+-- Unit facing (x, z) that puts the drag motion's hand (side: 1 right, -1 left) of an NPC at (px, pz) in the direction of
+-- (tx, tz); nil when it stands on that point. cdr_scheme turns a team member with it before the grab.
+function hand_facing(side, px, pz, tx, tz)
+	local x, z = tx - px, tz - pz
+	local l = sqrt(x * x + z * z) * sqrt(REACH_BACK * REACH_BACK + REACH_RIGHT * REACH_RIGHT)
+	if l < 0.01 then return end
+	local right = REACH_RIGHT * side
+	return (-REACH_BACK * x - right * z) / l, (-REACH_BACK * z + right * x) / l
+end
+
+-- How far that hand is from p: m flat, m up; nil while the hand is not where the drag motion holds it (HAND_TRUST: the
+-- motion does not play yet, or a stale bone off screen).
+function hand_off(npc, side, p)
+	local pos, face, hand = npc:position(), npc:direction(), npc:bone_position(HAND_BONE[side])
+	local fl = face and sqrt(face.x * face.x + face.z * face.z) or 0
+	if not hand or fl < 0.3 then return end
+	local fx, fz, right = face.x / fl, face.z / fl, REACH_RIGHT * side
+	local px, pz = pos.x - fx * REACH_BACK + fz * right, pos.z - fz * REACH_BACK - fx * right
+	if (hand.x - px) ^ 2 + (hand.z - pz) ^ 2 > HAND_TRUST * HAND_TRUST then return end
+	return sqrt((hand.x - p.x) ^ 2 + (hand.z - p.z) ^ 2), hand.y - p.y
+end
+
+-- Ends the pull of this body (no effect when it is not pulled).
+function stop(body_id)
+	failures[body_id] = nil
+	if held_id == body_id then reset() end
+	if not drags[body_id] then return end
+	drags[body_id] = nil
+	if not next(drags) then UnregisterScriptCallback("actor_on_update", frame) end
+end
+
+function stop_all()
+	if next(drags) then UnregisterScriptCallback("actor_on_update", frame) end
+	drags, failures = {}, {}
+	reset()
 end
 
 local function shell_of(body)
@@ -125,9 +518,14 @@ local function shell_of(body)
 	if shell and shell:get_elements_number() > 0 then return shell end
 end
 
--- Grab the body part nearest to (x, y, z) for the dragger npc. Returns true, or false and a reason.
-function start(npc, body, x, y, z)
-	stop()
+-- Grab the body part nearest to (x, y, z) for the dragger npc; with partner, a two-NPC drag: npc holds with its right
+-- hand (walks on the body's left), partner with its left hand. Returns true, or false and a reason.
+-- partner: the second dragger of a team; feet: { foot bone of npc, foot bone of partner } (feet_of): a team holds the body by
+-- its legs only (Expand 2026-12-12).
+function start(npc, body, x, y, z, partner, feet)
+	stop(body:id())
+	park()
+	reset()
 	local shell = shell_of(body)
 	if not shell then return false, "no physics" end
 
@@ -159,7 +557,7 @@ function start(npc, body, x, y, z)
 	end
 	if not grab_bone and far_part and far_d <= ARM_MATCH_FAR * ARM_MATCH_FAR then
 		arm_parts[1], is_arm[far_part], grab_bone = far_part, true, far_bone
-		cdr_settings.log("pull: chest element %.2f m from bone %s (wider match)", sqrt(far_d), far_bone)
+		log("pull: chest element %.2f m from bone %s (wider match)", sqrt(far_d), far_bone)
 	end
 	grip_bone = nil
 	for _, name in ipairs(GRIP_BONES) do
@@ -197,14 +595,47 @@ function start(npc, body, x, y, z)
 	held_id, held_section, held, held_mass, last_ms = body:id(), body:section(), arm_parts, mass, nil
 	local chest_found = #held > 0
 	if not chest_found then held[1] = best end
-	grip_part = grip_best ~= held[1] and grip_best or nil
 	head_part = head_best
 	local cls = body:clsid()
-	local row = IsMonster(body) and (MUTANT[cls] or MUTANT.default) or STALKER
-	force_scale, limb_tau, grip_share, chest_min_r = row.force, row.limb_tau, row.grip_share, row.min_r
+	local legs = partner and feet and TEAM_LEGS[cls] and true or false
+	if partner and not legs then reset() return false, "no legs to hold" end
+	local row = legs and TEAM_LEGS[cls] or IsMonster(body) and (MUTANT[cls] or MUTANT.default) or STALKER
+	force_scale, limb_tau, grip_share, chest_min_r, chest_share = row.force, row.limb_tau, row.grip_share, row.min_r, row.chest
+	grip_max = row.grip_max
 	G.break_dist = row.break_dist
+	G.hold_share = row.hold
 	local chest = shell:get_element_by_order(held[1]):global_transform().c
 	G.lx, G.ly, G.lz = chest.x, chest.y, chest.z
+	DR = { { id = npc:id(), side = 1 } }
+	if legs then
+		-- each dragger holds its foot: the element nearest to that foot bone, never the chest or the other foot
+		G.legs, G.cy = true, chest.y - npc:position().y -- the chest is kept at its height over the NPC's feet at the grab
+		DR[2] = { id = partner:id(), side = -1 }
+		local len_sum, len_n = 0, 0
+		for k = 1, 2 do
+			local bp = cdr_settings.bone_id(body, feet[k]) and body:bone_position(feet[k])
+			local pick, pick_d
+			for i = 0, bp and count - 1 or -1 do
+				if i ~= held[1] and i ~= DR[1].grip then
+					local c = shell:get_element_by_order(i):global_transform().c
+					local d = (c.x - bp.x) ^ 2 + (c.y - bp.y) ^ 2 + (c.z - bp.z) ^ 2
+					if not pick_d or d < pick_d then pick, pick_d = i, d end
+				end
+			end
+			DR[k].grip, DR[k].foot = pick, feet[k]
+			DR[k].toe = select(2, toe_of(body, feet[k])) or 0
+			if pick then
+				local c = shell:get_element_by_order(pick):global_transform().c
+				len_sum, len_n = len_sum + sqrt((c.x - chest.x) ^ 2 + (c.z - chest.z) ^ 2), len_n + 1
+				log("pull: dragger %d holds foot %s by part %d (%.2f m from the bone, %.0f kg), toes %.2f m past the bone", k, feet[k], pick, sqrt(pick_d), masses[pick] or -1, DR[k].toe)
+			end
+		end
+		if not (DR[1].grip and DR[2].grip) then reset() return false, "no foot part" end
+		grip_bone, gp = nil, nil
+		grip_len = max(LEG_LEN_MIN, min(LEG_LEN_MAX, len_sum / len_n * row.hang)) + (DR[1].toe + DR[2].toe) / 2 -- from the hand
+	else
+		DR[1].grip = grip_best ~= held[1] and grip_best or nil
+	end
 	G.e0 = nil
 	if cdr_settings.get().debug then -- every part's spot at the grab, for the snag report
 		local e0 = {}
@@ -214,33 +645,42 @@ function start(npc, body, x, y, z)
 		end
 		G.e0 = e0
 	end
-	grip_len = nil
-	if grip_part and gp then
+	if not partner then grip_len = nil end
+	if DR[1].grip and gp then
 		local len = sqrt((gp.x - chest.x) ^ 2 + (gp.y - chest.y) ^ 2 + (gp.z - chest.z) ^ 2) * row.hang
 		grip_len = max(GRIP_LEN_MIN, min(GRIP_LEN_MAX, len))
 	end
-	npc_id, steer_ms, failure = npc:id(), time_global(), nil
-	G.grab = steer_ms
+	G.grab = time_global()
+	for k = 1, #DR do DR[k].ms = G.grab end
 	if not velocity then velocity, limb_velocity = vector(), vector() end
-	RegisterScriptCallback("actor_on_update", frame)
-	cdr_settings.log("pull: holding %d part(s): %s of %d elements, mass %.0f (held part %.1f), force x%.2f, grip %s (part %s, %.2f m off), head part %s, class %s", #held,
+	if not next(drags) then RegisterScriptCallback("actor_on_update", frame) end
+	drags[held_id] = {} -- filled when another drag is loaded (park)
+	log("pull: holding %d part(s): %s of %d elements, mass %.0f (held part %.1f), force x%.2f, grip %s (part %s, %.2f m off), head part %s, class %s, draggers %d (second grip part %s)", #held,
 		chest_found and ("the chest (" .. grab_bone .. ")") or "the nearest part", shell:get_elements_number(), mass, masses[held[1]] or -1, force_scale,
-		tostring(grip_bone), tostring(grip_part), grip_dist and sqrt(grip_dist) or -1, tostring(head_part), tostring(cls))
-	cdr_settings.log("pull: collar to chest %.2f m (hang x%.2f), grip share %.2f, chest min r %.2f m", grip_len or -1, row.hang, grip_share, chest_min_r)
+		tostring(grip_bone), tostring(DR[1].grip), grip_dist and sqrt(grip_dist) or -1, tostring(head_part), tostring(cls), #DR, tostring(DR[2] and DR[2].grip))
+	log("pull: %s to chest %.2f m (hang x%.2f), grip share %.2f, chest share %.2f, chest min r %.2f m", legs and "feet" or "collar",
+		grip_len or -1, row.hang, grip_share, chest_share, chest_min_r)
 	return true
 end
 
--- Called by the dragger's action: (dx, dz) = unit travel direction; with_reach = it plays the drag motion (walks
--- forward, right arm reaching back), so the body goes to that hand. Returns true, or false and why the pull ended.
-function steer(npc, dx, dz, with_reach)
-	if failure then return false, failure end
-	if not held_id then return false, "not holding" end
-	dir_x, dir_z, reach, steer_ms = dx, dz, with_reach, time_global()
-	return true
+-- Called by each dragger's action: (dx, dz) = unit travel direction; with_reach = it plays the drag motion (walks
+-- forward, one arm reaching back), so the body goes to that hand. Returns true, or false and why the pull ended.
+function steer(body_id, npc, dx, dz, with_reach)
+	if failures[body_id] then return false, failures[body_id] end
+	if not enter(body_id) then return false, "not holding" end
+	local id = npc:id()
+	for k = 1, #DR do
+		local dr = DR[k]
+		if dr.id == id then
+			dr.x, dr.z, dr.reach, dr.ms = dx, dz, with_reach, time_global()
+			return true
+		end
+	end
+	return false, "not a dragger of this body"
 end
 
 -- Debug: on a snag, how far each part moved since the grab and its height over the AI node under it (negative =
--- under the ground). A module function, not a local: frame() is near the 60-upvalue limit.
+-- under the ground). A module function, not a local: pull_frame() is near the 60-upvalue limit.
 function debug_snag(shell, pos)
 	local e0 = G.e0
 	if not (e0 and shell) then return end
@@ -258,35 +698,67 @@ function debug_snag(shell, pos)
 				gy and string.format("%.2f", c.y - gy) or "?", sqrt(velocity.x ^ 2 + velocity.y ^ 2 + velocity.z ^ 2))
 		end
 	end
-	cdr_settings.log("pull: snag report (npc feet y %.2f): %s", pos.y, table.concat(parts, "; "))
+	log("pull: snag report (npc feet y %.2f): %s", pos.y, table.concat(parts, "; "))
+end
+
+-- Debug: the same when a team stops because its body is stuck (cdr_scheme, LAG_STOP), and where the chest is.
+function lag_report(body_id)
+	local body = enter(body_id) and cdr_settings.get().debug and level.object_by_id(held_id)
+	local shell = body and shell_of(body)
+	if not shell or not F_POS[1] then return end
+	local c = chest_of(body)
+	if c then log("pull: stuck at %.1f %.1f %.1f, leader at %.1f %.1f %.1f", c.x, c.y, c.z, F_POS[1].x, F_POS[1].y, F_POS[1].z) end
+	debug_snag(shell, F_POS[1])
 end
 
 local function fail(why)
 	local id = held_id
-	stop()
-	held_id = nil
-	failure = why -- kept until the action reads it with steer
-	return id
+	stop(id)
+	failures[id] = why
 end
 
--- Pull point of the chest for this frame (unfiltered), and the dragger's hand when it can be trusted.
-local function target(npc, body, pos)
+-- Keeps a chest pull point behind the legs of the NPC at pos (facing fx, fz), clear of its axis, and low.
+local function keep_clear(tx, ty, tz, pos, fx, fz)
+	local back = -((tx - pos.x) * fx + (tz - pos.z) * fz)
+	if back < CHEST_MIN_BACK then
+		tx, tz = tx - fx * (CHEST_MIN_BACK - back), tz - fz * (CHEST_MIN_BACK - back)
+		D.cb = true
+	end
+	local ox, oz = tx - pos.x, tz - pos.z
+	local r = sqrt(ox * ox + oz * oz)
+	if r < chest_min_r then
+		if r < 0.01 then ox, oz, r = -fx, -fz, 1 end
+		tx, tz = pos.x + ox / r * chest_min_r, pos.z + oz / r * chest_min_r
+		D.ca = true
+	end
+	if ty > pos.y + HAND_MAX_UP then
+		ty = pos.y + HAND_MAX_UP
+		D.cu = true
+	end
+	return tx, ty, tz
+end
+
+-- Pull point of the chest for this dragger and frame (unfiltered, not yet kept clear of the NPC), the dragger's hand
+-- when it can be trusted, and the facing used (fx, fz; nil = no clearance needed: fallback or backward walk).
+local function target(dr, npc, body, pos)
 	local face = npc:direction()
 	local fl = face and sqrt(face.x * face.x + face.z * face.z) or 0
-	if reach then
+	local dir_x, dir_z = dr.x, dr.z
+	if dr.reach then
 		-- facing only once the NPC has turned to its path after the grab: until then it still faces the body, and "behind
 		-- the NPC" lay on its far side (the body was pulled through the NPC, 2026-12-10); after that always the facing
 		-- (dir points straight at the drop point, a curved path differs from it: head in the legs, bloodsucker 095837)
 		local fx, fz = dir_x, dir_z
-		if fl > 0.3 and (G.turned or (face.x * dir_x + face.z * dir_z) / fl > FACE_TRUST) then
-			G.turned = true
+		if fl > 0.3 and (dr.turned or (face.x * dir_x + face.z * dir_z) / fl > FACE_TRUST) then
+			dr.turned = true
 			fx, fz = face.x / fl, face.z / fl
 		end
 		-- fixed point where the hand should be; bone_position is the last computed pose (stale when the NPC is not
 		-- drawn), so a hand far from this point is not trusted
-		local px, pz = pos.x - fx * REACH_BACK + fz * REACH_RIGHT, pos.z - fz * REACH_BACK - fx * REACH_RIGHT
+		local right = REACH_RIGHT * dr.side
+		local px, pz = pos.x - fx * REACH_BACK + fz * right, pos.z - fz * REACH_BACK - fx * right
 		local py = pos.y + ANCHOR_HEIGHT
-		local hand = npc:bone_position(HAND_BONE)
+		local hand = npc:bone_position(HAND_BONE[dr.side])
 		if not hand or (hand.x - px) ^ 2 + (hand.z - pz) ^ 2 > HAND_TRUST * HAND_TRUST then
 			D.rx, D.ry, D.rz, D.fallback, D.cb, D.ca, D.cu = px, py, pz, true, false, false, false
 			return px, py, pz
@@ -295,7 +767,9 @@ local function target(npc, body, pos)
 		-- (copying the current collar -> chest offset sent a sideways-lying body across the NPC's legs, flesh 2026-12-10);
 		-- without it the target is shifted by the held part -> grip offset so the collar comes to the hand
 		local tx, ty, tz = hand.x, hand.y, hand.z
-		if grip_len then
+		if G.legs then -- held by the feet: the chest lies the foot -> chest length behind the hand, at its own height
+			tx, ty, tz = tx - fx * grip_len, pos.y + G.cy, tz - fz * grip_len
+		elseif grip_len then
 			tx, ty, tz = tx - fx * grip_len, ty - grip_len, tz - fz * grip_len
 		elseif grip_bone then
 			local g = body:bone_position(grip_bone)
@@ -307,24 +781,7 @@ local function target(npc, body, pos)
 			end
 		end
 		D.rx, D.ry, D.rz, D.fallback, D.cb, D.ca, D.cu = tx, ty, tz, false, false, false, false
-		-- keep the chest behind the legs, clear of the NPC's axis, and low
-		local back = -((tx - pos.x) * fx + (tz - pos.z) * fz)
-		if back < CHEST_MIN_BACK then
-			tx, tz = tx - fx * (CHEST_MIN_BACK - back), tz - fz * (CHEST_MIN_BACK - back)
-			D.cb = true
-		end
-		local ox, oz = tx - pos.x, tz - pos.z
-		local r = sqrt(ox * ox + oz * oz)
-		if r < chest_min_r then
-			if r < 0.01 then ox, oz, r = -fx, -fz, 1 end
-			tx, tz = pos.x + ox / r * chest_min_r, pos.z + oz / r * chest_min_r
-			D.ca = true
-		end
-		if ty > pos.y + HAND_MAX_UP then
-			ty = pos.y + HAND_MAX_UP
-			D.cu = true
-		end
-		return tx, ty, tz, hand
+		return tx, ty, tz, hand, fx, fz
 	end
 	local ux, uz = -dir_x, -dir_z
 	if fl > 0.3 and face.x * dir_x + face.z * dir_z < 0 then ux, uz = face.x / fl, face.z / fl end
@@ -332,9 +789,13 @@ local function target(npc, body, pos)
 end
 
 -- Velocity servo on one element: its velocity moves alpha of the way to (tv + gain x distance) for its share of the mass.
--- Returns the distance to the target, or nil when the element is gone.
-local function servo(element, x, y, z, tvx, tvy, tvz, share, strength, alpha, dt, own_mass)
-	if own_mass and own_mass > 0 and share > own_mass * SHARE_MAX then share = own_mass * SHARE_MAX end
+-- Returns the distance to the target, whether the force cap and whether the speed cap (VMAX) cut it (debug).
+-- share_max: cap on share / own mass (default SHARE_MAX). flat_first (a team's feet): with the toes raised into the hands the
+-- lift took most of the capped force and the giant stayed behind at one spot (4 of 14 drags, runs 20261213-020933 to -024130).
+local LIFT_MAX = 0.5
+local function servo(element, x, y, z, tvx, tvy, tvz, share, strength, alpha, dt, own_mass, share_max, flat_first)
+	share_max = share_max or SHARE_MAX
+	if own_mass and own_mass > 0 and share > own_mass * share_max then share = own_mass * share_max end
 	local at = element:global_transform().c
 	local dx, dy, dz = x - at.x, y - at.y, z - at.z
 	local d = sqrt(dx * dx + dy * dy + dz * dz)
@@ -350,9 +811,16 @@ local function servo(element, x, y, z, tvx, tvy, tvz, share, strength, alpha, dt
 	local fz = (tvz + cz - velocity.z) * alpha * per_part
 	local f = sqrt(fx * fx + fy * fy + fz * fz)
 	local cap = MAX_ACCEL * strength * share * dt / PHYSICS_STEP_MS
-	if f > cap then fx, fy, fz = fx * cap / f, fy * cap / f, fz * cap / f end
+	local capped = f > cap
+	if capped and flat_first then -- the lift takes at most LIFT_MAX of the cap, the pull along the ground the rest
+		fy = max(-cap * LIFT_MAX, min(cap * LIFT_MAX, fy))
+		local h, left = sqrt(fx * fx + fz * fz), sqrt(cap * cap - fy * fy)
+		if h > left then fx, fz = fx * left / h, fz * left / h end
+	elseif capped then
+		fx, fy, fz = fx * cap / f, fy * cap / f, fz * cap / f
+	end
 	element:apply_force(fx, fy, fz)
-	return d
+	return d, capped, cl > VMAX
 end
 
 -- Debug (settings.debug): how far the body slides toward the NPC in the first pull. Ends (one log line) when the chest
@@ -365,7 +833,7 @@ local function initial_slide(now, at, d, pos)
 	local sx_, sy_, sz_ = at.x - G.lx, at.y - G.ly, at.z - G.lz
 	local r0 = sqrt((G.lx - pos.x) ^ 2 + (G.lz - pos.z) ^ 2)
 	local r1 = sqrt((at.x - pos.x) ^ 2 + (at.z - pos.z) ^ 2)
-	cdr_settings.log("pull: initial slide %.2f m in %.1f s (chest %.2f m from its pull point at the grab, %.2f m now; %.2f m from the NPC axis at the grab, %.2f m now)",
+	log("pull: initial slide %.2f m in %.1f s (chest %.2f m from its pull point at the grab, %.2f m now; %.2f m from the NPC axis at the grab, %.2f m now)",
 		sqrt(sx_ * sx_ + sy_ * sy_ + sz_ * sz_), (now - G.grab) / 1000, G.d0, d, r0, r1)
 end
 
@@ -378,7 +846,7 @@ local function debug_frame(now, npc, body, pos, at, d, dt, hand)
 	D.pvx, D.pvy, D.pvz = velocity.x, velocity.y, velocity.z
 	if not D.dist_max or d > D.dist_max then D.dist_max = d end
 	if not D.dt_max or dt > D.dt_max then D.dt_max = dt end
-	hand = hand or npc:bone_position(HAND_BONE)
+	hand = hand or npc:bone_position(HAND_BONE[1])
 	local gp = grip_bone and body:bone_position(grip_bone) or at
 	if hand then
 		local gx, gy, gz = hand.x - gp.x, hand.y - gp.y, hand.z - gp.z
@@ -387,9 +855,9 @@ local function debug_frame(now, npc, body, pos, at, d, dt, hand)
 	if not D.log_ms then D.log_ms, D.ms = now + 1000, now end
 	if now < D.log_ms then return end
 	local secs = (now - D.ms) / 1000
-	cdr_settings.log("pull: jitter %.3f m/s per frame (%.1f m/s per s), held part %.2f m from the anchor (max), speed %.2f m/s",
+	log("pull: jitter %.3f m/s per frame (%.1f m/s per s), held part %.2f m from the anchor (max), speed %.2f m/s",
 		D.jit_n and D.jit_n > 0 and D.jit_sum / D.jit_n or 0, (D.jit_sum or 0) / secs, D.dist_max or 0, sqrt(velocity.x * velocity.x + velocity.z * velocity.z))
-	cdr_settings.log("pull: stats updates %d, worst gap %d ms, hand to grip %.2f m, nearest part %.2f m from the NPC axis, part-frames inside 0.3 m %d (grip part %d, head %d)",
+	log("pull: stats updates %d, worst gap %d ms, hand to grip %.2f m, nearest part %.2f m from the NPC axis, part-frames inside 0.3 m %d (grip part %d, head %d)",
 		D.jit_n or 0, D.dt_max or 0, D.gap_n and D.gap_sum / D.gap_n or -1, D.near_min or -1, D.inside or 0, D.in_grip or 0, D.in_head or 0)
 	local face = npc:direction()
 	local fl = face and sqrt(face.x * face.x + face.z * face.z) or 0
@@ -401,28 +869,63 @@ local function debug_frame(now, npc, body, pos, at, d, dt, hand)
 	local bp = body:position()
 	local cb, cs, cu = nf(at.x, at.y, at.z)
 	local rb, rs, ru = nf(bp.x, bp.y, bp.z)
-	cdr_settings.log("pull: chest in the NPC frame back %.2f side %.2f up %.2f, body root back %.2f side %.2f up %.2f", cb, cs, cu, rb, rs, ru)
-	if reach and hand and D.rx then
+	log("pull: chest in the NPC frame back %.2f side %.2f up %.2f, body root back %.2f side %.2f up %.2f", cb, cs, cu, rb, rs, ru)
+	local p1, p2, tx, tz = F_POS[1], F_POS[2], DR[1].x, DR[1].z
+	if p2 and tx then -- team: the chest relative to the pair's middle (back along the travel, side = to the right)
+		local mx, mz = (p1.x + p2.x) / 2, (p1.z + p2.z) / 2
+		log("pull: team apart %.2f m, chest behind the pair %.2f side %.2f, grip part to hand leader %.2f follower %.2f m, chest spin %.2f rad/s%s",
+			sqrt((p1.x - p2.x) ^ 2 + (p1.z - p2.z) ^ 2), -((at.x - mx) * tx + (at.z - mz) * tz), (at.x - mx) * tz - (at.z - mz) * tx,
+			D.tn1 and D.th1 / D.tn1 or -1, D.tn2 and D.th2 / D.tn2 or -1, D.spin_n and D.spin / D.spin_n or -1, G.legs and ", by the legs" or "")
+		if D.near_i then -- which part comes into which helper (session 26: overlap in the turn, part unknown)
+			log("pull: team nearest part %d (%.0f kg%s) %.2f m from the %s, %.2f m up, chest %.2f m from the leader, %.2f m from the follower, toes inside 0.3 m %d, pushed out %.2f m at most",
+				D.near_i, masses[D.near_i] or -1, D.near_i == held[1] and ", the chest" or "", D.near_min, D.near_k == 1 and "leader" or "follower", D.near_up,
+				sqrt((at.x - p1.x) ^ 2 + (at.z - p1.z) ^ 2), sqrt((at.x - p2.x) ^ 2 + (at.z - p2.z) ^ 2), D.toes or 0, D.push or 0)
+		end
+		for k, t in pairs(D.toe_near or {}) do
+			log("pull: team toes of the %s nearest to it: %.2f m (back %.2f side %.2f), wrist %.2f m, toes %.0f deg off the leg's line, pushed %.2f m, %.1f s after the grab",
+				k == 1 and "leader" or "follower", t.r, t.back, t.side, t.wrist, t.off, t.push, t.ms / 1000)
+		end
+		for k, t in pairs(D.toe_fast or {}) do
+			log("pull: team toes of the %s fastest toward it: %.2f m/s at %.2f m, asked by the hand %.2f, by the sum %.2f m/s, helper's own speed that way %.2f m/s, pushed %.2f m, %.1f s after the grab",
+				k == 1 and "leader" or "follower", t.v, t.r, t.hand, t.sum, t.own, t.push, t.ms / 1000)
+		end
+		local o, n1, n2 = D.to, D.tn1 or 0, D.tn2 or 0
+		if o then
+			n1, n2 = max(n1, 1), max(n2, 1)
+			log("pull: team grip part from the hand back/side/up leader %.2f/%.2f/%.2f follower %.2f/%.2f/%.2f m, at the speed cap leader %d%% follower %d%%, at the force cap leader %d%% follower %d%%, chest target %.2f m behind the hands, lag pull %.0f%%, chest hold %s",
+				o[1] / n1, o[2] / n1, o[3] / n1, o[5] / n2, o[6] / n2, o[7] / n2, o[4] * 100 / n1, o[8] * 100 / n2,
+				o[9] * 100 / n1, o[10] * 100 / n2, grip_len or -1, (G.lag or 0) * 100,
+				G.hold and string.format("moved %.2f m%s", G.shift or 0, G.rel and ", turn over" or "") or "off")
+		end
+	end
+	if DR[1].reach and hand and D.rx then
 		local hb, hs, hu = nf(hand.x, hand.y, hand.z)
 		local gb, gs, gu = nf(gp.x, gp.y, gp.z)
 		local tb, ts, tu = nf(D.rx, D.ry, D.rz)
 		local ub, us, uu = nf(sx, sy, sz)
-		cdr_settings.log("pull: frame hand %.2f/%.2f/%.2f grip %.2f/%.2f/%.2f chest target raw %.2f/%.2f/%.2f used %.2f/%.2f/%.2f clamp %s, grip servo %s",
+		log("pull: frame hand %.2f/%.2f/%.2f grip %.2f/%.2f/%.2f chest target raw %.2f/%.2f/%.2f used %.2f/%.2f/%.2f clamp %s, grip servo %s",
 			hb, hs, hu, gb, gs, gu, tb, ts, tu, ub, us, uu, D.fallback and "fallback" or ((D.cb and "back " or "") .. (D.ca and "axis " or "") .. (D.cu and "up" or "")), G.x and string.format("%.2f m off", D.grip_d or -1) or "off")
 	end
 	local keep = { log_ms = now + 1000, ms = now, pvx = D.pvx, pvy = D.pvy, pvz = D.pvz, rx = D.rx, ry = D.ry, rz = D.rz, fallback = D.fallback, cb = D.cb, ca = D.ca, cu = D.cu }
 	D = keep
 end
 
-frame = function()
-	if not held_id then return end
+-- One frame of the loaded drag.
+local function pull_frame()
 	local now = time_global()
-	if not dir_x then return end -- the action steers from its next update on
-	if now - steer_ms > STALE_MS then fail("dragger stopped steering") return end
+	local nd = #DR
+	for k = 1, nd do
+		local dr = DR[k]
+		if not dr.x then return end -- each action steers from its next update on
+		if now - dr.ms > STALE_MS then fail(nd > 1 and "a dragger stopped steering" or "dragger stopped steering") return end
+	end
 	local body = level.object_by_id(held_id)
 	if not body or body:alive() or body:section() ~= held_section then fail("body gone") return end
-	local npc = level.object_by_id(npc_id)
-	if not npc or not npc:alive() then fail("dragger gone") return end
+	for k = 1, nd do
+		local npc = level.object_by_id(DR[k].id)
+		if not npc or not npc:alive() then fail("dragger gone") return end
+		F_NPC[k] = npc
+	end
 	local shell = shell_of(body)
 	if not shell then fail("physics gone") return end
 	local count = shell:get_elements_number()
@@ -433,8 +936,22 @@ frame = function()
 	local dt = min(now - previous, MAX_FRAME_MS)
 	if dt <= 0 then return end
 
-	local pos = npc:position()
-	local tx, ty, tz, hand = target(npc, body, pos)
+	-- chest pull point: one dragger as before; two: the mean of both points, then kept clear of each NPC
+	local tx, ty, tz = 0, 0, 0
+	for k = 1, nd do
+		local pos = F_NPC[k]:position()
+		local x, y, z, hand, fx, fz = target(DR[k], F_NPC[k], body, pos)
+		F_POS[k], F_HAND[k], F_FX[k], F_FZ[k] = pos, hand or false, fx or false, fz or false
+		tx, ty, tz = tx + x / nd, ty + y / nd, tz + z / nd
+	end
+	if G.hold then
+		local hx, hy, hz = hold_point(now, shell)
+		if hx then tx, ty, tz = hx, hy, hz end
+	end
+	for k = 1, G.hold and 0 or nd do
+		if F_FX[k] then tx, ty, tz = keep_clear(tx, ty, tz, F_POS[k], F_FX[k], F_FZ[k]) end
+	end
+	local npc, pos, hand = F_NPC[1], F_POS[1], F_HAND[1] or nil
 	local a = 1 - exp(-dt / SMOOTH_MS)
 	if sx then
 		local nx, ny, nz = sx + (tx - sx) * a, sy + (ty - sy) * a, sz + (tz - sz) * a
@@ -452,68 +969,113 @@ frame = function()
 	local alpha = 1 - exp(-dt / TAU_MS)
 	local hvx, hvy, hvz = 0, 0, 0
 	local n = #held
+	local lag = G.legs and G.lag or 0 -- 0-1: how far the feet trailed up to the last frame (LEGS_LAG)
+	local pull_share = G.hold and G.hold_share or chest_share + (lag > 0 and (LEGS_LAG.chest - chest_share) * lag or 0)
+	local foot_share = grip_share and grip_share * (1 + (LEGS_LAG.grip - 1) * lag)
+	local trail = 0
 
 	for h = 1, n do
 		if held[h] >= count then fail("physics gone") return end
 		local element = shell:get_element_by_order(held[h])
 		if not element then fail("physics gone") return end
-		local d = servo(element, sx, sy, sz, svx, svy, svz, held_mass / n, strength, alpha, dt, masses[held[h]])
+		local d = servo(element, sx, sy, sz, svx, svy, svz, held_mass / n * pull_share, strength, alpha, dt, masses[held[h]])
 		if d > G.break_dist then
 			if settings.debug then debug_snag(shell, pos) end
 			fail("snagged") return
 		end
 		hvx, hvy, hvz = hvx + velocity.x / n, hvy + velocity.y / n, hvz + velocity.z / n
 		if h == 1 and settings.debug then
+			if nd > 1 then -- team: how fast the body turns (rolling), from the chest part's spin
+				element:get_angular_vel(limb_velocity)
+				D.spin, D.spin_n = (D.spin or 0) + sqrt(limb_velocity.x ^ 2 + limb_velocity.y ^ 2 + limb_velocity.z ^ 2), (D.spin_n or 0) + 1
+			end
 			local at = element:global_transform().c
 			debug_frame(now, npc, body, pos, at, d, dt, hand)
 			if not G.slid then initial_slide(now, at, d, pos) end
 		end
 	end
 
-	-- grip: the collar part goes to a point just under the hand (only with a trusted hand)
+	-- grip: each dragger's grip part goes to a point just under its hand (only with a trusted hand)
 	-- the lift waits until the chest has moved GRIP_START_MOVE from where it lay (the NPC stands over the body at the grab)
-	local grip = grip_part and hand and grip_part < count and shell:get_element_by_order(grip_part)
-	if grip and not G.start then
+	if not G.start then
 		local c = shell:get_element_by_order(held[1]):global_transform().c
-		if (c.x - G.lx) ^ 2 + (c.z - G.lz) ^ 2 >= GRIP_START_MOVE * GRIP_START_MOVE then
+		-- held by the legs: at once (the feet are the pull, the NPCs stand in front of them, not over the body)
+		if G.legs or (c.x - G.lx) ^ 2 + (c.z - G.lz) ^ 2 >= GRIP_START_MOVE * GRIP_START_MOVE then
 			G.start = now
-			cdr_settings.log("pull: grip lift starts %.1f s after the grab", (now - G.grab) / 1000)
-		else
-			grip = nil
+			log("pull: grip lift starts %.1f s after the grab", (now - G.grab) / 1000)
 		end
 	end
-	if grip then
-		local gx, gy, gz = hand.x, min(hand.y - GRIP_BELOW, pos.y + GRIP_MAX_UP), hand.z
-		if G.x then
-			G.x, G.y, G.z = G.x + (gx - G.x) * a, G.y + (gy - G.y) * a, G.z + (gz - G.z) * a
+	local ramp = G.start and min(1, (now - G.start) / GRIP_RAMP_MS)
+	for k = 1, nd do
+		local dr, kh = DR[k], F_HAND[k]
+		local grip = ramp and kh and dr.grip and dr.grip < count and shell:get_element_by_order(dr.grip)
+		dr.on = grip and true or false
+		if grip then
+			local gx, gy, gz = kh.x, min(kh.y - GRIP_BELOW, F_POS[k].y + GRIP_MAX_UP), kh.z
+			if G.legs then
+				gx, gz = wrist_point(dr, k, kh, shell, body, now)
+				gy = max(F_POS[k].y + DROOP.low, min(kh.y - GRIP_BELOW + dr.droop, F_POS[k].y + DROOP.up))
+			end
+			if dr.gx then
+				dr.gx, dr.gy, dr.gz = dr.gx + (gx - dr.gx) * a, dr.gy + (gy - dr.gy) * a, dr.gz + (gz - dr.gz) * a
+			else
+				dr.gx, dr.gy, dr.gz = gx, gy, gz
+			end
+			local vx, vy, vz = svx, svy, svz
+			if G.legs then vx, vy, vz = foot_feed(dr, grip, a, dt, strength) end
+			local d, capped, fast = servo(grip, dr.gx, dr.gy, dr.gz, vx, vy, vz, held_mass * foot_share * max(ramp, dr.full or 0), strength, alpha, dt, masses[dr.grip], grip_max, G.legs)
+			if d > trail then trail = d end
+			dr.d = d
+			if k == 1 then D.grip_d = d end
+			if nd > 1 and settings.debug then -- team: how far each grip part is from its hand (Expand 2026-12-12: no hand touched the giant)
+				local c = dr.foot and toe_of(body, dr.foot) or grip:global_transform().c -- the toes, not the wrist
+				local ox, oy, oz = c.x - kh.x, c.y - kh.y, c.z - kh.z
+				local h = sqrt(ox * ox + oy * oy + oz * oz)
+				if k == 1 then D.th1, D.tn1 = (D.th1 or 0) + h, (D.tn1 or 0) + 1 else D.th2, D.tn2 = (D.th2 or 0) + h, (D.tn2 or 0) + 1 end
+				-- where the grip part is off: back / side (to the dragger's right) / up from the hand, and how often the
+				-- servo is at its limit (too weak) - session 18: the feet trail 0.4-1.4 m from the hands
+				local fx, fz = F_FX[k] or dr.x, F_FZ[k] or dr.z
+				local o = D.to or { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+				D.to = o
+				local j = k == 1 and 0 or 4
+				o[j + 1], o[j + 2], o[j + 3] = o[j + 1] - (ox * fx + oz * fz), o[j + 2] + (ox * fz - oz * fx), o[j + 3] + oy
+				if fast then o[j + 4] = o[j + 4] + 1 end
+				if capped then o[k + 8] = o[k + 8] + 1 end -- force cap: o[9] leader, o[10] follower
+			end
 		else
-			G.x, G.y, G.z = gx, gy, gz
+			dr.gx, dr.d, dr.px = nil, nil, nil
 		end
-		local ramp = min(1, (now - G.start) / GRIP_RAMP_MS)
-		D.grip_d = servo(grip, G.x, G.y, G.z, svx, svy, svz, held_mass * grip_share * ramp, strength, alpha, dt, masses[grip_part])
-	else
-		G.x = nil
 	end
+	if G.legs then
+		local want = max(0, min(1, (trail - LEGS_LAG.near) / (LEGS_LAG.far - LEGS_LAG.near)))
+		G.lag = lag + (want - lag) * (1 - exp(-dt / LEGS_LAG.ms))
+	end
+	G.x = DR[1].gx -- debug line: grip servo on/off
 
 	-- limbs: take out part of their speed relative to the held part (flailing), not their travel
 	local la = 1 - exp(-dt / limb_tau)
 	local probe = settings.debug
+	if probe and G.legs then debug_toes(body) end
+	local grip1, grip2 = DR[1].on and DR[1].grip, DR[2] and DR[2].on and DR[2].grip
 	for i = 0, count - 1 do
 		local other = shell:get_element_by_order(i)
 		if other then
 			if probe then
 				local c = other:global_transform().c
-				if c.y < pos.y + 1.8 then
-					local r = sqrt((c.x - pos.x) * (c.x - pos.x) + (c.z - pos.z) * (c.z - pos.z))
-					if not D.near_min or r < D.near_min then D.near_min = r end
-					if r < 0.3 then
-						D.inside = (D.inside or 0) + 1
-						if i == grip_part then D.in_grip = (D.in_grip or 0) + 1 end
-						if i == head_part then D.in_head = (D.in_head or 0) + 1 end
+				for k = 1, nd do
+					local p = F_POS[k]
+					if c.y < p.y + 1.8 then
+						local r = sqrt((c.x - p.x) * (c.x - p.x) + (c.z - p.z) * (c.z - p.z))
+						if not D.near_min or r < D.near_min then D.near_min, D.near_i, D.near_k, D.near_up = r, i, k, c.y - p.y end
+						if r < 0.3 then
+							D.inside = (D.inside or 0) + 1
+							if i == DR[k].grip then D.in_grip = (D.in_grip or 0) + 1 end
+							if i == head_part then D.in_head = (D.in_head or 0) + 1 end
+						end
 					end
 				end
 			end
-			local is_held = grip and i == grip_part
+			local is_held = i == grip1 or i == grip2
 			for h = 1, n do if held[h] == i then is_held = true end end
 			if not is_held then
 				other:get_linear_vel(limb_velocity)
@@ -524,8 +1086,33 @@ frame = function()
 	end
 end
 
+frame = function()
+	for id in pairs(drags) do -- a drag that fails removes itself, which pairs allows
+		if enter(id) then pull_frame() end
+	end
+end
+
+-- Team drag: flat distance from the middle of the pair to the held chest part (m), nil when unknown. The whole
+-- distance, not only the part along the travel: a body caught on a fence while the pair turned stayed 1-2.6 m
+-- "behind" but 5 m to the side (run 20261212-042305 #4).
+-- Called by the leader once a second (cdr_scheme: the pair stops while the body is stuck behind). Also returns the
+-- chest part's x, y, z (debug width line at the body).
+function team_lag(body_id)
+	if not enter(body_id) or not DR[2] or not F_POS[2] then return end
+	local body = level.object_by_id(held_id)
+	if not body or body:section() ~= held_section then return end
+	local shell = shell_of(body)
+	if not shell or not held[1] or held[1] >= shell:get_elements_number() then return end
+	local element = shell:get_element_by_order(held[1])
+	if not element then return end
+	local c = element:global_transform().c
+	local p1, p2 = F_POS[1], F_POS[2]
+	local mx, mz = (p1.x + p2.x) / 2, (p1.z + p2.z) / 2
+	return sqrt((c.x - mx) ^ 2 + (c.z - mz) ^ 2), c.x, c.y, c.z
+end
+
 local function on_net_destroy()
-	stop()
+	stop_all()
 end
 
 function on_game_start()

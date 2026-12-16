@@ -2,15 +2,17 @@
 -- Plain tables keyed by object id, rebuilt on every game load. Nothing here runs per frame.
 
 local NO_VERTEX = 4294967295
-local STALE_JOB_MS = 3000          -- the current drag counts as dead when its NPC has not reported for this long
+local STALE_JOB_MS = 3000          -- a drag counts as dead when its NPC has not reported for this long
 local FAIL_COOLOFF_MS = 120000     -- a failed body is left alone for this long
-local SHELL_MISSING_MS = 30000     -- re-check a body without physics or reachable ground after this long
+local SHELL_MISSING_MS = 30000     -- re-check a body without physics, or a story or task body, after this long
 local SETTLE_MS = 5000             -- a body is never dragged sooner than this after death
 local OPEN_GRACE_MS = 3000         -- the player used a body but the loot window may not have shown yet
-local CLAIM_MS = 150000             -- a started drag keeps its body this long
+local CLAIM_MS = 150000             -- a started drag keeps its body this long after its last report (touch)
+local KNOWN_MS = 5000              -- how often the game's own list of dead bodies is read (note_known_bodies)
 local ASSIGN_MS = 6000             -- the chosen helper has this long to pick the body up
 local DEFAULT_CAMP_RADIUS = 50
 local RING_POINTS = 16
+local DROP_APART = 4.0             -- m: a drop point nearer than this to the one of another running drag is taken
 -- Paved ground: a game material name containing one of these (lower case) counts as road. The names the game
 -- really uses are logged once each ([CDR] ground material) so this list can be corrected.
 local ROAD_WORDS = { "asphalt", "concrete", "road", "pavement", "tile", "beton" }
@@ -18,23 +20,38 @@ local PROBE_UP, PROBE_DIST = 1.0, 3.0
 
 local cos, sin, pi = math.cos, math.sin, math.pi
 
--- Never dragged: the poltergeist (its object is removed at death); tushkano and rat (too small to drag; carry
--- postponed, Expand 2026-12-10).
+-- Never touched: the poltergeist (its object is removed at death).
 local NEVER = {}
-for _, name in ipairs({ "poltergeist_s", "tushkano_s", "rat_s" }) do
-	if clsid[name] then NEVER[clsid[name]] = true end
+if clsid.poltergeist_s then NEVER[clsid.poltergeist_s] = true end
+-- Carried in the hand instead of dragged (cdr_carry, Expand 2026-12-13), only with the MCM switch on.
+local TINY = {}
+for _, name in ipairs({ "tushkano_s", "rat_s" }) do
+	if clsid[name] then TINY[clsid[name]] = true end
 end
 
 local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that body again for this long
-local dead_since, skip_until, claim_npc, claim_until, no_way
-local job_npc, job_ms
+-- Two-NPC drag (Expand 2026-12-12): the pseudogiant, when the MCM switch is on. Both helpers must be free at the same
+-- check; nobody is reserved before that. The team is formed by whichever idle NPC's check finds two helpers; each
+-- member joins on its own next check (~1 s), and the team is dropped when both have not joined within TEAM_JOIN_MS.
+local TEAM_JOIN_MS = 6000
+local GIANT = clsid.gigant_s
+local dead_since, skip_until, claim_npc, claim_until, no_way, teams
+local called -- bodies whose claim is only a call (ASSIGN_MS): the chosen helper has not started yet
+local delivered -- bodies dropped outside a camp: done until the next load, also when that spot lies in another camp
+local jobs -- running drags and carries: body id -> when its NPC last reported
+local drop_at -- body id -> the drop point (level vertex) its drag is on the way to
+local known_ms -- next read of the game's list of dead bodies
 local seen_materials = {}
 local open_id, open_ms, open_shown   -- the body whose loot window the player has open
+local mutant_id                      -- the dead mutant the player used last (is_mutant_open)
 
 local function reset_state()
-	dead_since, skip_until, claim_npc, claim_until, no_way = {}, {}, {}, {}, {}
-	job_npc, job_ms = nil, nil
-	open_id, open_ms, open_shown = nil, nil, nil
+	dead_since, skip_until, claim_npc, claim_until, no_way, teams = {}, {}, {}, {}, {}, {}
+	called = {}
+	jobs, drop_at = {}, {}
+	open_id, open_ms, open_shown, mutant_id = nil, nil, nil, nil
+	delivered = {}
+	known_ms = 0
 end
 reset_state()
 
@@ -60,32 +77,129 @@ function skip_failed(id)
 	skip(id, FAIL_COOLOFF_MS)
 end
 
--- One drag at a time. Returns false while another NPC is dragging.
-function try_begin(npc_id, now)
-	if job_npc and job_npc ~= npc_id and now - job_ms < STALE_JOB_MS then return false end
-	if job_npc and job_npc ~= npc_id then cdr_pull.stop() end
-	job_npc, job_ms = npc_id, now
+-- True while this body has no drag of its own and as many others as allowed (MCM max_drags) are alive.
+local function busy(body_id, now)
+	if jobs[body_id] then return false end
+	local n = 0
+	for _, ms in pairs(jobs) do
+		if now - ms < STALE_JOB_MS then n = n + 1 end
+	end
+	return n >= cdr_settings.get().max_drags
+end
+
+-- Returns false while no further body may be moved. Dead drags of other bodies end here.
+function try_begin(body_id, now)
+	if busy(body_id, now) then return false end
+	for id, ms in pairs(jobs) do
+		if id ~= body_id and now - ms >= STALE_JOB_MS then
+			cdr_pull.stop(id)
+			cdr_carry.stop(id)
+			jobs[id], drop_at[id] = nil, nil
+		end
+	end
+	jobs[body_id] = now
 	return true
 end
 
-function touch(npc_id, now)
-	if job_npc == npc_id then job_ms = now end
-end
-
--- Returns true when npc_id was the current dragger.
-function finish(npc_id)
-	if job_npc ~= npc_id then return false end
-	job_npc, job_ms = nil, nil
+-- The dragger's report, from its action. Returns false while no further body may be moved: an NPC whose action started
+-- late (STALE_JOB_MS) may find its place given to another drag.
+function touch(body_id, now)
+	if not try_begin(body_id, now) then return false end
+	if claim_until[body_id] then claim_until[body_id] = now + CLAIM_MS end
 	return true
 end
 
+-- Returns true when body_id was being moved (the first member of a team to end it gets true).
+function finish(body_id)
+	if not jobs[body_id] then return false end
+	jobs[body_id], drop_at[body_id] = nil, nil
+	return true
+end
 
-function claim(body_id, npc_id, ms)
-	claim_npc[body_id], claim_until[body_id] = npc_id, time_global() + (ms or CLAIM_MS)
+-- The drag of this body is on the way to this drop point: others choose another one.
+function reserve_drop(body_id, vertex)
+	drop_at[body_id] = vertex
+end
+
+-- Is another running drag on the way to this drop point?
+function drop_taken(body_id, vertex)
+	local p
+	for id, v in pairs(drop_at) do
+		if id ~= body_id then
+			p = p or level.vertex_position(vertex)
+			if level.vertex_position(v):distance_to_sqr(p) < DROP_APART * DROP_APART then return true end
+		end
+	end
+	return false
+end
+
+-- The body was dropped at its drop point. Two camps close together would pass it back and forth otherwise.
+function deliver(body_id)
+	delivered[body_id] = true
+	dead_since[body_id] = nil
+end
+
+-- Two-NPC drag ------------------------------------------------------------------------------------------------------
+
+-- Does this body need two draggers?
+function needs_team(body)
+	return GIANT ~= nil and body:clsid() == GIANT and cdr_settings.get().team_giant
+end
+
+-- Ends a team for both members (each member's job reads team.cancelled and ends itself).
+function cancel_team(team, why)
+	if not team or team.cancelled then return end
+	team.cancelled = why or "cancelled"
+	cdr_settings.log("team for body %d ended: %s", team.body_id, team.cancelled)
+	if teams[team.body_id] == team then teams[team.body_id] = nil end
+	cdr_route.cancel(team.body_id) -- a way search still running for it
+end
+
+-- The body's team, or nil. A team whose members have not both joined in time is dropped (the body is not skipped: the next
+-- check may form a new one). The member that did not come is kept off the body for a while, so another one is called;
+-- npc_id = the NPC that asks: it is here now, only late.
+local function live_team(body_id, now, npc_id)
+	local team = teams[body_id]
+	if not team then return end
+	if not team.both_joined and now > team.join_until then
+		cdr_settings.log("team for body %d dropped: a helper did not join in time", body_id)
+		for i = 1, 2 do
+			local id = team.ids[i]
+			if id ~= npc_id and not team.joined[id] then mark_no_way(body_id, id) end
+		end
+		cancel_team(team, "the second helper did not come")
+		return
+	end
+	return team
+end
+
+-- This member joins its team. Returns true once both have joined.
+function join_team(team, npc_id)
+	team.joined[npc_id] = true
+	team.both_joined = team.joined[team.ids[1]] and team.joined[team.ids[2]] or false
+	return team.both_joined
+end
+
+-- This NPC has started on the body.
+function claim(body_id, npc_id)
+	claim_npc[body_id], claim_until[body_id], called[body_id] = npc_id, time_global() + CLAIM_MS, nil
+end
+
+-- This NPC is chosen and should start on its next check.
+local function call_helper(body_id, npc_id)
+	claim_npc[body_id], claim_until[body_id], called[body_id] = npc_id, time_global() + ASSIGN_MS, true
 end
 
 function release(body_id, npc_id)
-	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_until[body_id] = nil, nil end
+	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_until[body_id], called[body_id] = nil, nil, nil end
+end
+
+-- Nobody can start on this body now (another drag runs, the player has it open, it is skipped): a helper called before is
+-- not to blame for not coming.
+local function withdraw_call(body_id)
+	if called[body_id] then claim_npc[body_id], claim_until[body_id], called[body_id] = nil, nil, nil end
+	local team = teams[body_id]
+	if team and not team.both_joined then cancel_team(team, "the body is not free now") end
 end
 
 -- Cheap "can work now" test shared by the evaluator and the helper choice.
@@ -104,20 +218,36 @@ local function is_trader(npc, storage)
 	return ini:line_exist(logic, "trade") or ini:line_exist(logic, "level_spot")
 end
 
--- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified.
+-- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified; not gathering an
+-- item or helping a wounded NPC (the drag action cannot start then; same test as vanilla xr_corpse_detection).
 function is_idle_helper(npc)
 	if not may_work(npc) or npc:has_info("npcx_is_companion") then return false end
 	local id = npc:id()
 	local storage = db.storage[id]
 	local scheme = storage and storage.active_scheme
 	if scheme == "camper" or scheme == "sleeper" then return false end
+	if storage and (storage.gather_items and storage.gather_items.selected_id or storage.help_wounded and storage.help_wounded.selected_id) then
+		return false
+	end
 	if is_trader(npc, storage) then return false end
 	if get_object_story_id(id) or character_community(npc) == "zombied" then return false end
 	return true
 end
 
+-- True while the player has this mutant's loot window open. It is ui_mutant_loot's own window, not a menu mode; the use
+-- callback opens it at once or not at all (already skinned), so there is no grace time.
+local function is_mutant_open(id)
+	if mutant_id ~= id then return false end
+	local gui = ui_mutant_loot and ui_mutant_loot.GUI
+	return gui and gui:IsShown() or false
+end
+
 -- True while the player has this body's loot window open (or has just used the body and it is about to show).
 function is_open(id, now)
+	if is_mutant_open(id) then
+		if dead_since[id] then dead_since[id] = now end -- the settle time starts when the window closes
+		return true
+	end
 	if open_id ~= id then return false end
 	if open_shown or now - open_ms < OPEN_GRACE_MS then return true end
 	open_id = nil
@@ -149,25 +279,63 @@ local function is_task_target(id)
 	return false
 end
 
+-- true for a body that is carried in the hand
+function is_tiny(body)
+	return TINY[body:clsid()] == true
+end
+
 -- Can this NPC drag this body now? Returns the level vertex to walk to, or nil.
+-- Is this stalker really on the way to loot (vanilla xr_corpse_detection action)? Its flag on a body alone does not
+-- say so: the evaluator sets it, and the planner may never run the action (run 20261214-150921).
+local function is_looting(id)
+	local o = level.object_by_id(id)
+	if not (o and IsStalker(o) and o:alive()) then return false end
+	local mgr = o:motivation_action_manager()
+	return mgr ~= nil and mgr:initialized() and mgr:current_action_id() == xr_actions_id.corpse_exist
+end
+
+-- The body goes to this NPC: set the vanilla loot flag, and drop the choice of a stalker who held it without going.
+function take_loot_flag(body_id, npc_id)
+	local bs = db.storage[body_id]
+	if not bs then return end
+	local old = bs.corpse_already_selected
+	local st = old and old ~= npc_id and db.storage[old] and db.storage[old].corpse_detection
+	if st and st.selected_corpse_id == body_id then st.selected_corpse_id = nil end
+	bs.corpse_already_selected = npc_id
+end
+
 function check_body(npc, smart, body, now)
 	if not body then return end
 	local id = body:id()
 	if db.actor and id == db.actor:id() then return end
 	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return end
-	if NEVER[body:clsid()] then return end
+	local cls = body:clsid()
+	if NEVER[cls] then return end
+	-- the karlik (dwarf) has the tushkano class but a big body of its own: never carried (Expand 2026-12-13)
+	if TINY[cls] and (not cdr_settings.get().carry_tiny or body:section():find("karlik", 1, true)) then return end
 
 	local until_ms = skip_until[id]
-	if until_ms and now < until_ms then return end
-	if is_open(id, now) then return end
-	local owner = claim_npc[id]
-	if owner and owner ~= npc:id() and now < claim_until[id] then return end
+	if until_ms and now < until_ms or is_open(id, now) then
+		withdraw_call(id)
+		return
+	end
+	local npc_id = npc:id()
+	local team = live_team(id, now, npc_id)
+	if team then
+		if not team.member[npc_id] then return end -- the body is called for two other NPCs
+	else
+		local owner = claim_npc[id]
+		if owner and owner ~= npc_id then
+			if now < claim_until[id] then return end
+			cdr_settings.log("body %d: helper %d did not come in time", id, owner)
+			mark_no_way(id, owner) -- the next choice is another NPC
+			release(id, owner)
+		end
+	end
 	local bs = db.storage[id]
 	local looter = bs and bs.corpse_already_selected
-	if looter and looter ~= npc:id() then -- another NPC is going to loot or drag it, unless that NPC died or went offline
-		local lo = level.object_by_id(looter)        -- (its action's finalize may never have cleared the flag)
-		if lo and lo:alive() then return end
-	end
+	-- A stalker on the way to loot it keeps it, for everyone (drags of this mod are held by the claim above)
+	if looter and not (team and team.member[looter]) and is_looting(looter) then return end
 
 	local pos = body:position()
 	local sp = smart.position
@@ -194,51 +362,110 @@ function check_body(npc, smart, body, now)
 	if vertex >= NO_VERTEX or level.vertex_position(vertex):distance_to_sqr(pos) > 16 then
 		vertex = body:level_vertex_id()
 	end
-	if not npc:accessible(vertex) then
-		skip(id, SHELL_MISSING_MS)
-		return
-	end
+	if not npc:accessible(vertex) then return end -- this NPC's own zone limits: the others may still take the body
 	return vertex
 end
 
--- The idle NPC of this camp nearest to the body that can reach it, or nil. Direct lookup in the camp's NPC list.
 -- The NPC walked toward the body but got no closer (its way blocked, e.g. by an anomaly it must avoid: runs 132414,
--- 135515, 141744): another helper gets the body.
+-- 135515, 141744), or was called and did not come: another helper gets the body.
 function mark_no_way(body_id, npc_id)
 	local t = no_way[body_id]
 	if not t then t = {} no_way[body_id] = t end
 	t[npc_id] = time_global() + NO_WAY_MS
 end
 
-local function nearest_helper(smart, body, vertex)
-	local best, best_d
+-- Is this NPC dragging, or called for, a body other than this one?
+local function engaged(npc_id, body_id, now)
+	for id, owner in pairs(claim_npc) do
+		if owner == npc_id and id ~= body_id and now < claim_until[id] then return true end
+	end
+	for id, team in pairs(teams) do
+		if id ~= body_id and team.member[npc_id] then return true end
+	end
+	return false
+end
+
+-- The two idle NPCs of this camp nearest to the body that can reach it (second or both nil when missing). Direct lookup in
+-- the camp's NPC list.
+local function nearest_helpers(smart, body, vertex)
+	local best, best_d, second, second_d
 	local bpos = body:position()
-	local blocked = no_way[body:id()]
+	local body_id = body:id()
+	local blocked = no_way[body_id]
 	local now = time_global()
 	for npc_id in pairs(smart.npc_info or {}) do
 		local n = level.object_by_id(npc_id)
-		if n and not (blocked and blocked[npc_id] and now < blocked[npc_id]) and is_idle_helper(n) and n:accessible(vertex) then
+		if n and not (blocked and blocked[npc_id] and now < blocked[npc_id]) and not engaged(npc_id, body_id, now)
+			and is_idle_helper(n) and n:accessible(vertex) then
 			local d = n:position():distance_to_sqr(bpos)
-			if not best_d or d < best_d then best, best_d = n, d end
+			if not best_d or d < best_d then
+				second, second_d, best, best_d = best, best_d, n, d
+			elseif not second_d or d < second_d then
+				second, second_d = n, d
+			end
 		end
 	end
-	return best
+	return best, second
+end
+
+-- Is a team called or at work on another body? One team at a time (cdr_route holds one search).
+local function other_team(body_id, now)
+	for id in pairs(teams) do
+		if id ~= body_id and live_team(id, now) then return true end -- drops a team that ran out of joining time
+	end
+	return false
+end
+
+-- A body for two: this NPC's team for it (joins on this check), or a new team when two helpers are free now, or nil.
+local function pick_team(npc, smart, body, vertex, now)
+	local id, npc_id = body:id(), npc:id()
+	local team = teams[id] -- check_body has already dropped a team that ran out of joining time
+	if not team then
+		if other_team(id, now) then return end
+		local a, b = nearest_helpers(smart, body, vertex)
+		if not b then return end -- one free helper: nobody is reserved, the body waits (Expand 2026-12-12)
+		team = { body_id = id, ids = { a:id(), b:id() }, joined = {}, ready = {}, join_until = now + TEAM_JOIN_MS }
+		team.member = { [team.ids[1]] = true, [team.ids[2]] = true }
+		teams[id] = team
+		cdr_settings.log("team for body %d: %s (%d) and %s (%d)", id, a:name(), team.ids[1], b:name(), team.ids[2])
+	end
+	if team.member[npc_id] and not team.joined[npc_id] then return team end
+end
+
+-- Bodies that died before the last load: no death callback names them, and vanilla sends no npc_on_net_spawn for a dead
+-- stalker. Its release_body_manager lists every body that died or came online dead (no story or quest-item bodies): a few
+-- dozen ids at most, read every KNOWN_MS. Their waiting time starts now.
+local function note_known_bodies(now)
+	if now < known_ms then return end
+	known_ms = now + KNOWN_MS
+	local manager = release_body_manager and release_body_manager.get_release_body_manager()
+	for id in pairs(manager and manager.release_objects_table or {}) do
+		if not dead_since[id] and not delivered[id] then dead_since[id] = now end
+	end
 end
 
 -- Next body this NPC should drag: any tracked dead body of its camp, if this NPC is the nearest idle helper.
 -- Otherwise the nearest helper is given the body for a few seconds and picks it up on its next check.
+-- A body for two (needs_team) also returns its team.
+-- While as many drags run as allowed only their own bodies are looked at (the second member of a team joins here).
 function pick(npc, smart, now)
+	note_known_bodies(now)
 	for id in pairs(dead_since) do
-		local body = level.object_by_id(id)
+		local taken = busy(id, now)
+		if taken then withdraw_call(id) end
+		local body = not taken and level.object_by_id(id)
 		local vertex = body and check_body(npc, smart, body, now)
-		if vertex then
-			local helper = nearest_helper(smart, body, vertex)
+		if vertex and needs_team(body) then
+			local team = pick_team(npc, smart, body, vertex, now)
+			if team then return body, vertex, team end
+		elseif vertex then
+			local helper = nearest_helpers(smart, body, vertex)
 			if helper and helper:id() == npc:id() then return body, vertex end
 			if helper then
-				claim(id, helper:id(), ASSIGN_MS)
+				call_helper(id, helper:id())
 			else -- no helper listed (the NPC may be missing from npc_info) unless this one found no way to it
 				local blocked = no_way[id]
-				if not (blocked and blocked[npc:id()] and now < blocked[npc:id()]) then return body, vertex end
+				if not engaged(npc:id(), id, now) and not (blocked and blocked[npc:id()] and now < blocked[npc:id()]) then return body, vertex end
 			end
 		end
 	end
@@ -262,8 +489,9 @@ local function is_road(vp)
 	return false
 end
 
--- Walkable points on a ring outside the camp, nearest to the body first.
-function drop_vertices(npc, smart, body_pos)
+-- Walkable points on a ring outside the camp, nearest to the body first. Points other drags are on the way to are left out,
+-- unless there is no other.
+function drop_vertices(npc, smart, body_pos, body_id)
 	local sp = smart.position
 	local radius = camp_radius(smart)
 	local ring = radius + cdr_settings.get().drop_distance
@@ -289,9 +517,13 @@ function drop_vertices(npc, smart, body_pos)
 		if a.road ~= b.road then return b.road end
 		return a.dist < b.dist
 	end)
-	local vertices = {}
-	for i = 1, n do vertices[i] = found[i].vertex end
-	return vertices
+	local vertices, taken = {}, {}
+	for i = 1, n do
+		local v = found[i].vertex
+		local list = drop_taken(body_id, v) and taken or vertices
+		list[#list + 1] = v
+	end
+	return vertices[1] and vertices or taken
 end
 
 local function on_death(victim)
@@ -306,6 +538,12 @@ local function on_use(npc, who)
 	open_id, open_ms, open_shown = npc:id(), time_global(), false
 end
 
+-- The same for a dead mutant: skinning window (is_mutant_open).
+local function on_mutant_use(monster, who)
+	if not monster or not who or not db.actor or who:id() ~= db.actor:id() or monster:alive() then return end
+	mutant_id = monster:id()
+end
+
 -- Menu modes: 4 = dead body search. When it closes, a body that still has loot waits again.
 local function on_mode_changed(mode, last_mode)
 	if not open_id then return end
@@ -315,25 +553,53 @@ local function on_mode_changed(mode, last_mode)
 		local id = open_id
 		open_id, open_shown = nil, nil
 		local body = level.object_by_id(id)
-		if body and not body:alive() and has_loot(body) then dead_since[id] = time_global() end
+		if body and not delivered[id] and not body:alive() and has_loot(body) then dead_since[id] = time_global() end
+	end
+end
+
+-- A helper went offline: its action gets no finalize (engine CAI_Stalker::net_Destroy), so its team, claim and drag end here.
+-- Only tables and the pull: nothing is called on the NPC, it is being destroyed.
+local function on_npc_offline(npc)
+	local id = npc and npc:id()
+	if not id then return end
+	local function free(body_id)
+		if finish(body_id) then cdr_pull.stop(body_id) cdr_carry.stop(body_id) end
+		release(body_id, id)
+		local bs = db.storage[body_id]
+		if bs and bs.corpse_already_selected == id then bs.corpse_already_selected = nil end
+	end
+	for body_id, team in pairs(teams) do
+		if team.member[id] then
+			cancel_team(team, "a helper went offline")
+			free(body_id)
+		end
+	end
+	for body_id, owner in pairs(claim_npc) do
+		if owner == id then free(body_id) end
 	end
 end
 
 local function on_unregister(se_obj)
 	local id = se_obj and se_obj.id
 	if not id then return end
-	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id] = nil, nil, nil, nil, nil
+	cancel_team(teams[id], "body gone")
+	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id], delivered[id] = nil, nil, nil, nil, nil, nil
+	called[id] = nil
+	if mutant_id == id then mutant_id = nil end
 end
 
 local function on_first_update()
 	reset_state()
-	cdr_pull.stop()
+	cdr_pull.stop_all()
+	cdr_carry.stop_all()
 end
 
 function on_game_start()
 	RegisterScriptCallback("npc_on_death_callback", on_death)
 	RegisterScriptCallback("monster_on_death_callback", on_death)
+	RegisterScriptCallback("npc_on_net_destroy", on_npc_offline)
 	RegisterScriptCallback("npc_on_use", on_use)
+	RegisterScriptCallback("monster_on_actor_use_callback", on_mutant_use)
 	RegisterScriptCallback("ActorMenu_on_mode_changed", on_mode_changed)
 	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
 	RegisterScriptCallback("actor_on_first_update", on_first_update)

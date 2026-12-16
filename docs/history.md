@@ -260,3 +260,997 @@ Run 020037 (both forearms held, share of force, strength 1.0): `drag_face_s10` x
 - Change: `MUTANT_TRAIL = 0.3` (mutants only; stalkers keep `TRAIL` 0.6), `MUTANT_FORCE` 0.5, limb damping 8. First launch 20261210-035348 crashed on the first drag frame: my edit dropped the `local SMOOTH_MS` line (Lua error `cdr_pull.script:110`, global `SMOOTH_MS` nil); fixed, `mod-check` does not catch undefined globals.
 - Result: `mutant_boar`, `mutant_flesh`, `mutant_bloodsucker` PASS 3/3 (2 checks each). Speed 0.95-0.96, body_vs_move about 180 (backward walk). Verified from the `[CDR] pull` lines: steady-state chest 1.0-1.2 m in front of the NPC (before: 1.3-1.6, run 033924), body root about 2.0-2.2 m (before: 2.1-2.5). Held part 0.55-0.6 m from the anchor while walking. Jitter metric in the log: boar and bloodsucker 0.1-1.4 m/s per frame, flesh 2.5-5.7 m/s (not compared with the 0.5 force / 0.6 m run, unknown).
 - Open: Expand has not judged the look (no clips of this run). The root stays about 2 m away; a bigger body has a longer chest-to-root offset, so shortening `MUTANT_TRAIL` further moves only the chest. `mutant_dog` x10 for the intermittent `mutant` failures still not run.
+
+## Two-NPC giant drag, first run 20261212-012421 (session 13, profile `Claude Test`, save `claude_test`, live link, QUARK; 1 launch)
+- Scenarios: `team_gigant` x3, `team_gigant_one_helper`, `mutant_gigant`. Results: `mutant_gigant` PASS 7/7 (switch off = one NPC, as 0.3.0); `team_gigant_one_helper` PASS 1/1 (giant waits); `team_gigant` #1 and #2 UNCLEAR (SKIP `team_helpers`: fewer than two idle stalkers within 45 m, setup/place); `team_gigant` #3 FAIL 1/4: `team_formed` PASS, `team_both_joined`, `team_both_grabbed`, `team_dropped` FAIL.
+- Verified (log): "team for body 40194: ...047880 and ...020328" at game time ~01:26:28, then no "joins the team", no "team for body 40194 dropped: a helper did not join in time" (TEAM_JOIN_MS 6 s) in the next ~150 s, no Lua error, no `[CDR]` line at all for the body. So neither member ever ran `team_join`, and `live_team` never ran for that body again.
+- Inference: `pick()` is not reached again for these NPCs (the team stalkers are not running the cdr scheme / not in the camp's helper check after the team is formed; or `check_body` stops returning the vertex), unproven. Unknown: whether the mate (047880, 29.3 m away) was a camp member the scheme polls.
+- Untested: grip, follower motion, rolling, drop, `cdr_dragl*.omf` loading. Needs another launch (Expand's OK).
+
+### Session 14 2026-12-12: why the team never joined (log re-read, no launch)
+- The inference above is refuted. Verified (log + code): the team formed at game ms ~161500 (kill at 117526; 44 s, both
+  stalkers were in danger after the kill), and the next `[CDR]` line is "ground material materials\earth": the first
+  `drop_vertices` call of that load, which only `team_join` can make in that state (`seen_materials` resets on load).
+  So member 047880 (who formed the team; both members are the only NPCs the fake camp lists) reached `team_join`,
+  passed `try_begin` and found at least one drop point (`is_road` runs only for an accepted ring point). The team then
+  ended on the old silent path "no approach points or drop point": `cancel_team` (no log), `skip_failed` (body left
+  alone 120 s, to ~281500), `finish`. The poll ended at 267575, before the skip ran out: hence no further line.
+- Unknown: which of collar point nil / no left+right `TEAM_TRY` vertex pair (old code needed both sides at the same
+  try index, for one fixed pairing). Inference: the pair, since `collar_of` works on this giant in `mutant_gigant`;
+  in that scenario the 0.7 m single approach point also failed and the 1.2 m one was used.
+- Changes (unversioned, 0.3.0 working copy): `cancel_team` logs every team end (debug); a failed team start is a
+  `warn` "team for body N (section) given up: <why>" naming the reason, and for no pair every `TEAM_TRY` point per side
+  with off map / far x.x / no access / ok for each member; sides are searched independently (first reachable point on
+  each side) and the other pairing is tried before giving up; `team_join` logs when `try_begin` refuses.
+- Autotest (workspace): team runs look for helpers within 70 m of the player (was 45); "given up" ends a scenario as a
+  bad line.
+
+### Session 14 runs (profile `Claude Test`, save `claude_test`, live link, QUARK; 2 launches, Expand's OK each)
+- Run 20261212-013917, `team_gigant` x3: UNCLEAR x3 (SKIP `team_helpers` at once). Test bug (verified: the skip came
+  right at the load, before any NPC state line): the runner searched for helpers before the stalkers were ready. Fix:
+  the team setup retries for 40 s.
+- Run 20261212-014335, `team_gigant` x3: #1 UNCLEAR (SKIP after 40 s; setup/place, inference: in the first load after
+  game start only `devushka` shows in the NPC probe lines, the usual helpers 020328/047880 were not online yet).
+  #2 FAIL: verified mod bug, "given up: no approach point pair", every point on both sides "far 1.3-1.7" for both
+  members: `vertex_at` tested the 3D distance from the vertex to a point at the collar's height (the giant's collar is
+  that high above the ground). #3 FAIL: verified mod bug, Lua error `cdr_scheme.script:198: attempt to perform
+  arithmetic on local 'xr'`: `local vr, xr, zr = vl and team_point(...)` keeps only the first result (this time the
+  points were found).
+- Fixes: `vertex_at` (and `vertex_why`) test 1 m sideways and at most `VERTEX_RISE` 2 m up or down (fixed, script);
+  the right-side search is a plain `if`.
+- Run 20261212-014907 (3rd launch), `team_gigant` x3: 1 PASS, 1 FAIL, 1 UNCLEAR; no Lua error.
+  - #1 UNCLEAR (SKIP after 40 s): setup/place, verified as far as the probe shows: in the first load only 020328 and
+    the story NPCs 20290/20295 appear, the mate 047880 does not. Happens on every launch's first scenario so far.
+  - #2 FAIL: verified mod bug. Both joined (047880 leader, 020328 follower), both walked to their points; the follower
+    arrived at its point (2.01 m from the collar in 3D) and gave up "body out of reach (collar 2.5 m away)": the
+    `REACH_DIST` 2.5 m test is 3D and the giant's collar is 1.3-1.7 m up. Fix: that test now measures flat (x/z) and
+    logs both values; the grab distances stay 3D (single drags unchanged).
+  - #3 PASS 9/9 (first full two-NPC drag): team formed, 020328 leader (`cdr_drag_pull_0`) and 047880 follower
+    (`cdr_dragl_pull_0`, so the left-hand motion loads) both grabbed, two grip parts (6 and 7), grip lift 1.6 s after
+    the grab, initial slide 1.08 m in 3 s, dropped 82 s after the kill; gait heavy `sneak_no_wpn`, measured 0.50 m/s.
+  - Untested: the flat reach fix (#2's case); how the pair looks (grip, follower side, rolling): no screenshots yet;
+    interruption of one member; base GAMMA.
+- Run 20261212-015750 (4th launch), `team_gigant` x4: 3 PASS (9/9 each), 1 UNCLEAR (first scenario, SKIP as before);
+  no Lua error, no "out of reach". The reach fix was not needed in these drags (its case did not come up: unproven).
+  Pull lines (first PASS): the chest trails 1.2 -> 2.5 m behind the leader during the drag, "hand to grip" (team:
+  leader's hand to the chest) 0.6 -> 2.1 m, up to 127 part-frames a second inside 0.3 m of an NPC axis.
+- Expand's screenshots of this run: no hand touches the giant; the pair walks side by side ~1-1.5 m apart with the body
+  off to one side (the design had one NPC on each side, 1.8 m apart; the giant, ~2.5-3 m wide, did not fit between).
+  Expand chose layout B: both in front, side by side, the body trailing behind.
+- Layout B (unversioned): `TEAM_TRY` = points in front of the collar toward the drop point, 0.6-0.9 m to each side
+  ({0.9, 0.6}, {1.3, 0.6}, {0.9, 0.9}, {1.3, 0.9}, {0.5, 0.7}); `TEAM_GAP` 1.8 -> 1.2 m (fixed, script). Leader left with
+  the right hand, follower right with the left hand (inner hands). Pull model unchanged (chest behind the middle of
+  both hands, kept clear of both NPCs; grip part = nearest part to each NPC at the grab). New debug line per second:
+  "pull: team apart, chest behind the pair / side, grip part to hand leader / follower". Untested in game.
+- Layout B run by Expand (newest `xray_admin.log`, 02:15, no runner report in `reports\`): drags PASS, but Expand: "giant
+  is still rolling". Log (verified): chest 1.0-1.6 m behind the pair and up to 1.6 m to one side, grip parts 0.5-2.2 m
+  from the hands (leader worse), pair 0.85-2.2 m apart. Inference: one pull point in the middle of the round body lets
+  it turn.
+- Leg hold (Expand 2026-12-12: "attach NPCs to the giant's legs", yes to the plan; unversioned, untested in game):
+  `cdr_pull.feet_of` = bones `lefthand`/`righthand` (else the forearms), the giant's walking limbs (inference from the
+  bone names, run 012421 dump), trusted within 4 m of the root. `cdr_scheme.team_feet_points`: each member to a point in
+  front of one foot toward the drop point (`LEG_TRY`), pairing that walks less first, leader = member at the left foot;
+  grab within `TEAM_GRAB_DIST` of its own foot; falls back to the collar points (layout B) with a log line.
+  `cdr_pull.start(..., feet)`: each foot's nearest element is that dragger's grip part, lifted at once (no 0.5 m wait),
+  row `TEAM_LEGS` (grip share 0.45 each, chest share 0.2, force 0.75, min_r 0.8); the chest target lies the foot -> chest
+  length (0.5-2.5 m) behind the hands at its own height over the NPC's feet at the grab. Debug: "pull: dragger k holds
+  foot ..." at the grab; the team line adds "chest spin rad/s" (chest part's angular velocity, the rolling measure).
+- Correction: the "Layout B run by Expand" above (newest `xray_admin.log` around 02:15) was the autotest run
+  20261212-021043, read by another session while the game ran.
+
+### Session 15 2026-12-12 (profile `Claude Test`, save `claude_test`, live link, QUARK; 3 launches, Expand's OK each)
+- Run 20261212-021043, `team_gigant` x5, layout B: #1 UNCLEAR (first-scenario skip), #2 #3 PASS 9/9, #4 FAIL (follower
+  "no way to the body (11.6 m away, best 9.8 m)"), #5 PASS but invalid: `cdr_pull`/`cdr_scheme` were rewritten by
+  another session at 02:18:40 / 02:19:12 while the game ran (mixed code, no foot grab). No Lua error from the mod.
+  B geometry (verified, team line): pair 0.34-2.16 m apart (target 1.2), chest 0.4-2.1 m behind and up to 1.6 m to one
+  side, grip part to hand leader 0.9-2.6 m, follower 0.2-1.8 m. Layout B does not bring the hands to the body.
+- Run 20261212-022201, `team_gigant` x5, leg hold (first real run): 1 UNCLEAR, 3 FAIL, 1 PASS; no Lua error.
+  FAILs (verified from the approach lines): one member gave up "no way to the body" each time. #3/#4: the NPC walked
+  around the body ~10-11 m away (anomaly field, inference) for > 10 s: `STALL_*` saw no gain toward the body. #2: a
+  walker NPC's path type turned to patrol (path 2) mid-approach and it walked its patrol away. PASS #5: both held a
+  foot (parts 4 and 10); grip part to hand 0.16-1.55 m (mostly 0.3-1.0), chest spin 0.35-1.84 rad/s (no clear drop
+  vs layout B), pair 1.7-2.4 m apart. Expand watched it: the pair went through a fence gap the giant did not fit
+  through; the body stuck in the fence while the pair walked on.
+- Fixes (unversioned; Expand: "fix approach", "yes, code it"; all fixed, script):
+  - Team approach: walking 1 m anywhere counts as progress (`job.move_pos`); stall only when standing,
+    `APPROACH_LIMIT_MS` still caps a detour. The first member at the body waits past `TEAM_WAIT_MS` while the other
+    still makes progress (`team.moved_ms`). Each re-send sets `level_path` back if the path type changed.
+  - Route width (team leader, once a second): walkable width across the way every `ROUTE_STEP` 1 m from the feet to the
+    next path point (at most `ROUTE_AHEAD` 8 m), via `level.vertex_in_direction` both sides + `ROUTE_NODE` 0.7; below
+    `ROUTE_WIDTH` 2.2 m: next drop point (`ROUTE_SETTLE_MS` 3 s before the next check), none left: let go ("no way out
+    wide enough for the body"). Full-path check at the grab impossible (verified): `location_on_path` in xray-monolith
+    `detail_path_manager.cpp` never adds up `current_distance`, so it only yields the next path point.
+  - Stuck body: `cdr_pull.team_lag()` = chest behind the pair's middle along the travel; > `LAG_STOP` 3 m: both stand,
+    go on below `LAG_GO` 2.5 m, let go after `LAG_WAIT_MS` 5 s.
+- Run 20261212-035353, `team_gigant` x5, with these fixes: 1 UNCLEAR (first-scenario skip), 1 FAIL, 3 PASS; no Lua
+  error from the mod; no "no way to the body" (approach fix: no failure in 4 approaches, too few to call it proven).
+  - Width check: 5 detections, every one "0.7 m wide 0.0 m ahead": both sides gave the NPC's own cell (0 + 0 + 0.7),
+    always at d = 0 (the NPC's `level_vertex_id`). Inference: a false reading at the NPC's own cell, not a real gap
+    (identical value 5 of 5, three drop points in a row in #5). No detection at d >= 1 m.
+  - #2 FAIL (mod bug, inference): false narrow -> drop point 2 -> the pair turned, the chest measured 3.3 m behind
+    along the new direction -> both stopped -> let go after 5 s ("body stuck 2.6 m behind": between `LAG_GO` and
+    `LAG_STOP`). #3: same false switch, the body caught up (2.2 m) and the drag finished.
+  - Untested: a real narrow gap (no screenshots, the fence case did not show in the log), base GAMMA.
+- Next: log the cell ids/positions in `width_at` at d = 0 (or start sampling at 0.5-1 m); reset the lag timer (or
+  skip the lag test for a few seconds) after a drop point change.
+- Run 20261212-042305, `team_gigant` x4, code as of 03:51 (leg hold + session 15 fixes, unchanged during the run),
+  with screenshots: 1 UNCLEAR (first-scenario skip), 3 PASS 9/9; no Lua error from the mod (two base GAMMA errors,
+  `footstep_script` sound files). Shots: `reports\corpse-dragging-shots\20261212-042305-*.jpg`.
+  - #2 #3 (verified, team line): pair 1.2-1.8 m apart, chest 1.3-2.3 m behind, 0.2-0.9 m to the side; grip part to
+    hand follower 0.2-0.8 m, leader 0.2-0.6 m in #2 but 0.7-1.4 m in #3. Screenshots of #3 (s3-drag-1..3): both crouch
+    side by side, the giant right beside / behind the nearer NPC, its hand at the giant's arm; the far NPC's hands
+    are not on the body (by eye).
+  - #4 PASS but the drag failed (mod bug, verified from log + shots s4-fence-snag-1/2): the false width reading
+    "0.7 m wide 0.0 m ahead" fired once -> next drop point -> the pair turned; the giant caught on a fence and stayed
+    behind it while the pair walked on ~3 m sideways: chest "behind" stayed 1.0-2.6 m but "side" grew 0.3 -> 5.4 m,
+    grip part to hand up to 4.9 m. `team_lag()` measures only along the travel direction, so `LAG_STOP` never fired;
+    the drag ran on to the drop point ("ended: done").
+  - Test gap: `team_gigant` has no check that the body followed (grip part to hand, or the full chest distance).
+- Fixes after run 042305 (unversioned, Expand: "fix all three"; not run in game yet):
+  - `route_narrow` samples from `ROUTE_STEP` (1 m) ahead, no longer the NPC's own cell (cause of the 0.7 m reading
+    there unknown; the cell under the feet is passed anyway).
+  - `cdr_pull.team_lag()` = flat distance pair middle -> chest, any direction (was the along-travel part). Normal drags
+    in runs 042305 #2/#3 measured 2.1-2.3 m this way (from the team lines): under `LAG_GO` 2.5 / `LAG_STOP` 3. Log
+    lines now say "m from the pair".
+  - Runner: `team_body_followed` FAILs when 3 team lines in a row (3 s) show a grip part > 2.5 m from its hand
+    (#4 of 042305 would fail, #2/#3 pass: max 1.38 m). A stuck body the mod lets go of ends as "gave up" (FAIL
+    `team_drag_ended_early`).
+
+### Session 16 2026-12-12: natural foot grab, drop point along the feet, turn arc (coded, not run)
+Expand: the drag must look natural; never NPCs at the head end, hands on the feet from the first moment (in run
+042305 the first team lines showed hands 0.33-0.99 m from the feet: `TEAM_GRAB_DIST` 1.6 m let them grab early).
+Expand chose: drop point by direction first, sized arc as fallback (all values fixed, script constants).
+- `team_feet_points`: body axis = collar -> feet midpoint (body root when < `AXIS_MIN` 0.5 m). Approach points
+  `LEG_TRY` {0.45 beyond the foot along the axis, 0.3 outward} first (the motion's hand sits ~0.41 m behind and ~0.3 m
+  beside the NPC, "pull: frame hand" lines). Leader = member at the foot left of the axis.
+- Grab by the legs: flat <= `FOOT_GRAB_DIST` 0.9 m from the own foot and >= `FOOT_BEYOND` 0.15 m beyond it along the
+  axis; standing at the approach point: grab up to `FOOT_ARRIVED_MAX` 1.2 m, farther or on the head side: give up
+  ("foot out of reach"). The old "arrived at the approach point" grab no longer applies to feet.
+- Drop point: the first in the existing order (soft ground, nearest) within 30 deg of the axis seen from the feet
+  goes first; log "feet point to drop point i of n (cos)" or "no drop point within 30 deg ... turn after the grab".
+- Turn (`plan_turn`, at the leader's grab): arc around the chest end (radius = chest -> pair middle) from where the
+  pair stands to the drop point's direction, points every 30 deg, short way first, long way up to 200 deg; every point
+  and the ground 0.8 m inside and outside must be on the AI map, else "no room to turn ... straight to the drop
+  point". The leader walks the points (reached within 0.9 m), the follower takes `team.goal` when its own spot beside
+  the leader is off the map; no width check while turning; no progress in 8 s ends the turn ("turn stuck").
+- Runner: `team_grab_contact` (first 2 team lines after the grab: both hands <= 0.4 m from the grip part; SKIP when
+  held by the collar), `team_turn_ended` (only when a turn ran), INFO line with the drop/turn choice.
+- Unknown until run: whether the AI map cell lets the NPC stand close enough (0.9 m), whether the grip ramp keeps the
+  first second under 0.4 m, how the ragdoll pivots in the arc.
+
+### Session 17 2026-12-12: run 20261212-045907 and width logging (profile `Claude Test`, save `claude_test`, live link, QUARK; 1 launch, Expand's OK)
+- Run `20261212-045907`, `team_gigant` x6 with screenshots: 1 UNCLEAR (first scenario, `team_helpers` skipped as
+  always), 2 FAIL `team_drag_ended_early` ("body stuck 3.8 m" / "2.6 m from the pair"), 3 FAIL `team_grab_contact`
+  only (10 other checks passed; hand to grip part in the first 2 team lines: 0.52/0.45, 0.42/0.96, 0.62/0.64 m, limit
+  0.4). No `[CDR]` Lua error. No turn ran (feet point to drop point 6, 3, 2 of 9, cos 0.89-0.97): arc untested.
+- Verified (log): no `team: way ... wide` line in any scenario; both stuck drags stopped on the lag check. Expand's
+  screenshot: the pair walked down a narrow alley between a fence and a house, the giant caught on the fence.
+- Verified (log, scenario 6 mid-drag): grip part to hand leader 1.02-1.14 m, follower 1.55-1.78 m, chest 2-2.6 m
+  behind the pair: the hands are off the feet during the drag, not only at the start.
+- Inference: the width check missed because it samples only ahead of the leader (from 1 m, up to the next path
+  point) and is skipped while the pair is stopped, so the spot where the body snags is never measured; or the AI map
+  counts cells up to the fence as walkable. Unknown which.
+- Expand's idea (2026-12-12): when the near drop point's way fails the width check, use a farther drop point
+  (bigger ring). Discussed: helps only when the farther point's path leaves another way; first the width logging.
+- Added (debug only, `cdr_settings.debug`): leader's line once a second `team: width at body ... ; narrowest ahead
+  ... | check skipped: both stopped / turning / new path settling` (`cdr_scheme.log_widths`; `width_at` returns left
+  and right parts; `route_narrow` returns the narrowest sample; `cdr_pull.team_lag` also returns the chest x, y, z).
+  Decisions unchanged. Not run yet.
+- Screenshots (scenario 2, free camera mostly blocked by the fence): `reports\corpse-dragging-shots\20261212-045907-s2-drag-a.jpg`, `-b.jpg`: both NPCs crouched at the giant, fence between camera and pair.
+- Run `20261212-051249` (width logging, `team_gigant` x6, no screenshots): 1 UNCLEAR (first, as always), 2 FAIL
+  `team_grab_contact` only (0.49/0.45, 0.81/0.55 m; drags reached the drop point), 3 FAIL `team_drag_ended_early`
+  (2x "the helpers drifted apart", team apart 4-4.6 m before it; 1x "body stuck 2.8 m"). No `[CDR]` Lua error, no turn.
+- Verified: the width check ahead never measured anything. All 82 checks were "no sample ahead" (next path point
+  0.1-0.7 m away, under `ROUTE_STEP` 1 m) or "no path to measure"; 0 "narrowest ahead" lines. The engine's next path
+  point is the next AI cell, so since session 15 (sampling from 1 m) the loop never runs. Before that it only gave
+  the false 0.7 m reading at d = 0. The width check has never worked.
+- Verified: the width at the body sees the snag. Scenario 6: 5.1 m in the open, then 1.7 m (left 0.0, right 1.0) for
+  5 s before "both stop" and the "body stuck" end; scenario 3 also dipped to 1.7 m and recovered.
+- Fix (Expand 2026-12-12: "body + direction ahead"; not run yet): `route_narrow` (path based) replaced by two checks,
+  leader once a second, not while turning or settling (`ROUTE_SETTLE_MS`): `body_width` (chest cell, across the
+  walking direction) narrower than `ROUTE_WIDTH` 2.2 m for `ROUTE_BODY_MS` 2 s in a row; `narrow_ahead` along the
+  leader's move since the last check (>= `ROUTE_WALK_MIN` 0.3 m, else toward its goal for the body width and no
+  check ahead), samples 1..`ROUTE_AHEAD` 4 m (was 8), a sample the AI map cuts short ends the samples (wall/bend),
+  narrow in `ROUTE_AHEAD_N` 2 checks in a row; skipped while both stand. Either = next drop point, line
+  `team: <why> toward drop point N (needs 2.2 m), next drop point`. All fixed constants. Known limit: a body stuck in
+  a narrow spot can step through every drop point (~5 s each) before "no way out wide enough"; the lag check usually
+  ends it first (5 s). Scenario 3 of run -051249 (1.7 m for 2 checks, then recovered and finished) would now switch
+  drop points: watch for needless switches.
+- Run `20261212-052825` (the two width checks; launcher cut off with the old session, report via `-ReportOnly`, game
+  closed in scenario 4, inference: with the session): UNCLEAR 1 (as always), scenario 2 FAIL `team_dropped` (drag
+  still running at the scenario time limit after one width switch: test time, inference), scenario 3 FAIL
+  `team_grab_contact` only (0.59/0.40 m) after three width switches (0.7, 1.4, 1.4 m ahead) and a drop: the ahead
+  check now fires (verified), but only reacts during the drag.
+- Expand (2026-12-12): "Is there any way to check the drag path in advance?" The engine's level path has no script
+  export (inference: only C++ debug code reads `level_path().path()`). Agreed: own wide way search; Expand OK'd its
+  cost (once per giant drag, spread over frames).
+- Added `cdr_route.script` (not run yet): breadth-first search over the AI map from the feet (`team.from`, layout B:
+  the body vertex) to the drop points, 8 directions, `STEP` 1 m, a cell only with `WIDTH` 2.2 m across the step
+  direction (free within `START_FREE` 1.5 m of the start), `RISE_MAX` 1 m, `LIMIT` 45 m, goal within 2.5 m of a drop
+  point; `CELLS_PER_FRAME` 60 by one `actor_on_update` registered while it runs, `SEARCH_MAX_MS` 10 s; route = every
+  3rd cell + the drop point. `width_at`, `WIDTH`, `NODE` now live there (one source; `cdr_scheme` reads them).
+  Started in `team_join` (first member), read at the grab: done = that drop point first, the leader walks the route
+  points (`ROUTE_REACH` 1.5 m), the turn aims at the first point >= `ROUTE_AIM` 4 m (turn only when the feet are off
+  by > 30 deg), width checks off on the route; no progress in 8 s on it = route dropped, drop points as before.
+  No way / still running at the grab = drop points as before with the width checks (my default; Expand's choice
+  pending: skip the giant or one-NPC drag instead). Runner: `INFO route:` lines. All fixed constants.
+  Cost estimate (not measured): up to ~3000 engine calls a frame for ~1-2 s, with ~2000 small vectors a frame.
+
+### Session 18 2026-12-12: wide way run 20261212-055058 (profile `Claude Test`, save `claude_test`, live link, QUARK; 1 launch, Expand's OK)
+
+- `team_gigant` x6: UNCLEAR 1 (first scenario of the launch, `team_helpers` skipped: setup, as always), FAIL 5, each
+  only `team_grab_contact` (11 other checks PASS). No Lua error from `cdr_*.script` (verified, xray log).
+- Wide way search (verified): 5 of 5 found a route (drop point 2 or 3 of 9, 15-18 cells, 6-7 route points, 381-451
+  cells searched, 73-93 ms game time from start to result, about 7 frames at 60 cells/frame). Frame cost not
+  measured (no tool; the pull's "worst gap" covers only the drag, not the search before it).
+- All 5 drags ended "done" (body delivered): no `body stuck`, no `stuck on the wide way`, no `no wide way`, no width
+  switch, no `drifted apart`. `both stop` twice (3.1 / 3.3 m from the pair), both recovered. Fence alley avoided:
+  inference (no stuck line; positions not logged against the alley).
+- Turn arc now tested (first time): 5 turns (+121, -171, +83, +98, +33 deg, radius 2.0-2.6 m), all ended
+  (`team_turn_ended` PASS 5/5).
+- `team_grab_contact` FAIL 5/5: hand to grip part at the first 2 team lines leader 0.35-0.75 m, follower 0.35-0.70 m
+  (limit 0.4). Same open problem as session 17 (0.05-0.56 m), leader now worse; class: mod (inference: the hands
+  leave the feet right after the grab, the leader's grip part drifts to 1.0-1.45 m mid-drag in scenario 2).
+- Log text: `turned, on to drop point 1` after a route = the route's drop point, moved to index 1 at the grab
+  (cosmetic; not a bug).- Added (debug only): `cdr_pull` team line once a second `pull: team grip part from the hand back/side/up leader
+  b/s/u follower b/s/u m, servo at its limit leader N% follower N%, chest target X m behind the hands` (side = to that
+  dragger's right; "at its limit" = force cap or asked speed at `VMAX`, i.e. any foot > 0.8 m off: does not tell the
+  two apart). `servo()` returns `d, capped`.
+- Run `20261212-061142` (team_gigant x4, same profile/save/build + the line above): UNCLEAR 1 (helpers, setup),
+  FAIL 3: #2 `team_drag_ended_early` ("not by the legs (no approach point at the feet), by the collar" = layout B,
+  then "body stuck 3.5 m", both feet parts 1-4 m off at 100 % limit), #3 #4 `team_grab_contact` only (0.47/1.07,
+  0.39/0.72 m), both drags "done". No Lua error. Wide way found in 3/3 (79-89 ms).
+- Verified (team grip line, the two drags by the legs):
+  - Height is not the gap: foot parts -0.5..+0.2 m from the hand height. Lift theory refuted.
+  - Side: each foot sits 0.2-0.9 m OUTWARD of its hand the whole drag (leader side negative = to its left, follower
+    positive = to its right), also in the first second (follower 0.97 m side in #3). The draggers hold with their inner
+    hands (0.28 m inward) and walk 0.6-1.4 m apart (`TEAM_GAP` 1.2), so the hands are ~0.5-0.8 m apart; the feet are
+    wider apart (inference from the offsets; foot spacing not logged).
+  - Back: one foot (not always the same dragger) trails 1.0-1.6 m behind its hand with its servo at its limit, the other
+    stays 0.2-0.6 m at 0-13 %; the chest lies 2.3-2.5 m behind the pair against a target of ~1.7 m (0.41 to the hand +
+    1.27 feet -> chest). Inference: the pull is too weak for the giant (chest share 0.2 = 51 kg; foot share capped by
+    `SHARE_MAX` at 12 x 8 kg = 96 kg) and the body settles yawed with one foot taking the load.
+- Unknown (seen, not looked at): after "team ... ended: done" the same body gets a new team and both grab it again
+  (lines 24859-24869, 31614-31623 of the xray log); possibly the runner's next-scenario setup, possibly the mod
+  re-picking a delivered body.
+- Fix candidates for Expand (not coded): (a) hands over the feet: hold with the outer hand or walk as far apart as the
+  feet + 0.56 m (needs the foot spacing: log it at the grab); (b) the trailing foot: raise the giant row's chest share
+  (0.2; rolling risk, session 16) and/or let foot parts exceed `SHARE_MAX`, or the pair waits while a foot trails
+  > ~0.8 m; (c) `team_grab_contact` limit 0.4 m against what looks natural (Expand's eye).
+
+### Session 19 2026-12-12: foot contact fix, run 20261212-062949 (profile `Claude Test`, save `claude_test`, live link, QUARK; 1 launch, Expand's OK)
+
+- Expand chose: (a) pair gap from the measured foot spacing, (b) foot parts above `SHARE_MAX`, (c) keep the 0.4 m limit.
+- Coded (unversioned, 0.3.0 still): `cdr_scheme` `feet_spacing()` at the grab, `team.gap` = spacing across the body axis
+  + 2 x `cdr_pull.hand_inset()` (0.28), within `TEAM_GAP_MIN`/`MAX` 0.9/2.6, used by the follower instead of `TEAM_GAP`;
+  `cdr_pull` row field `grip_max` (default `SHARE_MAX` 12, giant `TEAM_LEGS` 18), `servo()` takes `share_max` and
+  returns `d, force_capped, speed_capped`; the team grip line now counts speed cap and force cap apart. mod-check 0/0.
+- Result: `team_gigant` x5: UNCLEAR 1 (first scenario, `team_helpers` skipped: setup, as always), FAIL 4, each only
+  `team_grab_contact` (leader 0.61-0.82, follower 0.36-0.58 m at the first 2 lines). All 4 drags "done", no body stuck,
+  no layout B, no Lua error from `cdr_*.script` (verified, xray log).
+- Verified (debug lines):
+  - Foot spacing across the body 0.37 / 1.04 / 1.74 / 1.30 m -> gap 0.93 / 1.60 / 2.30 / 1.86 m.
+  - **The pair does not keep the gap**: drag 1 walked ~1.0 m apart against 1.60; drag 2 started 2.30 apart and closed
+    steadily to 0.58 m within ~15 s. So the side fix did not take effect mid-drag. Why: unknown (candidates: the
+    follower's point has no vertex and it walks to the leader's goal; vertex snapping; the leader drifting).
+  - Seconds 2-10 of each drag: both feet mostly within 0.1-0.4 m back and 0-0.3 m side of the hands (better than
+    session 18); the first second still 0.4-0.75 m side (approach points / grab within `FOOT_GRAB_DIST` 0.9 m).
+  - Then the **leader's** foot trails 0.8-1.9 m (all 4 drags the leader; session 18: either), speed cap 100 % (= > 0.8 m
+    off), force cap only 20-60 % of frames: the force cap alone is not what holds the foot back (inference: the body
+    yaws; the follower walks up to `TEAM_LAG` 1.2 m ahead of the leader with `TEAM_AHEAD` 2.0).
+- Added (debug only): follower line once a second `team follower: X m ahead of the leader, Y m to its right (gap G), to
+  its point (vertex D m off it) | to the leader's goal (no vertex at its point) | stands (ahead)`.
+- Run `20261212-064336` (team_gigant x4, same setup + the follower line): UNCLEAR 1 (setup), FAIL 3, each only
+  `team_grab_contact` (leader 0.55-0.99, follower 0.37-0.51 m); all drags "done", no Lua error (verified).
+- Verified (follower line, drags 1 and 2): the follower walks **0.5-1.3 m behind** the leader nearly the whole drag
+  (never ahead after the first seconds) and only 0.0-1.3 m to its right against a gap of 1.73-1.78 m; it narrows to
+  0.0-0.3 m right and stays there for 5-10 s **even while sent to its own point** (a vertex 0.1-0.45 m from the wanted
+  point). "No vertex at its point" happened in phases (5-10 s, narrow places; it then walks to the leader's goal) and
+  made the narrowing worse, but is not the only cause.
+- Inference: both walk at the same gait speed (0.5 m/s), so a follower that falls behind never catches up, and while
+  behind, the leader's moving point pulls it in diagonally; the leader only waits when it is > `TEAM_LAG` 1.2 m ahead.
+- Expand chose "leader waits". Coded: the leader also stands while the follower is > 0.5 m behind or > 0.5 m short of
+  the gap to its right, at most 4 s per stretch, until the follower is in its place again (`TEAM_WAIT` back / side /
+  max_ms, fixed; one table because `act_cdr:execute` reached 50 upvalues); debug line `team: leader waits, follower X m
+  behind, Y m to the right (gap G)` at the start of each stretch. The old `TEAM_LAG` hold (no time limit) stays.
+  mod-check 0/0.
+- Run `20261212-065958` (team_gigant x4, same setup + the leader wait): UNCLEAR 1 (setup), FAIL 3, each only
+  `team_grab_contact` (leader -1 (no value) / 0.48 / 0.53, follower 0.59 / 0.31 / 0.42 m); all drags "done", no body
+  stuck, no `both stop`, no drift abort, no Lua error (verified).
+- Verified: the wait starts only 1-4 times per drag and the follower does **not** reach its place within the 4 s: after
+  the cap the leader walks on and, the follower never being in place, never waits again (drag 1: pair 0.84 m apart for
+  ~15 s after the second wait, gap 1.95). While the leader stands the follower closes its side gap at only ~0.1-0.3 m/s
+  (drag 1 start: from 0.65 m to the LEFT to 0.48 m right in ~8 s, sent to its point with a vertex 0.04-0.23 m off).
+  21 of 101 follower sends had no vertex at the point (narrow places), 10 were "stands (ahead)".
+- Verified: when the gap did hold (drag 3, 2.11 m apart for ~6 s) both foot parts stayed 0.3-0.5 m from the hands;
+  so the side spacing matters, but grip parts still sit 0.3-0.5 m off then (above the 0.4 m check). Mid-drag the
+  trailing foot is now as often the follower's (up to 1.7 m) as the leader's.
+- Result: contact not better than run -064336; the leader wait as built does not keep the pair in formation.
+- Inference, open: (1) the follower aims at a point `TEAM_AHEAD` 2.0 m ahead of the leader, so while the leader
+  stands it walks forward, not sideways; (2) `SEND_MS` 1 s re-paths are slow for 0.5 m corrections; (3) the wide way
+  is built for `ROUTE_WIDTH` 2.2 m, too narrow for a pair 1.8-2.3 m apart plus two NPCs (21 % no-vertex sends);
+  (4) even in formation the grip parts stay 0.3-0.5 m off (the grip servo / grip point, not the spacing).
+
+### Session 20 2026-12-12: formation trials, turn around the body (profile `Claude Test`, save `claude_test`, live link, QUARK; 2 launches, Expand's OK each)
+
+- Run `20261212-072059` (team_gigant x4; Expand's choice a + b + c: out-of-place follower sent abreast of the leader, every
+  300 ms; leader wait restarts when the follower gets 0.1 m closer): UNCLEAR 1 (setup), FAIL 3 (`team_grab_contact`).
+  Expand's clip 07:29:15: both NPCs inside the giant. a + b reverted, c kept.
+- Run `20261212-073221` (c only, x4): UNCLEAR 1 (setup), PASS 1 (turn of only 34 deg), FAIL 2: `team_body_followed` (no
+  approach point at the feet -> held by the collar, body > 2.5 m off for 8 s) and `team_grab_contact` (turn -150 deg).
+  No Lua error from `cdr_*.script` in either run.
+- **a + b were not the cause of the walk-through (verified)**: part-frames inside 0.3 m per debug line while turning /
+  otherwise: 055058 72 / 2, 062949 23 / 7, 072059 39 / 30, 073221 101 / 29. The turn was bad before a + b and stayed bad.
+- Expand: with the way opposite to the legs, the pair walks straight through the giant and rolls it; it must be turned
+  first, some overlap is OK.
+- Causes (verified in code): (1) only the leader had circle points, the follower walked to its right: outside the circle
+  on a turn one way, across the body on a turn the other way; (2) the chest target trailed behind the hands along the
+  walking direction, so the chest was pulled sideways off the middle of the circle; (3) after the turn the leader went on
+  to wide way point 1, at the feet's old place, behind the body again; (4) the body direction was head -> feet, and the
+  giant's head lies near its feet (fallback: the object position, 1-2 m off the ragdoll in the debug lines).
+- Coded, **not run in game**: `plan_turn` gives both members their own circle points around the chest bone (radius >= `TURN_R_MIN`
+  1.7 m, a second try without the `TURN_TRACK` margin), `turn_step` gives the next points once both reached theirs, gives up
+  after `TURN_STALL_MS` 10 s; `cdr_pull.hold_chest` keeps the chest at its place in the grab (row field `hold` 0.6);
+  leader wait, lag stop and follower steering are off while turning; after the turn the wide way goes on from the point the turn
+  aimed at; body direction from `cdr_pull.chest_of`. Debug line `team turn: point i of n, leader X m, follower Y m off`.
+  Geometry checked outside the game (both directions, 30-180 deg: 1.2-1.95 m from the chest, the follower ends on the right).
+- Open: "no room to turn" / "turn stuck" / held by the collar still go straight on.
+
+### Session 21 2026-12-12: first run of the turn, both members by the same angle (profile `Claude Test`, save `claude_test`, live link, QUARK; 1 launch, Expand's OK)
+
+- Run `20261212-160752` (team_gigant x5, 0.3.0 + uncommitted session 20 code): UNCLEAR 1 (`team_helpers`, setup), FAIL 4
+  (`team_grab_contact` in all, `team_body_followed` in #4). No Lua error from `cdr_*.script`.
+- Turns: #2 +70 deg ended, #3 "no room to turn 160 deg", #4 "no room to turn 132 deg" (both straight on), #5 -162 deg
+  ended. Part-frames inside 0.3 m per debug line while turning: #2 22 (4 lines), #5 56 (6 lines).
+- Expand (watching): the two NPCs pulled the giant in different directions; they must turn it together, one way, in unison.
+- Causes: (1) #2, verified in the log: the leader stood 2.29 m from the chest, the circle had 1.7 m from its first point
+  on, so the leader walked in toward the body (chest 1.2 m in front of it, its foot 0.67 m in front of its hand) while the
+  follower went round; the follower then stood at its point while the leader was still 1 m off. (2) #3, verified: with no turn
+  the follower stood 1.7 m on the wrong side of the leader and the leader pulled alone. #4 also went straight on, not traced
+  further. (3) Found in code: the pull direction was the line to the member's own point, which flips once it
+  stands on or past it. #5, where both started at similar distances, kept the pair 1.5-1.6 m apart and moving together.
+- Coded, **not run in game**: `plan_turn` turns both members by the same angle, each keeps its angle off the middle of the
+  pair, the distance to the chest changes evenly over the whole turn; `turn_dir` = pull direction along the circle, same way
+  round for both; last point reached at `TURN_REACH_END` 0.5 m (was 0.9: up to 30 deg short); fewer refused turns:
+  blocked points are tried 0.4 / -0.3 / 0.8 m in or out (`TURN_SHIFT`), long way up to 250 deg (`TURN_MAX`, was 200); "no
+  room to turn" now logs the point that blocks. Geometry checked outside the game (same angle, same direction, end angle).
+- Open: a refused or stuck turn still goes straight on. mod-check 0 errors, 1 warning (`act_cdr:execute` 50 upvalues, limit 60).
+
+Second launch of session 21 (Expand's OK), run `20261212-162044` (team_gigant x5, the same-angle turn): UNCLEAR 2 (`team_helpers`:
+fewer than two idle stalkers), FAIL 3. No Lua error from `cdr_*.script`.
+
+- Turn: 3 of 3 ran to the end (+153, -128, +149 deg), none refused; both members closed on their points at the same
+  pace. Part-frames inside 0.3 m per debug line while turning: 0, 33, 0. Not yet confirmed by Expand by eye.
+- After the turn the giant falls behind: #4 (`team_body_followed`) and #5 (`team_drag_ended_early`, "body stuck 2.9 m from the
+  pair"). Feet 0.3-0.7 m from the hands while it follows, then 1-3.7 m, with both feet at the force cap (60-96 %). Overlap
+  after the turn: 731 part-frames in 31 lines (#4), 517 in 24 (#5), 9 in 26 (#3).
+- Coded at Expand's request, **not run in game**, all fixed values: (1) `cdr_pull` `LEGS_LAG`: from 0.8 to 1.6 m between foot and
+  hand the chest share grows 0.2 -> 0.6 and the feet's share x1.25 (about 115 + 115 + 51 -> 143 + 143 + 153 kg pulled; the feet
+  stop at `grip_max` 18, above it they shake); the debug grip line ends with `lag pull N%`. (2) `cdr_scheme` `wait_idle`: the first
+  member at the giant stands in the game state `wait_trade` (animation "idle") until the other one is there; ended at
+  once at the grab.
+
+Third launch of session 21 (Expand's OK), run `20261212-163301` (team_gigant x5, lag pull + idle): UNCLEAR 1 (`team_helpers`), FAIL 4.
+No Lua error from `cdr_*.script`.
+
+- #2 was cut off: 7 s after the turn a save load ran in the middle of the drag ("body gone" is its consequence); who started it
+  is unknown (no crash, the launch went on). The scenario then restarted and failed on `spawn_victim` ("no AI node near the player"): setup.
+- #3, #5 (by the legs): `team_grab_contact` only; both delivered, the pair never had to stop for the body. Largest foot
+  trail, 1 s means: 1.03 m (#3), 1.36 m (#5), against 3.7 m in run 162044; `lag pull` peaked at 22 % and 67 %. Two drags at
+  other places: promising, not proof.
+- #4 fell back to the collar ("no approach point at the feet"): `team_body_followed` FAIL, 2.5-3.3 m off for 7 s. The lag pull only
+  works by the legs (`G.legs`), so it did nothing there (`lag pull` 0 %).
+- Turns: 2 of 2 ended (+117, +46 deg); part-frames inside 0.3 m while turning 2 in 6 lines, 0 in 2 lines.
+- Overlap after the turn is still high: 281 in 28 lines (#3), 1124 in 40 (#4, collar), 836 in 30 (#5).
+- Idle (`wait_idle`): ran in 4 of 4 drags; the walk probe shows state `wait_trade`, animation `idle` at the waiting NPC
+  (2 of 3 samples, the third one was still stopping) and `sneak_no_wpn` without it ~1 s after the grab. Look not judged by eye.
+
+### Session 22 2026-12-12: overlap after the turn traced, follower placement changed (1 full run, 1 crashed launch)
+
+- Logs of runs 160752, 162044, 163301 read second by second (debug lines outside the turn, 343 of them, 9215 part-frames inside
+  0.3 m). By what the follower was told: "stands (ahead)" 73 lines, 4971 part-frames (68 a line); "to the leader's goal (no
+  vertex at its point)" 89 lines, 2665 (30 a line); "to its point" 181 lines, 1579 (9 a line).
+- Cause 1, verified in log and code: the follower stood as soon as it was > 1.2 m ahead, wherever it was; in front of the leader
+  instead of to its right, the leader waited for it (`TEAM_WAIT.side`) at the same time, so neither moved for 4 s while the body was
+  pulled into them (163301 drag 4: follower 1.55 m ahead, 0.19 m right; 160752 drag 3: 1.50 m ahead, -0.22 m right).
+- Cause 2, verified: no AI map vertex at the follower's place (gap 1.9 m to the right) = it walked to the leader's own goal, the
+  pair closed to 0.7-1.0 m. Inference: the wide way is only checked 2.2 m wide around the leader's line, so 1.9 m to one
+  side is often off the map. Shifting the leader to the left of the route would be the larger fix; not done.
+- Coded (`cdr_scheme` `follower_send`, fixed values): ahead but not at its place = it walks straight sideways into it; no vertex =
+  75 % then 50 % of the gap (`TEAM_NARROW`) before the leader's goal; the leader's wait measures against the gap really used
+  (`team.place`) and does not wait for the side when there is none.
+- Collar fallback (163301 drag 4): cause unknown, the log did not say why the foot points failed. The "not by the legs" line now
+  lists the reason per point and member (`feet_points_report`).
+- Overlap in refused turns (160752 #3, #4: body in front of the pair) is a separate problem, still open.
+- mod-check 0 errors, 1 warning (`act_cdr:execute` 50 upvalues).
+- Run `20261212-173441` (team_gigant x5, profile `Claude Test`, save `claude_test`, live link, QUARK; Expand's OK): no result. #1
+  UNCLEAR (`team_helpers`, setup), then an engine crash ~5 s after the load for #2, before the scenario began: `FileDownload`
+  line 212 "can't open file" (the log hides the path). No `[CDR]` line and no Lua error from `cdr_*.script`, so the new
+  placement code never ran. Which file and why: unknown; first such crash in the kept autotest logs.
+  Quark's `CORE-LOG-14.log` (verified): a sound file, opened by the sound thread (`CSoundRender_Target::attach`); the engine tries
+  twice, 1 ms apart, then stops the game. No script on the stack. `CORE-LOG.log` (2026-11-14, older Quark,
+  no autotest, before this mod existed) has the same sound-thread crash: "The system cannot find the path specified".
+- Run `20261212-180208` (same setup, Expand's OK): UNCLEAR 1 (`team_helpers`), FAIL 4, each on `team_grab_contact` only; all four
+  drags by the legs, delivered, `team_body_followed` PASS in all. No Lua error from `cdr_*.script`.
+  - Overlap outside the turn: 859 part-frames in 119 lines (7 a line) against 9215 in 343 (27 a line) in the three runs before; per
+    drag 142, 480, 237, 0. The line "leader waits / follower stands in front of it" with both still for seconds did not come back;
+    the sideways step ran 8 times, in all 4 drags. Other places and angles than before: a clear drop, not a like-for-like test.
+  - Turns: 3 of 3 planned ones ended (-103, -172, +63 deg; 34, 0, 0 part-frames while turning); #2 refused ("no room to turn 53
+    deg", point of the follower off map), went straight on.
+  - Still often "no vertex at its point" although the follower walks at the right distance there: the point 2 m ahead
+    (`TEAM_AHEAD`) is off the map, not its place beside the leader (inference). Idea, not coded: also try 1 m ahead.
+  - Foot trail up to 1.97 / 2.38 / 1.73 m for the follower in #3-#5 (lag pull up to 100 %), worse than the 1.0-1.4 m of run 163301.
+  - Collar fallback did not occur, so its new reason line is untested. Look not judged by eye.
+- Expand (after run 180208): the giant catches on the inner side of corners (a fence); the pair should corner more widely.
+  Cause, verified in code: the route search took the shortest way and only asked for 2.2 m of ground in total across it, so it
+  could run one cell from a fence end; route points 3 m apart let the NPC cut corners further; and it was the leader's line, with
+  the follower and the giant up to ~2 m to the right of it, i.e. on the inside of every right turn.
+- Coded, fixed values (first run: `20261212-195605` below): (1) `cdr_route`: cheapest way instead of the shortest; a metre costs 1 more for each
+  0.5 m missing to 2.5 m of free ground around (`CLEAR`, `CLEAR_STEP`, 16 directions); the 2.2 m rule stays, so a narrow way is still taken
+  when there is no other, through its middle; a point every 2 cells; 35 cells a frame instead of 60 because each new cell needs 16
+  more checks (longer search, about the same work per frame: inference). (2) `cdr_scheme` `shift_route`: the way is the middle of the pair,
+  the leader's points move half the gap to the left. (3) `follower_send`: 2 m ahead off the map = 1 m ahead of the follower (`TEAM_NEAR`).
+- A Python copy of the search on made-up maps, nearest distance way to fence, old -> new: fence end 0.7 -> 3.1 m (way 15.7 ->
+  22.6 m), L corner 0.7 -> 3.1 m, gap of 2.8 m 0.7 -> 1.4 m (its middle); up to 2.3x the cells searched. Not the Lua code itself.
+- Log: `N of them with < 2.5 m free around` (route line), `N route points (M shifted left)`. mod-check 0 errors, 1 warning
+  (`act_cdr:execute` 51 upvalues).
+- Run `20261212-195605` (team_gigant x5, `Claude Test`, `claude_test`, live link, QUARK; Expand's OK): UNCLEAR 1 (`team_helpers`),
+  FAIL 4, each on `team_grab_contact` only (worst hand to foot 0.54-0.76 m, limit 0.4). All four by the legs, delivered, all four turns
+  ended (+65, +195, -161, +130 deg), no Lua error from `cdr_*.script`.
+  - Route: 16-23 cells, 4-8 of them with < 2.5 m free; 237-300 cells searched in 83-106 ms (run 180208: one line read, 430 cells in 91 ms).
+    All but one route point shifted left. "No vertex at its point" 0 (was 20). No "body stuck" / "stuck on the wide way", but run 180208 had
+    none either: that the giant no longer catches on corners is NOT shown, it needs a look in game.
+  - Follower foot trail outside the turn max 0.70 / 1.06 / 0.83 / 1.04 m (run 180208: 0.85 / 1.97 / 2.38 / 1.73).
+  - Overlap outside the turn 1463 part-frames in 115 lines (180208: 859 in 119); per drag 0, 0, 896, 567. While turning 47, 1, 673, 336.
+  - Verified in the log: in #4 and #5 the pair closed up during the turn (apart 0.29-1.08 and 0.78-1.03 m, gaps 2.25 and 1.40 m) and
+    left it like that; #2 and #3 stayed 1.8-3.25 m apart and had almost none. First lines after the turn: 460 (#4), 479 (#5) part-frames.
+  - #4 also 359 part-frames late on the way: the follower was suddenly ~2 m ahead and 0.8-1.3 m right, twice, the leader waited, the giant
+    came up to 0.6 m from the pair. Inference: a bend to the right in the route swings the leader's heading, so the inner NPC counts as ahead.
+- Tight turns, cause verified in code: `plan_turn` kept the angle between the two as it was at the grab, whatever the pair gap; and
+  `turn_step` goes on once each is within 0.9 m of its point, so a front one that lagged stayed caught up with for the whole turn.
+- Coded, fixed values (first run: `20261212-201842` below): (1) `plan_turn` opens (or closes) the pair to its gap, done by half the turn at the earliest;
+  no room for that on the map = as far apart as at the grab, as before. It is tried before the unwidened turn, so a wide long way round
+  can win over a narrow short one. (2) `turn_waits`: the rear one stands while the pair is > 0.3 m (`TURN_CLOSE`) closer than its points and the
+  front one is > 0.5 m from its point. (3) `TURN_STALL_MS` 10 -> 15 s, as one may now wait for the other.
+- A Python copy on open ground (200 runs each, points jittered 0.3 m), average apart at the end of the turn, old -> new: #4 (gap 2.25)
+  0.78 -> 2.26 m, #5 (gap 1.40) 0.50 -> 1.48 m; turn time 7.6 -> 10.7 s and 6.4 -> 7.8 s; no stalls, also with one NPC 30 % slower. Grab
+  positions partly guessed (the log had no distance apart at the grab). Not the Lua code itself, no body, no walls.
+- Log: turn line ends `apart N m at the grab, N m at the end (gap N)`, `, not widened`; `team turn: leader waits at point`, `, follower waits`.
+  mod-check 0 errors, 1 warning (`act_cdr:execute` 52 upvalues).
+- Run `20261212-201842` (team_gigant x5, same setup, Expand's OK): UNCLEAR 1 (`team_helpers`), FAIL 4, each on `team_grab_contact` only
+  (worst hand to foot 0.94 / 0.80 / 0.89 / 0.85 m). All delivered by the legs, all four turns ended (+96, +32, +46, -154 deg), no Lua error
+  from `cdr_*.script`.
+  - Turns: pair 1.38-2.07 m apart while turning (gaps 1.49-2.05), overlap 151 part-frames against 1057 in run 195605. Only -154 was a long tight
+    one, and all four pairs grabbed 1.40-2.56 m apart, near their gap: a pair that grabs close together did not occur, so the widening itself is
+    unproven. The waiting ran (follower 2 sends, leader 4), no turn stuck.
+  - Overlap outside the turn 1211 part-frames (195605: 1463; 180208: 859); per drag 442, 292, 335, 142. 844 of them in the last ~6 s before the
+    drop of #2-#4, none there in #5.
+  - Those last seconds: the follower jumps from its place to 1.4-2.6 m ahead, 0.5-0.8 m right, the leader waits, the giant comes up. Same in
+    195605 #4. Inference, not checked in a log (no route point in it): `shift_route` moves every point but the last, so the leader swings
+    right from its shifted line to the drop point over the last ~1.4 m. In the runs before the shift the same seconds had 0-105, now 0-335.
+  - #2: giant 3.2 m behind the pair once on the way, both stopped, free again in ~1 s; feet trailed up to 1.72 / 1.65 m. What held it: unknown.
+
+### Session 23 2026-12-12: last turn before the drop point removed
+
+- Follower direction seen from the leader (atan2 of right, ahead) in the last 12 "team follower" lines of each drag, runs 180208 /
+  195605 / 201842. Verified: in the runs with shifted route points it jumps by ~30-60 deg within a second in 7 of 8 drags, a few
+  seconds before the drop (195605 #4 also once earlier on the way); in 180208 (no shift) there is no such jump near the drop.
+- Inference, no positions in the logs: the 1 m shift explains at most ~24 deg (1 m to the side at 2.5 m). The rest: the search
+  ends at the first cell within 2.5 m of the drop point, which can lie off to the side of the way. Shifting the end point too, or only
+  testing the middle of the pair, would leave that turn in.
+- Coded, fixed values (`cdr_scheme`): `shift_route` takes the drop point off the way and shifts the last cell as well; the leader
+  ends the drag within `ROUTE_END` 0.7 m of that last point, or once the middle of the pair is within `ARRIVE_DIST` 2.5 m of the drop
+  point. So the body may lie ~1 m farther from the drop point than before. No wide way / one NPC: unchanged.
+- Log: `team: end of the wide way at point N of N, middle of the pair X m from drop point N`. mod-check 0 errors, 1 warning
+  (`act_cdr:execute` 53 upvalues of 60).
+- Run `20261212-203629` (team_gigant x5, 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK; Expand's OK):
+  UNCLEAR 1 (`team_helpers`, setup), FAIL 4. No Lua error logged by the runner. All four delivered, each ended with the new "end of the
+  wide way" line, at the last point, middle of the pair 2.47-2.85 m from the drop point.
+  - Three drags by the legs (#3-#5): 0 part-frames outside the turn (201842: 442, 292, 335, 142), 67, 0, 66 while turning; no jump of the
+    follower's direction before the drop. FAIL only on `team_grab_contact`: worst hand to foot 0.98 / 1.17 / 0.67 m.
+  - #2 by the collar: 1954 part-frames, 57 of them in the last 7 debug lines, FAIL `team_body_followed` (leader's hand up to ~3 m from
+    its grip part). Verified: all 5 approach points of the second foot are off the AI map, for both NPCs (the new reason line works).
+    Verified: at the grab the follower stood 1.7 m to the LEFT of the leader and crossed to the right through the body in ~7 s; most of
+    the overlap falls in those seconds and the ~7 s after. Inference: the sides are given out toward the first drop point, then the
+    wide way goes another way (here to drop point 4).
+  - Judged from the log only, look not seen.
+- Collar fallback, cause traced in code and log (203629 #2). Verified in code: (1) `team_feet_points` put the drop point the feet point to
+  first in the list before it knew whether both feet could be reached; the collar layout then faced that point, i.e. toward the feet. (2)
+  The sides were never laid out again for the wide way. (3) The way starts at the body, so its first points can lie behind the pair,
+  and the leader began at point 1. Verified in the log: just after the grab the follower was 1.1 m behind and 1.7 m left of the
+  leader seen along the leader's heading. How much each of the three did: unknown. (4) Verified in code, not seen: a grab within
+  1.6 m of the collar was allowed on the partner's side.
+- Coded (`cdr_scheme`, fixed behavior, collar only except the first; not run in game yet): the drop order changes only when the legs are
+  used; `collar_side` lays both points and the leader role out again along the way once the search is done; `route_ahead` starts the
+  way at the first point > 1.5 m ahead of the leader; a member grabs near the collar only on its own side. Log: `team: body N by the
+  collar, sides laid out along the wide way, leader N` or `sides as they were: <why>`. mod-check 0 errors, 1 warning.
+  Not covered: a way that leads toward the feet puts the pair over the body (the collar has no turn).
+- Run `20261212-205052` (team_gigant, team_gigant_collar x3 with the feet hidden from the mod, team_gigant; same setup, Expand's OK):
+  UNCLEAR 1 (`team_helpers`), collar: 1 UNCLEAR with all checks passed (contact skipped), 1 FAIL (no approach point pair), 1 FAIL `team_both_joined`
+  (cause not looked into); the last, a normal drag by the legs: 0 part-frames outside the turn, 1 in it, FAIL `team_grab_contact` (1.11 / 0.25 m).
+  The two delivered collar drags: 54 and 68 part-frames (203629 #2: 1954). The follower was on the leader's right.
+
+### Session 24 2026-12-12: giant by the legs only
+
+- Expand (screenshot of a forced collar drag of run 205052): the drag starts from the wrong side. The collar fallback broke the decision of
+  2026-12-12 (never from the head end). Expand: legs only.
+- Removed: collar hold for a team (`cdr_scheme` `team_points`, `collar_side`, `route_ahead`, `TEAM_TRY`; `cdr_pull` row `TEAM`, its grip
+  choice; the session 23 fixes to it with them). `cdr_pull.start` refuses a partner without feet. One NPC: unchanged (collar).
+- A foot with no reachable spot: the team is given up with a warning, the body is left alone for 120 s (`FAIL_COOLOFF_MS`), then tried again.
+- Four more spots per foot (`LEG_TRY`): 0.6 m outward, and 0.3 m inward only with the feet >= 1.4 m apart (`LEG_APART`). Fixed values.
+- Suite: `team_gigant_collar` and `team_sides` gone, new `team_gigant_no_feet` (check `team_legs_only`: no grab, the team gives up).
+  mod-check 0 errors, 1 warning (`act_cdr:execute` 52 upvalues).
+- Run `20261212-210424` (team_gigant x4, team_gigant_no_feet; 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK;
+  Expand's OK): UNCLEAR 2 (first: `team_helpers`), FAIL 3, each on `team_grab_contact` only. All three giants held by the legs,
+  delivered, every turn ended. No Lua error logged by the runner.
+  - Overlap outside the turn 0 / 40 / 0 part-frames (none in the last 7 debug lines before the drop), while turning 189 / 0 / 20.
+  - Worst hand to foot at the grab (leader / follower): 0.31 / 0.59, 0.68 / 0.76, 0.79 / 0.91 m (limit 0.4).
+  - First pair that grabbed close together since session 22's widening: 0.65 m apart, planned 1.75 m after a -150 deg turn; on the way
+    the follower stayed 1.4-1.6 m to the right, so the widening works (1 case); that turn had the 189 part-frames.
+  - `team_gigant_no_feet` UNCLEAR = test bug, verified: it stopped 40 s after the kill, but a team forms 43-45 s after it (11 of 11
+    drags in runs 203629, 205052, 210424). Now 75 s, not run yet. So giving up without a grab is NOT shown.
+  - Which approach spot was used is not logged, so the four new ones are unproven. Look not judged by Expand.
+
+### Session 25 2026-12-12: turn round before the grab
+
+- Cause of the bad hand-foot contact (inference; code and the 7 leg drags of runs 203629 / 205052 / 210424): they grabbed within 0.9 m of the
+  foot in any facing, and the drag motion started only with the grab. In 6 of 7 drags the worse foot lay 0.2-0.7 m in front of its hand in the
+  first second (NPC still facing the body), 0.6-1.2 m off in total.
+- Coded (`cdr_scheme` `pose_step`, `pose_report`, `POSE`; `cdr_pull` `hand_facing`, `hand_off`; fixed values): each walks to its spot (at most
+  `FOOT_WALK_MS` 3 s once within 0.9 m), then both turn their back to the body and take the drag pose; pull when both face away within 30 deg and
+  the hand is within 0.4 m flat of the foot, or after 2.5 s. Log: `team pose: leader|follower N at spot I, ready|NOT ready ...`.
+  mod-check 0 errors, 1 warning (`act_cdr:execute` 55 upvalues).
+- Run `20261212-212058` (team_gigant x4, team_gigant_no_feet; 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK;
+  Expand's OK): PASS 1, UNCLEAR 1 (first: `team_helpers`), FAIL 3, each on `team_grab_contact` only. All three delivered. No Lua error from `cdr_*`.
+  - Drags 1, 2: both ready after 1.2 s, hand 0.14-0.29 m flat from the foot (0.18-0.40 m above it). First 2 team lines leader / follower
+    0.41 / 0.51 and 0.40 / 0.51 m (before: worst per drag 0.59-1.17). What is left there: height 0.16-0.35 m, side 0.13-0.39 m.
+  - Drag 3: mod bug, verified: the leader waited at its foot, then moved 2.3 m away while standing (why: unknown) and still counted as ready, so
+    the pull started with its hand 2.96 m from the foot (contact -1). Fixed after the run: a member off its foot is not ready; not run yet.
+  - `team_gigant_no_feet` PASS: no grab, the team gives up (now shown).
+  - Spots used: 1, 1 / 3, 1 / 1, 1. The four new ones (6-9) still not seen.
+  - Overlap part-frames in / outside the turn: 519 / 107 (+173 deg), 0 / 193 (-107 deg; 150 of them the held foot, just before the drop), 524 / 153
+    (+134 deg, the bad grab). Higher than run 210424 (189 / 0, 0 / 40, 20 / 0). Whether the new grab causes it: unknown (larger turns, 1 bad grab).
+  - Look not seen.
+- Run `20261212-213300` (team_gigant x5, with the ready fix; same setup, Expand's OK): UNCLEAR 1 (first: `team_helpers`), FAIL 4, each on
+  `team_grab_contact` only. All four delivered, every turn ended. No Lua error from `cdr_*`.
+  - Both helpers at their feet in 4 of 4 grabs: hand 0.11-0.51 m flat from the foot, foot 0.07-0.41 m below the hand. Ready after 0.8-1.0 s in
+    three; in #4 the follower ran into the 2.5 s limit at 0.51 m. Nobody left its foot while waiting, so the ready fix was not exercised.
+  - First 2 team lines leader / follower: 0.44 / 0.62, 0.37 / 0.43, 0.46 / 0.36, 0.56 / 0.55 m. Left: the foot hangs 0.14-0.36 m below the hand, and up
+    to 0.55 m to the side. Inference: they walk off sideways into the turn (68-177 deg) while the pull still ramps up over 1.2 s.
+  - Overlap part-frames in / outside the turn: 0 / 114, 0 / 0, 213 / 0, 56 / 152; all 213 of #3 and 18 of the 114 of #1 are the held foot, none in #4.
+    None in the last 7 debug lines before the drop. So 212058's 500+ did not repeat; still not as clean as 210424 outside the turn (0 / 40 / 0).
+  - Spot 1 for all eight. Look not seen.
+- Expand OK'd "the lift": after the grab both stand in the drag pose, the chest held in place, until both feet are within 0.3 m of the hands, at most
+  1.5 s, then they walk (`cdr_scheme` `lift_step`, `LIFT`; `cdr_pull.grip_off`; fixed values). Log: `team lift: feet from the hands leader X
+  follower Y m after T s, walk`. `team_grab_contact` now starts at the first step (that line + the first 2 team lines begun after it; a hand
+  without a grip at the first step fails). mod-check 0 errors, 1 warning (`act_cdr:execute` 57 upvalues of 60). Not run yet.
+- Run `20261212-215448` (team_gigant x5, first run of the lift; same setup, Expand's OK): UNCLEAR 1 (first: `team_helpers`), FAIL 4: three on
+  `team_grab_contact` only, all three delivered, every turn ended; #5 `team_drag_ended_early`. No Lua error from `cdr_*`.
+  - The lift works in 3 of 3. Feet from the hands at the first step (leader / follower): 0.30 / 0.27 after 0.6 s, 0.17 / 0.39 after 1.5 s (time over; its
+    follower also ran out of the 2.5 s pose time, hand 0.43 m off), 0.27 / 0.29 after 0.2 s. So 6 of 6 hands within 0.4 m at the first step.
+  - The gap comes back once they walk. First 2 team lines begun after the first step, worst: 0.54 / 0.42, 0.23 / 0.71, 0.35 / 0.45 m; mostly sideways
+    (0.35-0.64 m), not height. Inference: the foot lags while the pair walks off into the turn; not the grab any more.
+  - #3 at the end of its +163 deg turn: feet 0.9 m from both hands, then the follower's up to 1.24 m.
+  - Overlap part-frames in / outside the turn: 0 / 0 (+29 deg), 188 / 0 (-156), 144 / 226 (+163). #2: all 188 the held foot. #3: 357 of 370 NOT the held
+    foot, all from the last turn points and the ~2 s after "turned".
+  - #5 is not a mod bug (verified): all nine spots of foot 2 off the AI map for both helpers, so the team gave the giant up without a grab, as decided
+    (legs only). The first time this shows with a real foot. Test gap: the suite counts it as FAIL `team_drag_ended_early`; UNCLEAR would fit.
+  - Spot 1 for all six grabs; nobody left its foot while waiting. Look not seen.
+
+### Session 26 2026-12-12: feet stay at the hands in the turn
+
+- Cause (from run 215448; inference): travelling along the circle, the front helper holds with its outer hand (~2.0 m from the chest), the rear one
+  with its inner hand (~1.5 m); the legs reach ~1.2 m and the chest was pinned, so the front foot hung up to 0.64 m short, toward the chest. On the
+  straight the foot servo was proportional only, fed with the chest point's speed. #3: a helper told to wait turned round toward its cell's middle.
+- Coded (fixed values): `plan_turn` ends the front one a hand inset nearer and the rear one farther; `cdr_pull.hold_point` (`LEGS_HOLD`: chest gives
+  way <= 0.6 m, >= 1.2 m from each helper, let go after the turn once both face away or 3 s); `foot_feed` (`LEGS_GRIP`: the hand's own speed +
+  a leaking sum of the offset); `look_step` (a standing member looks ahead); `wait_at_foot` (path type set back). mod-check 0 errors, 1 warning
+  (`act_cdr:execute` 58 upvalues of 60).
+- Run `20261212-221249` (team_gigant x5; 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK; Expand's OK): PASS 2, FAIL 2
+  (`team_grab_contact` only), UNCLEAR 1 (first: `team_helpers`). All four delivered, every turn ended.
+  - Contact, worst of first step + 2 lines, leader / follower: 0.43 / 0.20, 0.27 / 0.46, 0.36 / 0.29, 0.29 / 0.16 m (before: 0.42-0.71 worst per drag).
+  - Mean hand to foot in / outside the turn: 0.58 / 0.50, 0.24 / 0.42, 0.21 / 0.36, 0.20 / 0.29 m. #1 (feet 3.12 m apart at the grab, +184 deg the long way)
+    reached 1.28 m, a foot 1.1 m above the hand.
+  - Overlap, held foot not counted, in / outside the turn: 0 / 0, 110 / 0, 298 / 62, 224 / 0 part-frames. Run 215448: 0 / 0, 0 / 0, and 357 in #3 over both.
+    So overlap in the turn is in more drags than before (3 of 4, before 1 of 3). The chest is then 0.5-0.8 m from the middle of the pair. Which part:
+    unknown; debug line `pull: team nearest part` added after the run, not run yet.
+  - Spot 2 of `LEG_TRY` seen once, else spot 1. Nobody left its foot; no path type reset. Look not seen.
+  - Where the overlap comes from (both runs, per second): nearly every overlap second has the chest 0.9-1.5 m from one helper (the front one in run
+    221249), none has it farther than 1.6 m from both. The chest giving way (clear 1.2 m) and the front helper's smaller circle (1.42 m) made it more common.
+    Wrong idea, dropped before coding: "the hind end lags behind"; the logged "body root" is the model's origin, 0.3-1.8 m below the chest, not the hips.
+- Changed: `LEGS_HOLD.clear` 1.2 -> 1.5 m, applied in turn with the leg length rule (4 passes); front helper's circle >= `TURN_FRONT_MIN` 1.5 m.
+- Run `20261212-223221` (same setup, with the 1.5 m change): PASS 1, FAIL 3 (`team_grab_contact` only: 0.43, 0.42, 0.57 m), UNCLEAR 1. All four delivered.
+  Overlap without the held foot, in / outside the turn: 0 / 146, 387 / 0, no turn / 104, 0 / 0 part-frames. Parts nearest inside 0.3 m: mostly the two feet
+  (parts 4 and 10), then 5, 7, 3.
+- Expand, screenshot from that run: the giant's feet lie in the helpers' hips and backs. Cause (verified in code): the hand held the wrist bone, the
+  foot reaches past it; the overlap count and the contact check both used part origins (the wrist), so they missed it.
+- Coded, not run: held and approached by the toes (`cdr_pull.toe_of`, `wrist_point`): spots, pose and pair gap from the toes, the wrist the foot's length
+  behind the hand toward the chest, that length added to the leg's reach in `hold_point`. Contact lines now hand to toes; toes count as overlap.
+  Numbers of runs before that are not comparable.
+- Run `20261212-225024` (team_gigant x5, first run of the toe hold; same setup, Expand's OK): PASS 1, FAIL 2, UNCLEAR 2 (first: `team_helpers`; #4: a foot
+  off the AI map, given up as decided). Two drags happened, both delivered; no Lua error from `cdr_*`.
+  - Feet: toes 0.58 / 0.63 m past the wrist bone. No wrist part within 0.3 m of a helper, nearest 0.35 m. Overlap (all toes) in / outside the turn: 19 / 0
+    and 66 / 0 part-frames (run 223221 counted wrists only, so the real drop is larger). No trunk or leg part inside.
+  - Contact, hand to toes, worst of first step + 2 lines: 0.38 / 0.48 (FAIL; its leader ran out of the 2.5 s pose time, hand 0.48 m off) and 0.30 / 0.29 m (PASS).
+    The follower of the second drag ran out of it too, 44 deg off and no hand value.
+  - Open: on the straight the follower's foot trails 0.4-0.95 m behind its hand, once 1.2-1.4 m for both feet; the toes hang 0.2-0.4 m below the hands.
+  - #2 FAIL `team_formed`: no `[CDR]` line at all in 150 s. Inference: both helpers were in danger state from the kill on (`[NWP]` lines: states assault,
+    threat_danger), and an NPC in danger is never called. Setup, not the mod; whether they stayed in danger all 150 s was not checked.
+  - Look: not seen by the agent.
+- Follower's foot on the straight. Cause: in `team: ... both stop` only the leader stood; the follower walked on (run 225024 #5: 0.07 m behind -> 0.77 m
+  ahead, verified) and kept that lead, as both walk at one fixed speed and it stood only past 1.2 m. Coded (fixed values): `follower_send` stands while
+  the leader waits for a stuck body (`team.held`); stops past 0.3 m ahead, goes on below 0.1 m (`TEAM_LEAD`), checked at each action update, not once a second.
+- Run `20261212-231036` (team_gigant x5; 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK; Expand's OK): PASS 0, FAIL 4
+  (`team_grab_contact` only), UNCLEAR 1 (first: `team_helpers`). All four drags delivered, every turn ended, no Lua error from `cdr_*`.
+  - After the turn, follower's foot behind its hand, mean / max per drag: 0.19 / 0.45, 0.14 / 0.46, 0.17 / 0.54, 0.31 / 0.61 m (run 225024: 0.40 / 0.67,
+    0.65 / 1.37). Seconds with its servo at the force cap half the time or more: 7 of 99 (before 18 of 44). Leader 0.16-0.28 m mean (before 0.15-0.19).
+  - The stop fired in #2, #3, #4 (lead 1.32, 0.75, 0.53 m, back under 0.1-0.35 m within 1-3 s). The stand for a stuck body did not occur: untested.
+  - Open: in #5 the foot still trails 0.4-0.6 m at times, with no lead (-0.2..0.24 m); it hangs 0.5 m below the hand there (cause unknown).
+  - Contact, leader / follower: 0.60 / 0.36, 0.47 / 0.28, 2.15 / 0.89, 0.45 / 0.45 m. Measured in the turn, where the changed code does not run.
+    #4: the leader was "ready" with its hand 2.07 m from its foot and grabbed: against Expand's rule (never at a distance). Not fixed.
+- Grab 2 m from the foot (run 231036 #4). Cause (verified in code): once both were at the feet (`team.pose_ms` set) the distance to the foot was no longer
+  checked, and "ready" in `pose_step` stayed set; the leader was ready at 0.1 s and 2 m off at the grab. Why it was off (helper or foot moved): unknown;
+  inference: path type turned to patrol, which the pose did not set back. Coded, NOT run in game (fixed values): `at_foot` checks it up to the grab (limit
+  as before the pose: 1.2 m flat, not behind the foot); off = pose ended for both, that helper walks back once (`FOOT_LOST_MAX`), a second time = the giant
+  stays 120 s. `pose_step` sets the path type back. Log: `left its foot in the pose (...; it moved X m, the foot Y m)`, `in the pose with path type`.
+  Not covered: a helper within 1.2 m whose hand is still over 0.4 m off when the pose time runs out. mod-check 0 errors, `act_cdr:execute` 55 upvalues.
+- Run `20261212-233240` (team_gigant x5, first run of `at_foot`; same setup, Expand's OK): PASS 2, FAIL 2 (`team_grab_contact` only: leader 0.45, 0.50 m),
+  UNCLEAR 1 (first: `team_helpers`). All four delivered, every turn ended, no Lua error from `cdr_*`.
+  - Grab: both ready in all four after 0.4-1.1 s, hands 0.07-0.39 m from the feet, no pose time-out. Nobody left its foot and no path type was set back, so
+    the new check did not act: the fix is NOT proven.
+  - Stand for a stuck body (`team.held`): once (#3, 3.4 m, caught up), the follower stood and gained no lead.
+  - Follower's foot after the turn, mean / max per drag: 0.29 / 0.99, 0.27 / 1.19, 0.26 / 0.89, 0.15 / 0.60 m; at the force cap 17 of 121 s.
+  - Overlap outside the turn 136, 315, 3, 723 part-frames (231036: 62, 0, 52, 0; 225024: 0, 0): worse. Most of it in the first seconds after the turn (#3 s 3-5,
+    #5 s 2-9: the pair only 1.0-1.5 m apart against a gap of 2.6 m, the follower's foot up to 1.6 m above its hand). Part of it (about 180 of
+    1177) in the seconds around a follower that stands because it is ahead: the foot swings forward into it (inference: side effect of `TEAM_LEAD`).
+- Overlap after the turn. Causes: (1) #5 of run 233240 (723 part-frames), from the numbers: the turn aimed at the first route point 4 m from the LEADER, which can
+  lie ~1.2 m from the chest, inside the circle (radius 2.5 m); after the turn the way led back past the body and the follower, suddenly on the wrong side (1.91 m behind, 1.36 m
+  to the LEFT), walked round the leader for 8 s. First follower line after the turn > 40 deg off its place in 3 of 18 turns (runs 221249 to 233240). (2) The
+  servo holds the wrist, nothing kept the toes off the helper when the leg lies sideways (#2, #3; inference).
+- Correction: the follower standing because it is ahead (`TEAM_LEAD`) is linked to ~90 of 1177 part-frames at most, not 180 (recount); left as it is.
+- Coded, NOT run in game (fixed values): `route_aim` measures from the chest; `cdr_pull.toe_push` (`TOE_CLEAR`): toes within 0.45 m of their own helper's axis move the
+  foot's target outward past the hand, at most 0.4 m, checked every 100 ms. Debug: `pushed out N m at most` on the `team nearest part` line.
+  Not covered: toes near the OTHER helper, trunk parts. Could raise the hand to foot distance a little while it pushes.
+- Run `20261212-235103` (team_gigant x5, first run of `route_aim` from the chest and `toe_push`; 0.3.0 working copy, profile `Claude Test`, save `claude_test`,
+  live link, QUARK; Expand's OK): PASS 0, UNCLEAR 1 (first: `team_helpers`), FAIL 4 (`team_grab_contact` only). All four delivered, every turn ended, no Lua
+  error from `cdr_*`.
+  - Turn aim: first follower line after `turned` 0.02, 0.85, 0.59, 0.19 m ahead, always on the right, 0-15 deg off its place (before: > 40 deg in 3 of 18).
+    The bad case did not appear; four good turns do not prove the fix.
+  - Overlap outside the turn 47, 91, 0, 0 part-frames (233240: 136, 413, 31, 743 by the same count; 231036: 62, 0, 52, 0). None right after the turn any more.
+    In the turn 160, 0, 0, 142 (233240: 43, 46, 0, 66; 231036: 0, 27, 323, 0): not better.
+  - `toe_push` acted in all four drags, at most 0.23 m; toes inside 0.3 m: 7 part-frames in the whole run (#2, while it pushed 0.23 m). No count of the toes
+    from before it exists, so its share in the lower overlap is unknown.
+  - Contact, leader / follower: 0.48 / 0.55, 0.23 / 0.51, 0.38 / 0.50, 0.58 / 0.25 m (4 of 4 over 0.4 m; 233240: 2 of 4). Mostly not the push (inference): in
+    the failing seconds it was 0-0.09 m. Larger hand to foot distance of the two, whole drags: 0.65 m mean in seconds with a push >= 0.05 m (21 s), 0.55 m without (121 s).
+  - Follower's foot after the turn, mean / max: 0.37 / 0.67, 0.12 / 0.52, 0.30 / 0.46, 0.23 / 0.40 m: mean about as 233240, max lower. At the force cap 3 of 105 s.
+  - `at_foot` did not act again: still unproven.
+  - New: both overlaps outside the turn come in the last 1-2 s of the way. The follower's bearing in the leader's frame swings by 18-44 deg within a second,
+    1-5 s before `end of the wide way`, in 3 of 4 drags here and in most drags of 225024, 231036 and 233240 (verified in the logs); in #1, #2 the follower then stands as "ahead" and the foot
+    swings into it. Cause (inference from the code): `team.ux/uz` is the direction from the leader to its next route point; the last point is kept until 0.7 m
+    (`ROUTE_END`), so a small sideways offset turns the pair's heading by tens of degrees. Not fixed. Idea: keep the heading of the last route leg once the
+    leader is near the last point, or end the drag there.
+- Heading swing at the end of the way. Coded, NOT run in game (no MCM, no new constant): `straight_end` (`cdr_scheme`). When the last route point becomes
+  the goal, the pair keeps its heading and the point moves straight ahead, as far away as it was; the end (`ROUTE_END`) is measured along that heading. No
+  ground there: as before. Which of the two causes acts per drag (a real bend of the last leg, or a point a little to the side of a near leader) is
+  unknown; both are covered. Log: `last leg of the wide way, its point N m away and N deg off the heading, straight on instead | no ground straight ahead`.
+  Proof needed: that line with a large angle, then no jump of the follower's "ahead" before `end of the wide way`. Not covered: bends earlier on the way.
+  Side effect possible: the body ends up to ~2 m to the side of where it did. mod-check 0 errors, `act_cdr:execute` 56 of 60 upvalues.
+- Run `20261213-001402` (team_gigant x5, first run of `straight_end`; 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK; Expand's
+  OK): PASS 1, FAIL 2 (`team_grab_contact` only: follower 0.56, 0.45 m), UNCLEAR 2 (first: `team_helpers`; #4: a foot off the AI map, body given up as
+  decided). Three drags, all delivered, every turn ended, no Lua error from `cdr_*`.
+  - `straight_end` is PROVEN: in 3 of 3 drags the last point lay 44, 26, 43 deg off the heading at 2.0-3.2 m; the pair went straight on, the follower stayed
+    -0.01..0.05 m ahead until the drop, no overlap there (before: a jump in most drags). So the cause is a real bend of the last leg (the search
+    steps in 45 deg directions), not a near point. The way ended 3.22, 3.43, 2.89 m from the drop point (before 2.5-3.1 m).
+  - Overlap outside the turn 60, 0, 0 part-frames, all of #1 in seconds 1, 8 and 9 after the turn (around a bend: the follower's bearing -9 -> -28 -> 1
+    deg). In the turn 37, 28, 130.
+  - `toe_push` does not keep the toes out: 184 toe part-frames inside 0.3 m in the run, while it pushed (up to its limit of 0.4 m in #1).
+  - Follower's foot after the turn, mean / max: 0.19 / 0.54, 0.20 / 0.50, 0.19 / 0.44 m.
+- Toes in the helpers, `toe_push` second version. From run 20261213-001402: 112 of the 184 toe part-frames came in the first second after the grab, the
+  rest late in #1's turn and 1-9 s after it. Faults found in the code (verified): (1) the whole foot pull, so the push too, was scaled by the lift ramp (0 to full in
+  1.2 s after the grab); (2) the push went toward the hand only, so toes beside the helper were not led out on their side; (3) toes at 0.3 m gave a push of
+  0.22 m only. How much each one counts: unknown. Coded, NOT run in game (fixed values): full pull from a push of 0.2 m on (`full`), direction between hand and toes,
+  gain 1.5 -> 2.5, max 0.4 -> 0.6 m.
+  - New debug line, once a second per helper with toes checked: `team toes of the leader nearest to it: r (back, side), wrist r, toes N deg off the leg's line,
+    pushed, s after the grab`. Next theory to test with it: `wrist_point` expects the toes on the line chest -> foot; large angles there = the toes are put in
+    the wrong place, which would explain both the overlap and the contact > 0.4 m.
+  - Possible side effects: hand to foot distance up while it pushes, a harder jerk of the foot at the grab, shaking feet. mod-check 0 errors.
+- Run `20261213-011010` (team_gigant x5, first run of the second `toe_push`; same setup, Expand's OK): PASS 2, FAIL 2 (`team_grab_contact` only: #1 leader 0.79 /
+  follower 0.41 m, #4 leader 0.56 m), UNCLEAR 1 (first: `team_helpers`). Four drags, all delivered, no Lua error from `cdr_*`. #2 and #4 needed no turn.
+  - Toes inside 0.3 m: 89 part-frames, all in #3 (before 184 in all 3 drags). None in the first second after the grab in 4 of 4 grabs (before 3 of 3 had
+    some): there the push acted early (#2: toes 0.36 m, pushed 0.22 m at 0.2 s). Four drags: good sign, not proof. All overlap: turn 0, -, 55, -; after it 0, 0, 43, 0.
+  - Theory REFUTED: the toes do point along the leg's line (252 closest moments: median 8-12 deg off, none over 45 deg). `wrist_point` is right about that.
+  - What is left (#3): the foot runs past the hand into a helper at the full push of 0.6 m. (1) Turn, 5.0-6.8 s: the follower had just been told to wait at point 3
+    of 7, toes 0.14 m from it. (2) 18.2-18.4 s, 1-2 s after the turn: leader waits for the follower, goes on, the chest swings from 1.15 to 2.10 m behind the pair,
+    toes 0.13 m from the leader. Inference, not tested: the foot keeps its speed when its helper stops or the chest is let go; the push acts on
+    place only, not on speed toward the helper.
+  - Shaking: jitter of the held chest per drag 0.093, 0.069, 0.093, 0.110 m/s per frame (001402: 0.063, 0.062, 0.070; 235103 mean 0.078): higher, maybe the stronger push.
+  - Hand to foot (larger of the two): 0.48 m mean while pushed, 0.51 m without: the push does not cost contact. Both contact FAILs had a lift that ran out of time (1.6 s).
+  - `straight_end`: last leg 44, 29, 43, 44 deg off, straight on in 4 of 4, no overlap there. #2 (short way, 6 points) ended 4.62 m from its drop point
+    (others 2.9-3.2 m): its last leg was 3.13 m long.
+- Toes in the helpers, brake on the foot (`toe_brake`, called by `foot_feed`). Coded, NOT run in game (fixed values, no MCM). Found in the code: the
+  summed offset (`LEGS_GRIP`, at most 1.5 m/s, leaking over 2 s) holds a foot up to 0.4 m PAST its hand once the trailing ends (1.5 / (gain 5 x force 0.75));
+  the hand is only ~0.5 m from the helper's axis. Fits the leader in run 20261213-011010 #3 (foot 0.2-0.5 m behind for 10 s, then 0.18 m ahead of the
+  hand, at the force cap 78%): inference. It fits the follower at 5.4 s badly (its foot was not trailing before): there the cause is still unknown.
+  - Change: with toes within 0.45 m of the helper (full from a push of 0.2 m on) the sum loses its part toward the helper, and the hand's speed counts toward
+    it only as fast as the helper itself walks that way (measured every 100 ms, so 0 soon after it stops).
+  - New debug lines: `team toes of the leader fastest toward it: v at r, asked by the hand, by the sum, helper's own speed` (read before the brake of that check; tells
+    the cause) and `team toe brake took at most ...`. If the force cap is what lets the foot through, the brake will not help: compare with the cap %.
+  - Possible side effects: more hand to foot distance, more jitter. mod-check 0 errors, 1 known warning.
+- Run `20261213-012352` (team_gigant x5, first run of `toe_brake`; 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK; Expand's OK):
+  PASS 1, FAIL 3 (`team_grab_contact` only: 0.50 / 0.35, 0.49 / 0.39, 0.49 / 0.46 m leader / follower), UNCLEAR 1 (first: `team_helpers`). Four drags, all
+  delivered, no Lua error from `cdr_*`.
+  - The brake did NOT keep the toes out: 198 toe part-frames in 3 of 4 drags (before 89 in 1 of 4). All overlap, turn / after it: 269 / 0, 79 / 0, 27 / 95, 84 / 0.
+    It acted in the bad seconds (up to 1.31 m/s taken from the hand's speed) and the toes still lay 0.12 m from the leader. REMOVED again; its
+    speed line (`fastest toward it`) stays. Jitter mean 0.085 (before 0.07-0.11).
+  - New cause found (geometry verified from the logs: the chest's place in the leader's own frame against the pair's frame, script `face.py`): the LEADER turns
+    on the spot. #3, the 3 s after `leader waits`: its facing 0 -> 80 -> -110 -> 0 deg off the way, while the chest moved < 0.7 m. Its hand sweeps round with it
+    and the foot ends up in it (95 part-frames). The same in all six runs since 231036: 7-17 seconds per run with the leader > 45 deg off outside the turn,
+    most of them within 2 s of a `leader waits`. `look_step` (a standing member looks ahead) does not prevent it.
+  - Unknown: whether it turns while it stands (walks to its cell's middle) or when it starts again (its path begins at that cell's middle, maybe behind
+    it). In the turn (#1, second 10: 53) the leader also faced the chest instead of along the circle: maybe the same.
+  - New debug line for it, coded, not run: `team face: leader N deg off its way, stands | walks, moves, its cell N m off (ahead, side), sight type, state, path type`,
+    every 250 ms while a member is > 30 deg off (`debug_face` in `cdr_scheme`). mod-check 0 errors.
+
+## Session 27 (2026-12-13): finishing the two-NPC giant drag, 10 launches
+
+Expand: up to 10 launches in a row, change what is needed between them, end the feature soon, reduce the gap between limb and hand. All: 0.3.0 working
+copy, profile `Claude Test`, save `claude_test`, live link, QUARK, `team_gigant` x5; the first scenario is always UNCLEAR (`team_helpers`). No Lua error
+from `cdr_*` in any run. "Gap" = toes to hand, 1 s averages, mean of both helpers / mean of the larger one. "Overlap" = part-frames inside 0.3 m, per drag.
+Before (run 20261213-012352): gap 0.42 / 0.50, overlap 269, 79, 122, 84, jitter 0.085.
+
+| # | Run | Change | Drags | Gap | Overlap | Result |
+|---|---|---|---|---|---|---|
+| 1 | `20261213-020037` | a waiting member really stands (`STANDS`: copies of the walking states with movement stand) | 2 | 0.42 / 0.49 | 0, 0 | kept |
+| 2 | `20261213-020933` | wrist target higher by the toes' droop (`DROOP`) | 3 | 0.34 / 0.41 | 165, 0, 0 | kept |
+| 3 | `20261213-022007` | wrist target only the toes' flat length behind the hand | 3 (1 given up, stuck) | 0.41 / 0.50 (best drag 0.29) | 0, 0, 0 | kept |
+| 4 | `20261213-023014` | lift until 0.2 m / 2.5 s, foot ramp 600 ms | 4 | 0.38 / 0.50 (one foot in the air: 0.57) | 56, 75, 35, 0 | undone after #7 |
+| 5 | `20261213-024130` | wrist never nearer than 0.55 m to its helper (`WRIST_CLEAR`), droop also downward | 4 (1 given up, stuck) | 0.40 / 0.51 | 45, 0, 0, 49 | kept |
+| 6 | `20261213-025224` | at the force cap the lift takes at most half (`LIFT_MAX`), `LEGS_LAG` from 0.6 m | 4 (1: helpers drifted apart) | 0.38 / 0.51 | 0, 0, 6, 103 | kept |
+| 7 | `20261213-030306` | turns over +120 deg go the other way first (`TURN_OTHER`); `LEGS_GRIP` ki 4.5, imax 2 | 4 | 0.35 / 0.45 | 37, 51, 0, 25 | turn kept, grip undone |
+| 8 | `20261213-031327` | #4 and the grip of #7 undone | 3 | 0.34 / 0.42 | 10, 0, 8 | final version |
+| 9 | `20261213-032240` | none (repeat) | 3 | 0.41 / 0.58 (#1 rolled over: 0.47 / 0.71) | 14, 0, 18 | final version |
+
+- Leader spin, verified fixed: no swing after `leader waits` in any of the 9 `team_gigant` runs (`team face`: at most ~48 deg for a moment while it stops). Cause: in the
+  walking state, sent to its own cell, the engine walked it to the cell's middle and turned it along that path.
+- Gap: mostly height; the toes hang 0.2-0.5 m below the wrist the servo holds. Left over: ~0.2 m behind, ~0.17 m below.
+- Stuck at one spot: the giant stops at about (-186.2, -19.6, -145.8) in 5 drags (4 of the 14 of runs 2-5, 1 in run 7), given up twice. Verified: the same spot. Inference: an object there
+  that the AI map does not show. Before run 2 no such stop in 13 drags; the lift taking the capped force from the pull is an inference (`LIFT_MAX`); after it one short
+  stop in 14 drags (runs 6-9), recovered.
+- Foot in the air: the follower's foot rises up to 1.7 m above its hand in turns the positive way round: 12 of 20 turns over +100 deg with > 0.5 m since run
+  20261212-212058, 0 of 19 the negative way. Seen in run 9 #1 (+233 deg, the short way blocked; screenshots `reports\corpse-dragging-shots\launch9`, 032619-
+  032624): the giant rolls onto its back, that leg stands up over its belly. Why only this way round: unknown. `TURN_OTHER` avoids it only where the other way has room.
+- `team_grab_contact` still fails in most drags (0.41-0.64 m against 0.4): the helper turns 100-150 deg at the first step of a turn and its hand sweeps away from the foot (inference).
+- No room to turn and the way leads back over the body (run 6 #4, 139 deg): "straight on" makes the follower walk round the giant, the pair drifts apart.
+- Final version (runs 8 + 9, 6 drags) against run 20261213-012352 (4 drags): gap 0.38 / 0.50 against 0.42 / 0.50 (without run 9 #1: 0.35 / 0.45), overlap 50
+  against 554 part-frames, jitter 0.092 against 0.085, delivered 6 of 6 against 4 of 4. PASS 0, FAIL 6 (`team_grab_contact` only), UNCLEAR 4 (2 `team_helpers`,
+  2 `team_foot_reachable`: a foot off the AI map).
+- Run 10 `20261213-033201`, other cases, same version: PASS 4 (`drag`, `team_gigant_one_helper`, `team_gigant_no_feet`, `mutant_gigant`), FAIL 1 (second `drag`:
+  "another action took over (phase approach)", the known intermittent takeover, before any code of this session runs: inference). No Lua error from `cdr_*`.
+- Not done: base GAMMA run, Expand's own look at it, a version or build.
+
+## Session 28 (2026-12-13): review findings fixed, the carry's first runs
+
+Expand: "fix all findings" (both reviews of 2026-12-13). All: 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK.
+Fixed in code: second review 1-5, first review 4 (giant text in both languages; a cancelled team stops its way search).
+
+- Run `20261213-051620`: PASS `basics`, `tiny_interrupt` (the installed skinning window opened, the body fell). FAIL `tiny_tushkano` (tail 0.47 m from the palm,
+  the body hung tail down), `tiny_rat` (0.25 m). `tiny_off`, `two_camps`: invalid, NPCs of a real camp dragged old bodies of the save meanwhile. No Lua error.
+  - Cause of the tail: fixed 2 kg servo share, but the tushkano weighs 147 kg in game (rat 25 kg). Now `HOLD_SHARE` 0.4 of the mass, `SHARE_MAX` 6.
+  - While the NPC knelt (~5 s: the motion plays to its end) its hand counted as stale and the body hung in the air behind it: `HAND_TRUST` 0.8 -> 1.2,
+    `ROOT_MIN_UP`.
+  - Runner: real camps and other bodies of the save are kept out.
+- Run `20261213-052358`: PASS `tiny_off`, `tiny_karlik`, `two_camps`. FAIL `tiny_tushkano` (tail 0.20 m, 0.16-0.24 while walking, limit 0.15), `tiny_rat` (tail
+  0.13 m; only `carry_off_ground`). `carry_off_ground` counted the seconds on the knees: test fault, the runner now counts only with the hand over 0.7 m up; while
+  walking the lowest part was 0.29-0.43 m up. FAIL `drag`: "another action took over (phase approach)", the known intermittent takeover.
+  Screenshots (`reports\corpse-dragging-shots\s28-2`): the kneel reaches the body, the body hangs on the NPC's right side.
+- Not run yet: `camp50_boar`, `camp50_gigant`, `old_body_save` + `old_body_load`, `mutant_dog`, a new `drag`. No scenario for the kneel state's looting (second review 2) or
+  the renewed time limit (4).
+
+## Session 29 (2026-12-13): tail hold, the carrier that sat down, old bodies
+
+Expand's carry request of 2026-12-13 ("execute auto tests, make needed corrections"). All: 0.3.0 working copy, profile `Claude Test`, save `claude_test`,
+live link, QUARK. mod-check 0 errors. Nothing built or committed.
+
+- Run `20261213-053325`: PASS `tiny_rat` (tail 0.11 m), `drag`, `mutant_dog`. FAIL `tiny_tushkano` (0.17 m, limit 0.15), `camp50_boar` (snagged 34.3 m from
+  the middle, next to a wrecked bus in the screenshots; heavy drag of ~70 s before that).
+  - Tail: the hand point's filter lagged ~9 cm behind a walking NPC; the lag is now added back, as for the pelvis. Screenshots (`s29-1`): the hand closes
+    round the tail, the body hangs below it.
+  - After the pickup the carrier sat down on the ground for ~11 s with the body.
+- Run `20261213-054345`: pelvis moved until the tail was in the hand: 0.14 m, but the body floated level with the hand (`s29-2`). FAIL `carry_off_ground` (both
+  tiny scenarios): test fault, the second in which the body rises was counted. FAIL `old_body_load`: test setup, the Hardcore Saves mod blocked the runner's save
+  and an older `claude_autotest` was loaded (now switched off in memory, and the save file is checked).
+- Run `20261213-055004`: the same correction sideways only: 0.16 m, jitter up to 0.22 (before: 0.07-0.11). Both corrections removed. PASS `tiny_posture`. The game
+  crashed in `tiny_posture_control` (`state_mgr_animation.script` 290, `next_rnd` nil): runner fault, it wrote the pending posture without the timer.
+- Run `20261213-055523`: PASS `tiny_tushkano` (tail 0.15 m, jitter 0.07; the runner's limit for the tushkano was raised to 0.20 before this run, because the gap is
+  measured at the tail's root and the hand holds it farther along), `old_body_save`, `tiny_posture_control`. FAIL `old_body_load`: both bodies that died before the
+  load were taken, the stalker was dropped, the dog snagged (1 of 2 dropped in 300 s). FAIL `camp50_boar`: snagged again, 34.1 m from the middle.
+- The sitting carrier (cause verified): a helper called while sitting down keeps `sit_ass` as the target of the state manager's posture; the end of the kneel
+  motion starts it. `cdr_scheme.drop_posture` clears it before the kneel. Proof: the log line "had a posture pending (sit_ass), dropped" for a posture the runner
+  had not set (`tiny_tushkano`, run `20261213-055004`), no sitting after it; `tiny_posture_control` sets it after the fix has run and the NPC sits.
+- **Expand rejected the look** (2026-12-13, frames 055800-055804 of `s29-4`, close-up `s29-4\bad.jpg`): the tail loops past the hand instead of being in it, the
+  body turns level or sideways, and the carrier's leg goes through it. The PASS of `tiny_tushkano` says nothing about this; the 0.20 m limit was taken back to 0.15.
+  - Cause (from the code): only the tail part and the pelvis have a target point. Nothing sets the body's direction, so the pelvis, which carries most of the
+    weight, acts as a pivot and the body turns freely round it. `OUT` is 0.06 m, too little for a body lying across the leg (inference).
+  - Plan, not coded: (1) a third servo on the chest, target straight below the pelvis, so it hangs head down; (2) hold farther along the tail, the bones between hand
+    and pelvis in a line; (3) more room to the leg (`OUT`); (4) runner checks for what was wrong: angle of pelvis to chest from the vertical, distance from the hand to
+    the nearest tail bone, body parts inside the legs.
+- Not proven: a 50 m camp delivered (`camp50_boar` snags at one place, `camp50_gigant` not run), the cause of the dog's snag, own kneel state not looting another
+  corpse, the renewed time limit. `tiny_rat` not run on the final carry code (same code as run `20261213-053325` plus `drop_posture`).
+
+## Session 30 (2026-12-13): the body turned head down, swing in step with the hand
+
+4 launches. All: 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK, scenarios `tiny_tushkano` and `tiny_rat`. mod-check 0 errors.
+Nothing built or committed. Stopped at Expand's 250k context limit. **Expand has not judged the new look yet.**
+
+- From the models (`bone` data of the ogf files, verified): trunk, thighs, spine and neck of the tushkano are one rigid part, so a chest servo (the plan of
+  session 29) has nothing to pull on. Built instead: a torque on the trunk part (`cdr_carry` `turn`) that points the spine down and its width to the carrier's leg.
+- New runner checks, measured on the bones: `carry_head_down`, `carry_tail_in_fist`, `carry_clear_of_legs`, `carry_swings_with_hand`; `LOOK` lines. The last one needs
+  no picture: it finds the delay between the swing of the fist and that of the trunk and head.
+
+| Run | Change | Tushkano: off head down avg / most, fist to tail, samples in a leg, swing | Rat |
+|---|---|---|---|
+| `20261213-061807` | torque, held at tail2 (tushkano), trunk farther out | 48 / 67 deg, 0.07 m, 28%, not measured | 24 / 46, 0.08, 5%, not measured |
+| `20261213-062415` | stronger torque, hand point = the knuckles | 13 / 21, 0.06, 18%, not measured | 21 / 44, 0.05, 4%, not measured |
+| `20261213-062954` | every part is given the trunk's asked speed | 20 / 53, 0.04, 4%, 40 ms behind x1.36 | 14 / 31, 0.03, 0%, 40 ms x1.32 |
+| `20261213-063423` | trunk speed before the second filter, torque x1.4 | 20 / 41, 0.04, **25%**, 40 ms x1.25 | 11 / 21, 0.04, 0%, 20 ms x1.20 |
+
+- Verdicts of the last run: `tiny_rat` PASS (11 checks). `tiny_tushkano` FAIL `carry_head_down` (20 deg, limit 20) and `carry_clear_of_legs`.
+- The sampling window changed before the last run: it now starts 1.5 s after the carrier stood up (the body is still turning before that).
+- Expand's clip of 06:23:02 (the first of these runs): "both rat and tushkanos sways not in sync with NPC hand". Cause (inference, the fix acted on it): only the trunk
+  was driven and its limbs held it back. Since `20261213-062954` trunk and fist swing together (correlation 0.99-1.00).
+- Left, tushkano: its hind foot on the carrier's side (`bip01_r_foot`, `r_horselink`) sticks inward to 0.10-0.20 m beside the carrier's middle, where the leg is (0.13-0.20).
+  In `20261213-062954` the same code kept it at 0.31 m. Inference: the legs keep the pose they had at the pickup, because every part now gets the same speed.
+- Snags (logs of session 29 only, no launch): at both boar snags and the dog's, most parts had no AI node under them ("up ?"), so the bodies lay outside the AI map. The
+  snag report has no x/z position, so whether it is one obstacle is still unknown.
+
+## Session 31 (2026-12-13): swing in time with the hand, limbs turned along, laid down by hand
+
+4 launches. All: 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK. mod-check 0 errors. Nothing built or committed. Stopped by
+Expand after the fourth run ("stop run after this one and write handoff"). **Expand has not judged the look yet.**
+
+| Run | Change | Tushkano: off head down avg / most, fist to tail, samples in a leg, trunk swing | Rat |
+|---|---|---|---|
+| `20261213-064642` | new speed and place asked, limbs turned with the trunk, leg push, free tail end loaded | 9 / 10 deg, 0.05 m, 0%, 0 ms x1.03 | 5 / 8, 0.05, 0%, 0 ms x1.00 |
+| `20261213-065130` | the put-down waits for the hand | 10 / 19, **0.08**, 0%, 0 ms x1.01 | 5 / 13, 0.05, 0%, 0 ms x1.00 |
+| `20261213-065545` | tail part held harder (`SHARE_MAX` 6, `HOLD_GAIN` 15) | 5 / 14, 0.05, 0%, 0 ms x1.02 | 4 / 7, 0.04, 0%, 0 ms x0.99 |
+| `20261213-070033` | tail end pushed toward the body's back and down (the code as it is now) | 11 / 13, 0.04, 0%, 0 ms x1.02; second time 13 / 34, 0.06, **32%**, 0 ms x1.03 | 4 / 7, 0.05, 0%, 0 ms x1.00 |
+
+- Verdicts: `20261213-064642` and `20261213-065545` PASS for both. `20261213-070033`: tushkano PASS, rat PASS, tushkano again FAIL `carry_clear_of_legs`.
+  `20261213-065130`: FAIL for both, but `carry_laid_down` (both) and `carry_idle_after` (tushkano) were test bugs: the runner's `seen("put down body")` also matched
+  "kneels to put down body", so it judged, and ended the close camera, at the kneel. Fixed. Its `carry_tail_in_fist` (tushkano) was real.
+- Why the body swung x1.25 and 40 ms late: a small model of the old filters and servo gives x1.27 and 31 ms, so it was the control law, not the physics.
+- The open FAIL: until 07:05:58 the near hind foot was clear (nearest bone 0.32-0.38 m beside the carrier's middle). At 07:05:59-07:06:00 the trunk tilted 30-34 deg, then
+  the near foot sat at 0.11-0.21 m for the rest of the walk, in spite of the leg push (verified in the LOOK lines). What tilted the body and what keeps the foot there: unknown.
+- Put-down: before, the body was let go 1.5 s after the kneel was asked for; with the hand still up it fell from the hand (seen in `20261213-064642`, hand 0.73 m).
+  Now let go with the hand at 0.25-0.39 m (`carry_laid_down`, the two last runs).
+- Tail end beyond the fist: hangs over (tushkano 0.18-0.20 m below the fist) except in `20261213-065545`, where it stood out level; the last run's change is for that.
+- Not run on this code: `tiny_interrupt`, `tiny_posture`.
+
+## Session 32 (2026-12-13): body turned away from the carrier's leg, left on the ground until the hand rises
+
+7 launches. All: 0.3.0 working copy, profile `Claude Test`, save `claude_test`, live link, QUARK. mod-check 0 errors. Nothing built or committed. Expand
+2026-12-13, after seeing it: "already looks good", wrap up, only a few more tests.
+
+| Run | Code under test | Tushkano | Rat | Other |
+|---|---|---|---|---|
+| `20261213-071445` | as after session 31 (runner logs the limbs) | 3 PASS, 1 FAIL | PASS | |
+| `20261213-072409` | belly backward, 4 cm higher | 1 PASS, 3 FAIL | 1 PASS, 1 FAIL (3%) | `tiny_posture` FAIL (leg 3%), `tiny_interrupt` UNCLEAR |
+| `20261213-073554` | same, lift logged | 1 PASS, 2 FAIL | FAIL (3%) | |
+| `20261213-074356` | body lies until the hand rises; belly forward when a leg is spread | 1 PASS, 3 FAIL | 2 PASS | |
+| `20261213-075306` | always belly backward, near leg pushed outward and up | 1 PASS, 3 FAIL | FAIL (9%) | |
+| `20261213-080143` | swivel instead of the upward push | 5 PASS | 2 PASS | |
+| `20261213-081411` | swivel fades in (**the code as it is now**) | 3 PASS, 1 FAIL (never reached the body) | 2 PASS | `basics`, `tiny_posture` PASS; `tiny_interrupt` 1 PASS, 1 UNCLEAR |
+
+- Every FAIL up to `20261213-075306` is `carry_clear_of_legs` only.
+- Cause of the leg in the carrier's leg (verified, `POSE` lines): a hind leg of the tushkano has several rest poses, folded inward or spread ~0.2 m sideways, and
+  stays in the one it fell into. It changes during the lift, or when the body is held near the ground. Pushing it outward, or outward and up, only moved it to another
+  stuck pose. Turning the belly forward for a spread leg brought the tilts back (30 and 24 deg).
+- Cause of the 30 deg tilts of session 31 (inference: pictures, pose lines; only seen belly forward): the paws in front touch the ground when the hand is low.
+- The carrier can kneel 2-5 s after the tail is taken; until now the body was lifted to the kneeling hand and hung level over the ground.
+- Swivel: steady in the last run (0, 16 or 39 deg for a whole walk); in `20261213-080143` it wandered by 10-24 deg in two walks (inference: the head near the limit).
+- FAIL in the last run (`carry_put_down`, scenario 2): the helper went from 24 m to 33 m away from the body and the mod gave up ("no way to the body"); no other helper
+  came within the 150 s. The carry code never ran. Why it walked away: unknown (the known approach problem, `CLAUDE.md` "Open items").
+- `tiny_interrupt` UNCLEAR twice: the skinning window did not open (inference: no loot on that body); when it opened, the body fell as it should.
+- Not run since the carry code changed: `drag`, `mutant_dog`, `tiny_off`, `tiny_karlik`, team scenarios (run in session 33).
+
+## Session 33 (2026-12-13): regression after the carry work
+
+3 launches, same setup and code as the last run of session 32 (0.3.0 working copy, `Claude Test`, `claude_test`, live link, QUARK). No code changed.
+
+| Run | Result |
+|---|---|
+| `20261213-083131` | `drag`, `mutant_dog`, `tiny_off`, `tiny_karlik` PASS; `team_gigant` FAIL (`team_drag_ended_early`) |
+| `20261213-083802` | `team_gigant` x3: UNCLEAR (`team_helpers`), FAIL (`online`: victim not online, test setup), FAIL (`team_drag_ended_early`) |
+| `20261213-093907` | `team_gigant` x3: UNCLEAR (`team_helpers`), FAIL 2 (only `team_grab_contact`, 0.54 and 0.41 m; 11 other checks pass) |
+
+- The two-NPC drag still delivers: both drags that reached the grab (`20261213-093907`) brought the giant to the drop point. The contact FAIL is the known one.
+- `20261213-083131`: "foot out of reach", 1.22 m flat from the approach point, limit `FOOT_ARRIVED_MAX` 1.2 m: the give-up rule worked as written.
+- `20261213-083802` #3: one member joined, the other (28 m away) not within `TEAM_JOIN_MS` 6 s. The mod dropped the team and formed the same one again at once;
+  the runner stops at the first team end, so whether the second try works was not seen. This timeout is in no other kept log of 12-13 December. Cause: unknown.
+- In both cases the carry code had not started (verified, log). It is called only for small bodies or to stop a carry (grep).
+- The PC went down three times that morning (08:42, 08:49, 08:52), the first right after the game closed; no bugcheck code, cause unknown.
+
+## Session 34 (2026-12-13): third review fixed, no launch
+
+All 6 findings of `docs\reviews\2026-12-13-third-review.md` coded (0.3.0 working copy).
+
+- 1: `cdr_bodies.touch` takes a free or stale drag back and returns false while another body is being dragged; `execute` then gives up without a cool-off.
+  `is_idle_helper` refuses an NPC with `gather_items.selected_id` or `help_wounded.selected_id`.
+- 2: a called helper (`call_helper`, claim of `ASSIGN_MS`) or team member that did not come goes to `mark_no_way` (120 s). Not blamed: a member that asks itself, only
+  late; any helper when the body was not free meanwhile (another drag, open window, skipped: `withdraw_call`). With only two free NPCs in the camp the giant now waits
+  those 120 s instead of calling the same pair again at once.
+- 3: `npc_on_net_destroy` ends the NPC's team, claim and drag and clears `corpse_already_selected` (tables and pull only, no call on the NPC).
+- 4: `check_body` only returns when this NPC has no access.
+- 5: the takeover line also logs `wounded_self` (`sidor_wounded_base`) and `gather`. The gather evaluator picks an item when it is asked, so it is asked only when
+  `selected_id` is already set.
+- 6: readmes, changelog, comments; `cdr_pull.stop` now clears `F_FX` / `F_FZ`.
+- Proof: `cdr_bodies.script` run with stubbed engine calls, 19 checks of findings 1-4 pass; the code before the fix fails those for 1 and 2 and stops at 3 (no offline
+  callback). `mod-check`: 0 errors. `cdr_scheme` side (abort in `execute`, takeover line): not run. In-game checks named in the review: open.
+
+## Session 35 (2026-12-13): several drags at once, step 1 (state per body, limit still 1), 1 launch
+
+Rules wanted by Expand: `CLAUDE.md` "Simultaneous drags". Per-frame work for up to 5 bodies: OK'd with the go-ahead for the tests (Expand 2026-12-13).
+
+- `cdr_pull`: one record per body (`drags`); the module locals hold the drag being worked on, `enter` swaps (`save` / `load`). Formulas and constants unchanged.
+  With one drag nothing is swapped. `steer`, `stop`, `hold_chest`, `grip_off`, `team_lag`, `lag_report` take the body id first; new `stop_all`.
+- `cdr_carry`: one record per body (`carries`), same calls. `cdr_bodies`: `jobs` (body id -> last report) and `MAX_JOBS` = 1 replace `job_key` / `job_ms`.
+- The variants in `tools\variants\` still have the old calls: `tools\cdr_ab.ps1` works with them only after they are ported.
+- Proof: `mod-check` 0 errors; a script check that every pull state local is in `save` and `load`; run below.
+- Run `20261213-103106` (working copy of 0.3.0, live link, profile `Claude Test`, save `claude_test`, QUARK, 1 launch): PASS 6 (`basics`, `drag`, `mutant_dog`,
+  `tiny_tushkano`, `tiny_interrupt`, `interrupt`), UNCLEAR 2 (`team_gigant`: first one `team_helpers`, second `team_foot_reachable`, both setup), FAIL 1
+  (`team_gigant`: only `team_grab_contact`, leader 0.62 m; 11 other checks pass, body delivered). The same check failed before step 1 with 0.41-0.79 m: known issue,
+  not from this change (inference: one sample). No Lua error from `cdr_*`. Not tested by it: two or more bodies at once (the swap in `enter`).
+
+Step 2 (same day): the limit is the MCM slider. Not run in game: `mod-check` 0 errors, luacheck clean, `run.ps1 -DryRun` accepts the scenarios.
+
+- `cdr_settings` / `cdr_mcm`: `max_drags` 1-5, default 2 (eng + rus). `cdr_bodies.busy` counts the live `jobs` against it; lowering it stops no running drag.
+- `cdr_bodies.engaged`: an NPC dragging or called for one body is not chosen for another. Without it the nearest NPC would be called for two bodies, miss one and
+  be kept off it for 120 s (inference from the code, never seen).
+- Drop points: `reserve_drop` / `drop_taken` (`DROP_APART` 4 m). `drop_vertices` leaves out points other drags are on the way to, unless there is no other;
+  `cdr_scheme.next_drop` skips them later too. Known limit: the wide way of a giant may end at a point another drag has reserved meanwhile.
+- `other_team`: a second giant waits while a team is called or at work (`cdr_route` holds one search). With `team_giant` off giants are ordinary drags.
+- `pull:` debug lines end with `[body <id>]`, also the once-a-second `carry: frame` line.
+- Autotest: `two_drags`, `two_tiny`, `two_camps_live`, `two_limit_1`, `two_interrupt`, and `COST` lines (`profile_timer` around the per-frame callbacks; `tools\autotest\suites\cdr.md`).
+- To run: `basics,team_gigant,two_limit_1,two_drags,two_camps_live,two_interrupt,two_tiny,drag,team_gigant,team_gigant` (1 launch, about 20 min; the first `team_gigant` is there to
+  be skipped). Look at: a body pulled toward the other NPC (state leak in `enter`), two NPCs at one drop point, both called for one body, COST with 1 and 2 bodies moved.
+- Run `20261213-115351` (working copy of 0.3.0, live link, profile `Claude Test`, save `claude_test`, QUARK, 1 launch, 13 min): PASS 2 (`two_limit_1`, `drag`), FAIL 6,
+  UNCLEAR 2. No Lua error from `cdr_*`. **Two bodies were never moved at the same moment, so the swap in `enter` is still unproven.**
+  - `two_drags`, `two_camps_live`, `two_tiny`: only `at_the_same_time` fails. Test bug (verified): both helpers were called and walked at the same time, but the second came from
+    ~30 m and grabbed 2.6 / 2.6 / 7.3 s after the first drop. Proven by them: two jobs at once, two NPCs, both bodies delivered, 11.7-23.0 m apart. `two_interrupt` UNCLEAR: same cause.
+  - `two_limit_1`: the second start 6.4 s after the first drop.
+  - `basics`: only `mcm_tree`, 26 options, the runner expected 25. Test bug (verified): `max_drags` is new.
+  - `team_gigant` 1: `team_helpers`, setup (first world scenario of the launch, expected). 2: body stuck 3.1 m from the pair ~19 s after the grab, dropped after 5 s as designed; both hands pulled at
+    the speed and force cap: snag at -186.6 -19.6 -146.0, the known issue "an object the AI map does not show" (inference). 3: only `team_grab_contact`, follower 0.46 m (known issue).
+  - COST per frame, 1 body moved, debug log on: drag 64-80 us, carry 75 us, giant team 147-161 us; slowest single frame 1.2 ms. Estimate was 50-150 us per drag: single drags and carries
+    inside, the team at or just over the top. No value for 2 bodies moved.
+  - Runner fixed after it (proven by the next run): `mcm_tree` expects 26 options and `max_drags`; drop distance 30 in `two_drags`, `two_camps_live`, `two_interrupt`, `two_tiny`.
+- Run `20261213-121238` (same build, profile, save and engine, 1 launch, 11 min): PASS 6 (`basics`, `two_drags` x2, `two_camps_live`, `two_interrupt`, `two_tiny`), UNCLEAR 1 (`team_gigant`:
+  `team_helpers`, setup, there to be skipped). No Lua error. **Two bodies moved at the same moment for 23.7, 14.3 and 25.3 s (drag) and 3.2 s (carry); in `two_interrupt` about 1 s, then the first ended and the second went on.**
+  - State leak in `enter`: none seen. Held part to its anchor, median, 1 / 2 bodies moved: `two_drags` 0.47 / 0.50 m, `two_camps_live` 0.52 / 0.45 m; jitter 0.099 / 0.118 and 0.155 / 0.096 m/s.
+  - The body lagged 1.1-2.2 m for 2-4 s around second 25-29 of three long drags (30 m), with one body moved as well as with two, and caught up: not caused by the second drag (verified); cause unknown.
+  - COST per frame, debug log on: drag 76 us with 1 body, 137-139 us with 2 (slowest frame 0.45 ms); carry 92 us with 1, 102 us with 2 (269 frames only). Inside the estimate (50-150 us per drag).
+    The "2 moved" value of `two_interrupt` (65.5 us) is wrong: the runner went on counting the interrupted body. Fixed after the run, not run.
+  - `two_interrupt`: the first helper lost its approach once ("another action took over") with `gather=true`: it went to pick up an item, then came back and took the body. First logged cause of that takeover.
+- Scenarios for the rest written after it, **never run**: `drag_and_carry`, `three_drags`, `giant_and_drag`, `five_drags`, with `FRAME` (physics cost) and `ANCHOR` lines (`tools\autotest\suites\cdr.md`, end).
+  To run: `basics,team_gigant,drag_and_carry,three_drags,giant_and_drag,five_drags,two_interrupt` (1 launch, 15-20 min; the first `team_gigant` is there to be skipped, `two_interrupt` checks the
+  corrected cost count).
+- Run `20261214-143054` (`Claude Test`, `claude_test`, Quark, live link, 1 launch, 9 min): PASS 2 (`basics`, `two_interrupt`), FAIL 1 (`drag_and_carry`), UNCLEAR 4 (`team_gigant` skipped as intended; `three_drags`, `giant_and_drag`, `five_drags`: `helpers`, the save has 2 idle stalkers). No Lua error of ours.
+  - `drag_and_carry`: the two kinds never ran together: one helper did both bodies in turn, the other was in a danger state for the first ~45 s (inference: so it was not recruited). Not tested.
+  - The dog drag snagged after ~34 of 38.7 m: held part 0.5 -> 2.7 m from the anchor within ~2 s, gave up as designed (inference: caught in level geometry; one drag under way, so not caused by a second one).
+  - FRAME 0 / 1 moved: 12.35 / 12.22 ms (no visible physics cost for one body). COST per frame: drag 69-82 us with 1, 105 us with 2 (16 frames only); carry 88 us.
+  - `quest-item-pictures` script was edited during the run (another session); no effect seen.
+- Run `20261214-144857` (same build, profile, save and engine; 10 min): the runner now spawns the missing helpers (squads on the nearest smart, works). PASS 1 (`basics`), FAIL 3 (`drag_and_carry`, `three_drags`, `five_drags`), UNCLEAR 1 (`giant_and_drag`). No Lua error; `quest-item-pictures` files changed during the run (another session).
+  - **Three bodies moved at once for 8.8 s** (`three_drags`), state leak none: held part from anchor 0.63 / 0.46 / 0.41 m average with 1 / 2 / 3, drop points apart. 4 and 5 at once: never reached.
+  - Script COST per frame: 86-89 us with 1, 153-157 us with 2, 206-221 us with 3. FRAME with 0 / 1 / 2 / 3 moved: 12.97 / 13.22 / 13.57 / 13.94 ms (`three_drags`), 12.79 / 12.59 / 12.83 / 13.24 ms (`five_drags`, 3 moved for 47 frames only).
+  - Snags (`drag_and_carry` 1, `three_drags` 1, `five_drags` 2), about 29-34 m out; the logged ones at NPC feet y -17.89, as in run `20261214-143054` (inference: one place of the route catches bodies). `five_drags` also 1 "another action took over" with every flag false (the known unknown case).
+  - **Free helpers stayed idle while bodies waited** (verified from the event order): `drag_and_carry` did the dog only after the carry, `giant_and_drag` the held-back dog only after the giant, `five_drags` at most 3 helpers. Possible cause (inference): `cdr_bodies.pick` calls the nearest idle helper (`call_helper`) and, when it never starts, calls the same one again after `ASSIGN_MS` (no code excludes it, verified). Which helper was called is not logged: next step.
+- Runs `20261214-150036` and `20261214-150921` (diagnostic: `DIAG` lines, same build, profile, save, engine): **cause of the idle helpers found.** A stalker holds the body's `corpse_already_selected` flag (vanilla loot flag; set by vanilla `xr_corpse_detection`, inference) without going to it. `cdr_bodies.check_body` rejects every other NPC while that stalker is alive, but `nearest_helpers` ignores the flag and calls one of the rejected, who then "did not come in time" and is marked no-way for the body (verified: body 47652, looter 47880, helper 40233 called and got nil). The suspicion in the entry above (the same helper called again) was wrong: a non-responder is excluded.
+  - `drag_and_carry` PASS in `150036` (drag and carry at once proven); FAIL (snag) in `150921`. Spawned helpers are in danger for up to ~50 s after spawning (runner artefact).
+  - Fix not made, waiting for Expand's decision.
+- Fix (`cdr_bodies.is_looting`, `take_loot_flag`; `cdr_scheme` uses it at both claims): the loot flag holds a body only while its holder runs the vanilla looting action; a new claim also drops that stalker's pending choice.
+  - Run `20261214-152627` (same build + fix, `Claude Test`, `claude_test`, Quark, live link, 10 min): PASS 4 (`basics`, `drag`, `giant_and_drag`, `two_interrupt`), FAIL 3 (`five_drags`, `three_drags`, `drag_and_carry`: snags, one takeover). No "did not come" line, no Lua error of ours; `quest-item-pictures` files changed during the run (another session).
+  - **All five helpers claimed all five bodies at once** (8 s after the kill) and the giant team ran beside a single drag. Five never moved together (at most 3): two helpers stood for tens of seconds inside `zone_mine_gravitational_strong` restrictions before the grab (inference: the place).
+  - Not tested: a stalker really looting keeps the body.
+
+### Session 35, addendum (2026-12-16): a looting stalker keeps the body
+Profile `Claude Test`, save `claude_test`, scenario `looting` (new, `tools\autotest\suites\cdr.md`). Runs `20261216-093040` UNCLEAR (too few idle stalkers, fixed: the scenario spawns helpers), `20261216-093324` FAIL (test bug: the vanilla action clears the flag and the choice when it has taken the items and stays the current action a few frames; the check now ends there), `20261216-093552` PASS 3 of 3: the body was not offered for 42 s after the kill (past the 5 s settle) while the looter walked 27 m and searched, the looter took 6 of 8 items, the helper started 107 ms after the loot action. Verified. The looter's choice is injected the way the evaluator would set it; walking, search and taking are vanilla.

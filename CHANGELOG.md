@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (working copy after 0.3.0)
+
+- Several bodies can be moved at the same time. MCM option "Bodies moved at the same time" (1-5, default 2, all camps together). Each NPC heads for its own drop point. Two NPCs with a pseudogiant count as one, and only one such pair works at a time.
+- Tushkano and rat bodies are no longer left lying: an NPC picks them up by the tail and carries them out of the camp in its hand. MCM option "Carry small mutants" (on by default); off = they stay. The karlik is never moved.
+- A pseudogiant is dragged by two NPCs together, each holding one hind leg. The body waits until two NPCs of the camp are free at the same time. MCM option "Two NPCs drag a pseudogiant" (on by default); off = one NPC, as in 0.3.0.
+- Time limits for the walk to the body and for the drag now grow with the distance and the NPC's speed (before: fixed 60 s and 90 s), so large camps and slow, heavy bodies are not cut off.
+- Bodies that were already dead when the save was loaded are taken out too.
+- A mutant whose skinning window you have open is left alone, like a stalker's body with its loot window open.
+- A body dropped at its drop point is not picked up again by a neighbouring camp until the next load.
+- Fix: an NPC that was gathering an item or helping a wounded one could be chosen, then end another NPC's drag when it got going.
+- Fix: a called NPC that did not come was chosen again and again; now another one is called for the next 2 minutes.
+- Fix: after a helper went offline on its way, the body could stay blocked (a pseudogiant until the next load).
+- Fix: bodies could stay lying while free NPCs stood by, because a stalker had marked them for looting and never went. The mark now holds a body only while that stalker is on the way to loot it.
+- Fix: one NPC that could not reach a body blocked it for the whole camp for 30 s.
+
 ## 0.3.0 (prerelease)
 
 0.2.6 was a test build and was never published; this entry covers everything since 0.2.5.

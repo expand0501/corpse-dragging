@@ -1,0 +1,230 @@
+-- Corpse Dragging by Expand - wide way search for the two-NPC giant drag (Expand 2026-12-12: the pair took the giant
+-- down ways too narrow for it; cost approved for this use).
+-- The engine plans the NPC's path but gives a script no way to read it (only the next AI cell, location_on_path), so
+-- this module searches its own way: the cheapest one over the AI map from the body to the drop points in STEP m steps
+-- (A*: cells nearer to a drop point first, so a far drop ring of a big camp does not need the whole circle searched),
+-- only over cells with WIDTH m of walkable ground across the step direction. Cells nearer than CLEAR m to the edge of
+-- the walkable ground cost more, so the way swings wide around corners and keeps to the middle of narrow places (Expand
+-- 2026-12-12: the giant caught on the inner side of corners; the shortest way hugged them). Spread over frames: one
+-- actor_on_update callback, registered while a search runs, expands at most CELLS_PER_FRAME cells a frame. One search
+-- at a time (one team at a time, cdr_bodies other_team). The result is a short list of vertices (every ROUTE_EVERY-th cell, the drop point
+-- last): the line for the middle of the pair (cdr_scheme shift_route moves the leader's points to the left of it).
+
+WIDTH = 2.2                    -- m of walkable ground the giant needs across the way (cdr_scheme reads it too)
+NODE = 0.7                     -- m: one AI map cell (vertex positions are cell centres)
+local STEP = 1.0               -- m between two search cells
+local STEP_MIN = 0.6           -- m: a step the AI map cuts shorter than this ends at a wall (not taken)
+local STEP_COST_MIN = 6        -- STEP_MIN in 0.1 m, the unit of the costs
+local RISE_MAX = 1.0           -- m height change in one step at most
+local START_FREE = 1.5         -- m around the start without the width rule (the body may lie against a fence)
+local LIMIT_MIN = 45.0         -- m from the start at most, or LIMIT_SHARE x the way to the nearest drop point if that is more
+local LIMIT_SHARE = 1.3        -- (the drop ring of a 50 m camp is 80 m from its middle)
+local GOAL_DIST = 2.5          -- m from a drop point: reached (cdr_scheme ARRIVE_DIST)
+local CLEAR = 2.5              -- m of free ground wanted around the middle of the pair (half the giant + what a body
+                               -- trailing ~2 m behind cuts off a corner)
+local CLEAR_STEP = 0.5         -- m: each of these missing to CLEAR makes a step cost its length once more
+local CLEAR_RAYS = 16          -- directions checked around a cell; 8 could miss a fence end 1.3 m away between two
+local CELLS_PER_FRAME = 35     -- cells expanded per frame (8 steps each, CLEAR_RAYS more for each new cell)
+local SEARCH_MAX_MS = 10000    -- a search still running after this: given up
+local ROUTE_EVERY = 2          -- keep every n-th cell of the found way as a route point (the NPC cuts corners between)
+
+local sqrt, abs, cos, sin, pi, floor = math.sqrt, math.abs, math.cos, math.sin, math.pi, math.floor
+local sformat = string.format
+local BAD_VERTEX = 4294967295  -- u32(-1)
+local DIRS = {}                -- 8 step directions, built once
+for k = 0, 7 do
+	local a = k * pi / 4
+	DIRS[k + 1] = vector():set(cos(a), 0, sin(a))
+end
+local RAYS = {}                -- CLEAR_RAYS directions, built once
+for k = 0, CLEAR_RAYS - 1 do
+	local a = k * 2 * pi / CLEAR_RAYS
+	RAYS[k + 1] = vector():set(cos(a), 0, sin(a))
+end
+local SIDE = vector()          -- scratch, used at once, never stored
+
+local S = nil                  -- the running or finished search: { key, parent, dist, cost, closed, queue, at, far, drops, ... }
+
+-- walkable width across the way at vertex v for the travel direction ux, uz (flat); also the left and right parts
+function width_at(v, ux, uz)
+	local vp = level.vertex_position(v)
+	local l = level.vertex_in_direction(v, SIDE:set(-uz, 0, ux), WIDTH)
+	local lp = level.vertex_position(l)
+	local r = level.vertex_in_direction(v, SIDE:set(uz, 0, -ux), WIDTH)
+	local rp = level.vertex_position(r)
+	local wl = sqrt((lp.x - vp.x) ^ 2 + (lp.z - vp.z) ^ 2)
+	local wr = sqrt((rp.x - vp.x) ^ 2 + (rp.z - vp.z) ^ 2)
+	return wl + wr + NODE, wl, wr
+end
+
+-- Cost per metre of a step onto vertex v (at vp): 1 with CLEAR m free around it, 1 more per CLEAR_STEP m missing. A walk over
+-- the AI map ends in the cell that holds its end point, whose centre can lie 0.5 m short of it: asked 0.5 m farther.
+local function step_cost(v, vp)
+	local c = S.cost[v]
+	if c then return c end
+	local least = CLEAR * CLEAR
+	for k = 1, CLEAR_RAYS do
+		local p = level.vertex_position(level.vertex_in_direction(v, RAYS[k], CLEAR + 0.5))
+		local d2 = (p.x - vp.x) ^ 2 + (p.z - vp.z) ^ 2
+		if d2 < least then least = d2 end
+	end
+	c = 1 + floor((CLEAR - sqrt(least)) / CLEAR_STEP + 0.5)
+	S.cost[v] = c
+	return c
+end
+
+local frame
+
+local function finish(status, why)
+	UnregisterScriptCallback("actor_on_update", frame)
+	S.status, S.why = status, why
+	S.parent, S.dist, S.cost, S.closed, S.queue = nil, nil, nil, nil, nil -- free the search tables, keep the result
+	cdr_settings.log("route for body %d: %s", S.key, why)
+end
+
+-- the way from the start to vertex v, every ROUTE_EVERY-th cell, v last; its cell count; how many of its cells have less
+-- than CLEAR m free around them
+local function trace(v)
+	local cells, n = {}, 0
+	while v and v ~= 0 do
+		n = n + 1
+		cells[n] = v
+		v = S.parent[v]
+	end
+	local route, tight = {}, 0
+	for i = n - 1, 1, -1 do -- n = the start cell: not a point to walk to
+		if S.cost[cells[i]] > 1 then tight = tight + 1 end
+		if i == 1 or (n - i) % ROUTE_EVERY == 0 then route[#route + 1] = cells[i] end
+	end
+	return route, n, tight
+end
+
+-- least cost still to go from p (0.1 m units): the straight way to the nearest drop point. A little less than that (0.95), so
+-- the rounding of the step costs never makes it too much.
+local function rest_cost(p)
+	local drops, least = S.drop_pos, math.huge
+	for i = 1, #drops do
+		local d = drops[i]
+		local d2 = (d.x - p.x) ^ 2 + (d.z - p.z) ^ 2
+		if d2 < least then least = d2 end
+	end
+	local m = sqrt(least) - GOAL_DIST
+	return m > 0 and floor(m * 9.5) or 0
+end
+
+-- the drop point (index) within GOAL_DIST of the position p, or nil
+local function goal_at(p)
+	local drops = S.drop_pos
+	for i = 1, #drops do
+		local d = drops[i]
+		if (d.x - p.x) ^ 2 + (d.z - p.z) ^ 2 <= GOAL_DIST * GOAL_DIST then return i end
+	end
+end
+
+frame = function()
+	if not S or S.status ~= "running" then
+		UnregisterScriptCallback("actor_on_update", frame)
+		return
+	end
+	if time_global() - S.t0 > SEARCH_MAX_MS then
+		return finish("none", sformat("search time out after %d cells", S.cells))
+	end
+	local parent, dist, closed, queue, sp = S.parent, S.dist, S.closed, S.queue, S.start_pos
+	local expanded = 0
+	while expanded < CELLS_PER_FRAME do
+		-- queue[d] = the cells with d = cost so far + rest_cost (whole numbers), the least first; a cell reached again for less
+		-- is in the queue twice, the second one is skipped (closed)
+		while S.at <= S.far and not (queue[S.at] and queue[S.at][1]) do
+			queue[S.at] = nil
+			S.at = S.at + 1
+		end
+		local list = queue[S.at]
+		if not list then
+			return finish("none", sformat("no way %.1f m wide to any of %d drop points (%d cells searched)", WIDTH,
+				#S.drop_pos, S.cells))
+		end
+		local v = list[#list]
+		list[#list] = nil
+		if not closed[v] then
+			closed[v] = true
+			expanded = expanded + 1
+			S.cells = S.cells + 1
+			local vp = level.vertex_position(v)
+			local at = dist[v]
+			local gi = parent[v] ~= 0 and goal_at(vp)
+			if gi then
+				local route, n, tight = trace(v)
+				route[#route + 1] = S.drops[gi]
+				S.route, S.drop_i = route, gi
+				return finish("done", sformat("way to drop point %d of %d, %d cells long, %d of them with < %.1f m free around, %d route points (%d cells searched, %d ms)",
+					gi, #S.drop_pos, n, tight, CLEAR, #route, S.cells, time_global() - S.t0))
+			end
+			for k = 1, 8 do
+				local dir = DIRS[k]
+				local w = level.vertex_in_direction(v, dir, STEP)
+				-- a step costs STEP_COST_MIN at least: a cell already reached for that little more cannot get cheaper
+				if w and w < BAD_VERTEX and not closed[w] and not (dist[w] and dist[w] <= at + STEP_COST_MIN) then
+					local wp = level.vertex_position(w)
+					local fx, fz = wp.x - vp.x, wp.z - vp.z
+					local sx, sz = wp.x - sp.x, wp.z - sp.z
+					local from_start = sqrt(sx * sx + sz * sz)
+					local len = sqrt(fx * fx + fz * fz)
+					if len >= STEP_MIN and abs(wp.y - vp.y) <= RISE_MAX and from_start <= S.limit
+						and (from_start <= START_FREE or width_at(w, dir.x, dir.z) >= WIDTH) then
+						local d = at + floor(len * 10 * step_cost(w, wp) + 0.5) -- in 0.1 m
+						if not dist[w] or d < dist[w] then
+							dist[w], parent[w] = d, v
+							local q = d + rest_cost(wp)
+							if q < S.at then q = S.at end -- by the rounding: never behind the place the queue is read at
+							local to = queue[q]
+							if to then to[#to + 1] = w else queue[q] = { w } end
+							if q > S.far then S.far = q end
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Start a search for body key from vertex from_v to the drop point vertices drops (a list, not changed). A search
+-- still running for another body is dropped.
+function start(key, from_v, drops)
+	if S and S.status == "running" then UnregisterScriptCallback("actor_on_update", frame) end
+	S = nil
+	if not from_v or from_v >= BAD_VERTEX or not drops or not drops[1] then return false end
+	local start_pos, drop_pos, nearest = level.vertex_position(from_v), {}, math.huge
+	for i = 1, #drops do
+		drop_pos[i] = level.vertex_position(drops[i])
+		nearest = math.min(nearest, drop_pos[i]:distance_to(start_pos))
+	end
+	S = { key = key, parent = { [from_v] = 0 }, dist = { [from_v] = 0 }, cost = {}, closed = {},
+		queue = { [0] = { from_v } }, at = 0, far = 0, drops = drops, drop_pos = drop_pos,
+		start_pos = start_pos, limit = math.max(LIMIT_MIN, nearest * LIMIT_SHARE), t0 = time_global(), status = "running", cells = 0 }
+	RegisterScriptCallback("actor_on_update", frame)
+	cdr_settings.log("route for body %d: search from vertex %d to %d drop points, nearest %.0f m, limit %.0f m", key, from_v, #drops,
+		nearest, S.limit)
+	return true
+end
+
+-- The search for body key: status ("running", "done", "none" or nil when there is none), the route (vertex list, the
+-- drop point last), the index of that drop point in the list given to start, and the reason line.
+function result(key)
+	if not S or S.key ~= key then return end
+	return S.status, S.route, S.drop_i, S.why
+end
+
+-- Stop and forget the search (for body key, or any when key is nil).
+function cancel(key)
+	if not S or (key and S.key ~= key) then return end
+	if S.status == "running" then UnregisterScriptCallback("actor_on_update", frame) end
+	S = nil
+end
+
+local function on_net_destroy()
+	cancel()
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+end

@@ -7,8 +7,11 @@ EVAL_ID = 7340101
 ACT_ID = 7340102
 
 local CHECK_MS = 1000
+-- Time limits by distance (a 50 m camp has its drop ring 80 m from the middle; the heavy state walks 0.5 m/s): the straight
+-- way x DETOUR at the state's speed + EXTRA_MS, at least the old fixed limits. The stall checks end a hopeless way earlier.
 local APPROACH_LIMIT_MS = 60000
 local DRAG_LIMIT_MS = 90000
+local LIMITS = { detour = 2, extra_ms = 30000, speed = 0.5 } -- speed: m/s when the ltx does not tell
 -- Grab (Expand 2026-12-10): close to the body, overlap at the grab allowed; a grab from 2.2 m slid the body 2 m to the NPC.
 -- The NPC walks to a point beside the collar on the drop point's side, so after the grab it walks away from the body.
 local GRAB_DIST = 1.0        -- m from the body's collar point (cdr_pull.collar_of)
@@ -35,7 +38,109 @@ local MOTIONS = { -- { m/s, motion }, ascending
 	{ 3.0, "cdr_drag_run_0_s300" }, { 3.5, "cdr_drag_run_0_s350" }, { 4.0, "cdr_drag_run_0_s400" },
 }
 
-local sqrt, abs, cos, sin = math.sqrt, math.abs, math.cos, math.sin
+-- Two-NPC drag (pseudogiant, Expand 2026-12-12; cdr_bodies forms the team). By the legs only (Expand 2026-12-12): both walk
+-- ahead of the feet side by side, the body trails behind them; the leader on the left plays the right-hand motion, the
+-- follower on the right the mirrored left-hand motion (cdr_dragl_*), so both inner hands reach back to the body.
+-- (Before: one on each side of the body, 1.8 m apart; the giant did not fit between them and no hand touched it.)
+-- Held by the legs (Expand 2026-12-12). Natural look (Expand): each NPC stands just beyond its foot on the body's axis
+-- (chest -> feet), never at the head end, and its hand is on the foot from the first moment of the drag. Approach
+-- points: {m beyond the foot along the axis, m outward from the body's middle line}; the drag motion holds the hand
+-- ~0.4 m behind and ~0.3 m beside the NPC ("pull: frame hand" lines), so 0.45 / 0.3 puts the hand over the foot.
+-- The last four: for a foot near a fence or a wall; an inward one (m < 0) only with the feet LEG_APART apart across the
+-- axis, so the two NPCs do not stand in each other.
+local LEG_TRY = { {0.45, 0.3}, {0.7, 0.3}, {0.45, 0}, {0.7, 0}, {1.0, 0.3}, {0.45, 0.6}, {0.7, 0.6}, {0.45, -0.3}, {0.7, -0.3} }
+local LEG_APART = 1.4        -- m
+local FOOT_GRAB_DIST = 0.9   -- m flat from the foot: grab (and only beyond the foot along the axis, FOOT_BEYOND)
+local FOOT_BEYOND = 0.15     -- m
+local FOOT_ARRIVED_MAX = 1.2 -- m flat: at the approach point with the foot farther: the foot is out of reach, give up
+local FOOT_LOST_MAX = 1      -- moved off its foot during the pose this many times: walks back to it; once more: the giant stays
+local FOOT_WALK_MS = 3000    -- within FOOT_GRAB_DIST but still walking to its spot: this long at most, then the grab from there
+-- Before the grab (Expand 2026-12-12, session 25): once both are at the feet, each turns its back to the body and takes the
+-- drag pose while the body lies still; the pull starts when both face away within POSE.cos and have the hand within
+-- POSE.hand m (flat) of the foot, or after POSE.ms. Before, they grabbed while still facing the body, so the hand was on the
+-- far side of the NPC for the first second. The crouch state turns on the spot at 360 deg/s (the calm ones 90), but only
+-- when the NPC is more than 60-90 deg off (xray-monolith sight_manager.cpp); POSE.max_off: never turned farther than 45 deg
+-- off the body's axis to reach the foot.
+local POSE = { ms = 2500, step_ms = 100, cos = 0.866, hand = 0.4, max_off = 0.7071 }
+-- After the grab (Expand 2026-12-12, session 25): both stand, the chest held in place, until the feet are lifted to within
+-- LIFT.hand m of the hands, at most LIFT.ms; then they walk. Walking at once, they went off sideways into the turn while the
+-- grip was still coming in (cdr_pull GRIP_RAMP_MS), the feet up to 0.55 m beside the hands.
+-- Tried: 2500 ms / 0.2 m with a ramp of 600 ms: no better contact, toes in a helper in the first 3 s again (runs
+-- 20261213-023014 to -030306).
+local LIFT = { ms = 1500, hand = 0.3 }
+local AXIS_MIN = 0.5         -- m chest -> feet at least, else the body root is used as the chest end
+-- Drop point along the feet (Expand 2026-12-12): the first drop point (soft ground first, then nearest, as sorted)
+-- within ALIGN_COS of the axis goes first, so the pair walks off with the feet leading. None: the pair turns the body
+-- first (TURN_*): after the grab both walk a circle around the chest, each to its own points, until the feet point to the
+-- drop point; the chest stays in place meanwhile (cdr_pull.hold_chest).
+local ALIGN_COS = 0.866      -- cos 30 deg
+local TURN_STEP = 0.52       -- rad (30 deg) between two arc points
+local TURN_MAX = 4.4         -- rad: the long way round only up to ~250 deg
+-- rad (120 deg): a turn the positive way round by more than this goes the other, longer way first. The positive way the
+-- follower's foot often rose up to 1.7 m above its hand (12 of 20 turns over 100 deg, runs 20261212-212058 to 20261213-025224;
+-- 0 of 19 the negative way). Why is not known.
+local TURN_OTHER = 2.1
+local TURN_REACH = 0.9       -- m: arc point reached (the next one once both members reached theirs)
+local TURN_REACH_END = 0.5   -- m: the same for the last point
+local TURN_TRACK = 0.8       -- m inside and outside the pair's arc that should be on the AI map too
+local TURN_R_MIN = 1.7       -- m: the circle is at least this far from the chest (the giant's trunk is ~1 m thick)
+local TURN_FRONT_MIN = 1.5     -- m: and the front helper ends at least this far from it (cdr_pull LEGS_HOLD.clear)
+local TURN_SHIFT = { 0, 0.4, -0.3, 0.8 } -- m in (-) or out: places tried for a blocked arc point
+local TURN_STALL_MS = 15000  -- no arc point reached for this long: the turn is given up (one may wait for the other)
+local TURN_CLOSE = 0.3       -- m: the rear one stands while the pair is this much closer than planned (turn_waits)
+local TEAM_WAIT_MS = 20000   -- the first member at the body waits this long for the other
+local TEAM_GAP = 1.2         -- m: the follower walks this far to the leader's right
+-- held by the legs (Expand 2026-12-12, session 19): the gap = the feet's spacing across the body axis at the grab + both
+-- hands' inset (the inner hands then sit over the feet; session 18: the feet 0.2-0.9 m outward of the hands), within
+local TEAM_GAP_MIN, TEAM_GAP_MAX = 0.9, 2.6
+local TEAM_AHEAD = 2.0       -- m: and is sent to a point this far ahead of the leader along the path
+local TEAM_NEAR = 1.0        -- m: that point off the AI map (a bend or wall ahead): this far ahead of the follower instead
+local TEAM_LAG = 1.2         -- m: the leader stands while the follower is farther behind than this
+-- m: the follower stands once it is more than stop ahead of the leader, until it is less than go ahead. Both walk at the
+-- same fixed speed, so a lead never shrinks by itself (run 20261212-225024: 0.77 m ahead for 14 s, its foot as far back)
+local TEAM_LEAD = { stop = 0.3, go = 0.1 }
+local TEAM_NARROW = { 1, 0.75, 0.5 } -- shares of the gap tried for the follower's place, until one is on the AI map
+-- the leader also stands while the follower is more than TEAM_WAIT.back behind it or more than TEAM_WAIT.side short of
+-- the gap to its right (Expand 2026-12-12, session 19: the follower walked 0.5-1.3 m behind at 0-0.3 m to the right
+-- against a gap of 1.75 m, run 20261212-064336), at most TEAM_WAIT.max_ms until it is in its place again (a narrow way);
+-- the cap starts again each time the follower is TEAM_WAIT.closer m nearer its place than at the last start (session 20,
+-- Expand 2026-12-12: the follower closed at 0.1-0.3 m/s and the leader never waited again after its 4 s). Not used while
+-- the pair turns the body (plan_turn)
+local TEAM_WAIT = { back = 0.5, side = 0.5, max_ms = 4000, closer = 0.1 } -- one table: act_cdr:execute is near the
+-- upvalue limit
+local TEAM_BREAK = 5.0       -- m: draggers farther apart than this: the drag ends
+-- Giant route width (Expand 2026-12-12: the pair walked through a fence gap the giant did not fit through). Once a
+-- second the leader measures the AI map's walkable width across the travel direction (Expand 2026-12-12, session 17):
+-- - at the body's chest: narrower than ROUTE_WIDTH for ROUTE_BODY_MS in a row = next drop point;
+-- - ahead along its own walking direction (its move since the last check), ROUTE_STEP..ROUTE_AHEAD m: a narrow
+--   sample in ROUTE_AHEAD_N checks in a row = next drop point. Not along the path: the engine's next path point is
+--   the next AI cell (0.1-0.7 m, run 20261212-051249) and location_on_path cannot sample farther (its loop never adds
+--   up the distance, xray-monolith detail_path_manager.cpp). A sample the AI map cuts short (a wall or a bend
+--   in the way) ends the samples without counting as narrow.
+local ROUTE_WIDTH = cdr_route.WIDTH -- m of walkable ground the giant needs across the way; narrower: next drop point
+local ROUTE_AHEAD = 4.0      -- m ahead checked at most
+local ROUTE_STEP = 1.0       -- m between two width samples
+local ROUTE_NODE = cdr_route.NODE -- m: one AI map cell (vertex positions are cell centres)
+local ROUTE_SETTLE_MS = 3000 -- after a drop point change: the new path needs a moment before the next check
+local ROUTE_BODY_MS = 2000   -- body this long in a narrow spot: next drop point
+local ROUTE_AHEAD_N = 2      -- narrow ahead in this many checks in a row: next drop point
+local ROUTE_WALK_MIN = 0.3   -- m moved since the last check: less gives no walking direction (no check ahead)
+-- wide way (cdr_route, Expand 2026-12-12): searched while both walk to the body; at the grab the leader walks its points
+local ROUTE_REACH = 1.5      -- m: route point reached
+local ROUTE_END = 0.7        -- m: the same for its last point: the drag ends there, or before it once the middle of the
+                             -- pair is within ARRIVE_DIST of the drop point
+local ROUTE_AIM = 4.0        -- m from the body's chest: the turn after the grab aims at the first route point this far away. The pair
+                             -- ends the turn up to ~3 m from the chest: measured from the leader (before), the point could lie
+                             -- inside the circle, so the leader went back past the body (run 20261212-233240 #5)
+-- the body stuck behind the pair: both stand while the chest is more than LAG_STOP from the middle of the pair (flat
+-- distance, any direction: cdr_pull.team_lag),
+-- go on once it is within LAG_GO, let go after LAG_WAIT_MS
+local LAG_STOP, LAG_GO, LAG_WAIT_MS = 3.0, 2.5, 5000
+local ROUTE_NEXT, ROUTE_DIR = vector(), vector() -- scratch, used at once, never stored
+local MIRRORED = {}          -- motion -> its left-hand copy
+for i = 1, #MOTIONS do MIRRORED[MOTIONS[i][2]] = MOTIONS[i][2]:gsub("^cdr_drag_", "cdr_dragl_") end
+
+local sqrt, abs, cos, sin, atan2, ceil, pi = math.sqrt, math.abs, math.cos, math.sin, math.atan2, math.ceil, math.pi
 local sformat = string.format
 
 -- Drag speed by body class (Expand 2026-12-10; light/heavy per corpse type in MCM, cdr_settings.is_heavy). The usual
@@ -55,6 +160,16 @@ local SPEED_KEY = {
 	[CROUCH_RUN] = "danger_crouch_run_forward",
 	[STAND_WALK] = "free_stand_walk_forward",
 }
+-- The same states standing still (Expand 2026-12-13): a team member that waits. In the walking state, sent to its own AI map
+-- cell, it walked to that cell's middle and turned on the spot (runs 20261212-231036 to 20261213-012352).
+local STANDS = {} -- movement state -> its standing copy
+for _, name in ipairs({ CROUCH_WALK, CROUCH_RUN, STAND_WALK }) do
+	local s = state_lib.states[name]
+	if s then
+		STANDS[name] = "cdr_stand_" .. name
+		state_lib.states[STANDS[name]] = { weapon = s.weapon, movement = move.stand, mental = s.mental, bodystate = s.bodystate }
+	end
+end
 local speeds_of = {} -- movement_speeds section -> { ltx key -> m/s or nil }
 
 local function speeds(npc)
@@ -69,6 +184,18 @@ local function speeds(npc)
 	return s
 end
 
+-- ms allowed for dist metres (straight) in the movement state whose speed (m/s) is given, at least min_ms
+local function time_limit(min_ms, dist, speed)
+	if not speed or speed < 0.1 then speed = LIMITS.speed end
+	return math.max(min_ms, dist * LIMITS.detour / speed * 1000 + LIMITS.extra_ms)
+end
+
+-- for the calm walk: the way to the body, and a body carried in the hand
+local function walk_limit(npc, min_ms, dist)
+	local s = speeds(npc)
+	return time_limit(min_ms, dist, s and s[SPEED_KEY[STAND_WALK]])
+end
+
 -- The motion whose speed is nearest to v (cdr_drag_pull_0 when v is unknown).
 local function motion_for(v)
 	if not v then return MOTIONS[1][2] end
@@ -81,11 +208,15 @@ local function motion_for(v)
 end
 
 -- Sets job.state, job.speed (m/s, nil when the ltx lacks it) and job.motion (nil = no motion) for this dragger.
+-- A team's follower takes the leader's movement state and plays the mirrored motion.
 local function choose_gait(npc, job, with_anim)
 	local s = speeds(npc)
 	local crouch, stand = s and s[SPEED_KEY[CROUCH_WALK]], s and s[SPEED_KEY[STAND_WALK]]
+	local follower = job.team and not job.lead
 	local state
-	if not (crouch and stand and crouch >= stand) then
+	if follower and job.team.state then
+		state = job.team.state
+	elseif not (crouch and stand and crouch >= stand) then
 		state = job.heavy and CROUCH_WALK or CROUCH_RUN
 	elseif with_anim then
 		state = job.heavy and STAND_WALK or CROUCH_WALK
@@ -95,14 +226,224 @@ local function choose_gait(npc, job, with_anim)
 	job.state = state
 	job.speed = s and s[SPEED_KEY[state]]
 	job.motion = with_anim and motion_for(job.speed) or nil
+	if job.motion and follower then job.motion = MIRRORED[job.motion] end
+	if job.team and job.lead then job.team.state = state end
 end
 
-local function end_job(npc, st, failed)
+-- The first member at the giant stands in the game's own idle (state "wait_trade": no weapon, animation "idle", so the
+-- installed idle motions play) until the other one is there (Expand 2026-12-12).
+local WAIT_STATE = "wait_trade"
+local function wait_idle(npc, job, on)
+	if on == (job.idle or false) then return end
+	job.idle = on
+	if on then
+		state_mgr.set_state(npc, WAIT_STATE)
+		cdr_settings.log("%s (%d) waits at body %d for the other helper, state %s", npc:name(), npc:id(), job.body_id, WAIT_STATE)
+		return
+	end
+	-- at once, or the idle motion plays to its end while the NPC already walks (as vanilla does it)
+	local st = db.storage[npc:id()]
+	local mgr = st and st.state_mgr
+	if not mgr then return end
+	state_mgr.set_state(npc, "walk_noweap")
+	if mgr.animation then
+		mgr.animation:set_state(nil, true)
+		mgr.animation:set_control()
+	end
+end
+
+-- The first member at the giant, waiting for the other one. Its path type can turn to patrol there as on the way (a walker
+-- NPC then walks its patrol away from the body: possible cause of run 20261212-212058 #3, not proven).
+local function wait_at_foot(npc, job, standing)
+	if npc:path_type() ~= game_object.level_path then
+		cdr_settings.log("team: %s (%d) waits with path type %s, set back", npc:name(), npc:id(), tostring(npc:path_type()))
+		npc:set_path_type(game_object.level_path)
+		npc:set_dest_level_vertex_id(job.vertex)
+	end
+	if standing then wait_idle(npc, job, true) end
+end
+
+-- Debug, team only: a member that faces more than 30 deg off the way it goes (dx, dz), every 250 ms, and whether it stands, walks,
+-- where its AI map cell's middle lies and what the engine makes it look at (sight type: 1 = its path, 2 = a direction).
+-- Run 20261213-012352: after "leader waits" the leader turned by up to 180 deg or more and swept its foot through itself.
+function debug_face(npc, job, npos, dx, dz, tg)
+	if tg < (job.face_ms or 0) or not cdr_settings.get().debug then return end
+	local ms = job.face_ms and tg - job.face_ms + 250 or 0
+	job.face_ms = tg + 250
+	local moved = ms > 0 and sqrt((npos.x - job.face_x) ^ 2 + (npos.z - job.face_z) ^ 2) * 1000 / ms or 0
+	job.face_x, job.face_z = npos.x, npos.z
+	local face = npc:direction()
+	if not face then return end
+	local off = math.deg(math.atan2(face.x * dz - face.z * dx, face.x * dx + face.z * dz))
+	local far = math.abs(off) > 30
+	if not far and not job.face_far then return end -- one more line once it is back
+	job.face_far = far
+	local cell = level.vertex_position(npc:level_vertex_id())
+	local cx, cz = cell.x - npos.x, cell.z - npos.z
+	local sight = npc:sight_params()
+	cdr_settings.log("team face: %s %.0f deg off its way, %s, moves %.2f m/s, its cell %.2f m off (ahead %.2f, side %.2f), sight type %s, state %s, path type %s",
+		job.lead and "leader" or "follower", off, job.stands and "stands" or "walks", moved, sqrt(cx * cx + cz * cz), cx * dx + cz * dz, cx * dz - cz * dx,
+		tostring(sight and sight.m_sight_type), tostring(state_mgr.get_state(npc)), tostring(npc:path_type()))
+end
+
+-- The movement state while dragging, every LOOK_MS. A team member that stands for a moment (job.stands) is sent to its own
+-- AI map cell, whose middle can lie behind it: without a look target it turned round to walk there and swung its foot about
+-- (run 20261212-215448 #3: 1 m off the hand, the body rolled). It now keeps looking the way it goes (dx, dz).
+local function look_step(npc, job, body, npos, dx, dz, tg)
+	local stands = job.stands or false
+	if job.team then debug_face(npc, job, npos, dx, dz, tg) end
+	if tg < job.next_look and stands == job.stood then return end
+	job.next_look, job.stood = tg + LOOK_MS, stands
+	if not job.motion then
+		state_mgr.set_state(npc, job.state, nil, nil, { look_position = body:position() }) -- the body keeps facing the sight target (engine test 2026-12-10)
+	elseif stands then
+		job.pose_p = job.pose_p or vector()
+		job.pose_p:set(npos.x + dx * 20, npos.y + 1.5, npos.z + dz * 20)
+		state_mgr.set_state(npc, STANDS[job.state] or job.state, nil, nil, { look_position = job.pose_p })
+	else
+		state_mgr.set_state(npc, job.state)
+	end
+end
+
+-- A team member at its foot, both there: turns its back to the body and takes the drag pose (POSE). foot = the foot bone's
+-- position. Returns true once both members are ready or the time is over.
+local function pose_step(npc, job, team, body, foot, npos, tg)
+	if not team.pose_ms then team.pose_ms, team.pose = tg, {} end
+	local id = npc:id()
+	local own = team.pose[id]
+	if not own then
+		own = { x = npos.x, z = npos.z, fx = foot.x, fz = foot.z }
+		team.pose[id] = own
+		wait_idle(npc, job, false)
+		job.heavy = cdr_settings.is_heavy(body)
+		choose_gait(npc, job, cdr_settings.get().animation)
+		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		job.pose_p, job.pose_look, job.pose_next = vector(), 0, 0
+	end
+	if tg >= job.pose_next then
+		job.pose_next = tg + POSE.step_ms
+		if npc:path_type() ~= game_object.level_path then -- as in wait_at_foot: it would walk its patrol away from the foot
+			cdr_settings.log("team: %s (%d) in the pose with path type %s, set back", npc:name(), id, tostring(npc:path_type()))
+			npc:set_path_type(game_object.level_path)
+			npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		end
+		local side = job.lead and 1 or -1
+		local ax, az = job.side_x, job.side_z
+		local fx, fz = cdr_pull.hand_facing(side, npos.x, npos.z, foot.x, foot.z)
+		if not fx then
+			fx, fz = ax, az
+		elseif fx * ax + fz * az < POSE.max_off then
+			local s = fx * az - fz * ax >= 0 and 1 or -1
+			fx, fz = (ax + az * s) * POSE.max_off, (az - ax * s) * POSE.max_off
+		end
+		if not job.motion then -- animation off: it drags walking backward, facing the body
+			own.ok = true
+		elseif tg >= job.pose_look then
+			job.pose_look = tg + LOOK_MS
+			job.pose_p:set(npos.x + fx * 20, npos.y + 1.5, npos.z + fz * 20)
+			state_mgr.set_state(npc, CROUCH_WALK, nil, nil, { look_position = job.pose_p })
+		end
+		job.pose_fx, job.pose_fz = fx, fz
+		local face = npc:direction()
+		local fl = face and sqrt(face.x * face.x + face.z * face.z) or 0
+		own.cs = fl > 0.3 and (face.x * fx + face.z * fz) / fl or -1
+		if job.motion and own.cs >= POSE.cos then
+			if npc:animation_count() == 0 then
+				npc:add_animation(job.motion, true, false)
+				if npc:animation_count() == 0 then own.ok = true end -- the model lacks the motion: the drag phase handles it
+			end
+			own.off, own.up = cdr_pull.hand_off(npc, side, foot)
+			if own.off and own.off <= POSE.hand and not own.ok then own.ok, own.ms = true, tg - team.pose_ms end
+		end
+	end
+	local a, b = team.pose[team.ids[1]], team.pose[team.ids[2]]
+	return a and b and a.ok and b.ok or tg - team.pose_ms > POSE.ms
+end
+
+-- Held by the legs: whether the member is at its own foot (cp = the toes): close to it (flat) and beyond it along the body's
+-- axis, never at the head end; the approach point alone is not enough (Expand 2026-12-12: the hand on the foot from the
+-- first moment). Returns near, or false and a reason when the body is to be given up.
+local function at_foot(npc, job, team, cp, npos, tg)
+	if team.phase == "drag" then return true end
+	local fx, fz = npos.x - cp.x, npos.z - cp.z
+	local fd = sqrt(fx * fx + fz * fz)
+	local beyond = fx * job.side_x + fz * job.side_z
+	local far = fd > FOOT_ARRIVED_MAX or beyond < 0
+	if team.pose_ms then -- both were at the feet: they turn round now (pose_step)
+		if not far then return true end
+		-- it left its foot during the pose (run 20261212-231036 #4: the leader grabbed with its hand 2.07 m from the foot):
+		-- the pose is over for both, this one walks back
+		local id = npc:id()
+		local own = team.pose[id]
+		cdr_settings.log("team: %s (%d) left its foot in the pose (%.2f m flat, %.2f m beyond it; it moved %s m, the foot %s m)", npc:name(), id,
+			fd, beyond, own and sformat("%.2f", sqrt((npos.x - own.x) ^ 2 + (npos.z - own.z) ^ 2)) or "?",
+			own and sformat("%.2f", sqrt((cp.x - own.fx) ^ 2 + (cp.z - own.fz) ^ 2)) or "?")
+		team.pose_ms, team.pose = nil, nil
+		for i = 1, 2 do
+			local m = level.object_by_id(team.ids[i])
+			if m and m:alive() then m:clear_animations() end
+		end
+		job.near_ms, job.next_send = nil, 0
+		team.lost_n = (team.lost_n or 0) + 1
+		if team.lost_n > FOOT_LOST_MAX then return false, "left its foot again before the grab" end
+		return false
+	end
+	local near = fd <= FOOT_GRAB_DIST and beyond >= FOOT_BEYOND
+	local standing = npc:movement_type() == 2
+	-- it walks on to its spot, where the hand reaches the foot
+	if near and not standing then
+		job.near_ms = job.near_ms or tg
+		near = tg - job.near_ms > FOOT_WALK_MS
+	end
+	-- standing at the approach point without reaching the foot (the AI map cell lies off the planned point):
+	-- slightly farther still grabs, far is given up (no grab from a distance)
+	if not near and standing and npos:distance_to(level.vertex_position(job.vertex)) <= ARRIVED_DIST then
+		if far then return false, sformat("foot out of reach (%.2f m flat, %.2f m beyond it, from the approach point)", fd, beyond) end
+		near = true
+	end
+	return near
+end
+
+-- Both stand in the pose of pose_step while the feet come up into their hands (LIFT). Returns true while that lasts, or
+-- false, with a reason when the pull has ended.
+local function lift_step(npc, job, team, tg)
+	local d1, d2 = cdr_pull.grip_off(job.body_id)
+	local up = d1 and d2 and d1 <= LIFT.hand and d2 <= LIFT.hand
+	if up or tg - team.lift_ms > LIFT.ms then
+		cdr_settings.log("team lift: feet from the hands leader %.2f follower %.2f m after %.1f s%s", d1 or -1, d2 or -1,
+			(tg - team.lift_ms) / 1000, up and ", walk" or ", time over, walk")
+		team.lift_ms = nil
+		if not team.arc then cdr_pull.hold_chest(job.body_id, false) end -- the turn keeps it held
+		return false
+	end
+	job.check_ms = tg + PROGRESS_MS
+	if job.motion and npc:animation_count() == 0 then npc:add_animation(job.motion, true, false) end
+	local ok, why = cdr_pull.steer(job.body_id, npc, job.pose_fx, job.pose_fz, job.motion ~= nil)
+	return ok, why
+end
+
+-- One debug line per member when the pull starts.
+local function pose_report(team, tg)
+	for k = 1, 2 do
+		local id = team.ids[k]
+		local o = team.pose[id] or {}
+		cdr_settings.log("team pose: %s %d at spot %s, %s after %.1f s, facing %s deg off, hand %s m from the foot (%s m up)",
+			team.leader == id and "leader" or "follower", id, tostring(team.spot[id]),
+			o.ok and sformat("ready (%.1f s)", (o.ms or 0) / 1000) or "NOT ready, time over", (tg - team.pose_ms) / 1000,
+			o.cs and sformat("%.0f", math.deg(math.acos(math.max(-1, math.min(1, o.cs))))) or "?",
+			o.off and sformat("%.2f", o.off) or "?", o.up and sformat("%.2f", o.up) or "?")
+	end
+end
+
+-- why: passed to a team partner (nil = the drag ended normally)
+local function end_job(npc, st, failed, why)
 	local job = st.job
 	if not job then return end
 	st.job = nil
+	wait_idle(npc, job, false)
 	if job.motion then npc:clear_animations() end
-	if cdr_bodies.finish(npc:id()) then cdr_pull.stop() end
+	if job.team then cdr_bodies.cancel_team(job.team, why and sformat("%s (%d): %s", npc:name(), npc:id(), why) or "done") end
+	if cdr_bodies.finish(job.body_id) then cdr_pull.stop(job.body_id) cdr_carry.stop(job.body_id) end
 	cdr_bodies.release(job.body_id, npc:id())
 	local bs = db.storage[job.body_id]
 	if bs and bs.corpse_already_selected == npc:id() then bs.corpse_already_selected = nil end
@@ -111,7 +452,374 @@ end
 
 local function abort(npc, st, why, failed)
 	cdr_settings.warn("%s (%d) gave up on body %s: %s", npc:name(), npc:id(), tostring(st.job and st.job.body_id), why)
-	end_job(npc, st, failed)
+	end_job(npc, st, failed, why)
+end
+
+-- Vertex at (x, z) on the AI map that npc can reach, or nil. Off the map vertex_id can name a far vertex (run 102007).
+-- Within 1 m sideways and VERTEX_RISE m up or down: y may be a raised point such as a giant's collar (1.3-1.7 m above
+-- the ground in run 20261212-014335: every team point was refused by a 3D 1 m test).
+local VERTEX_RISE = 2.0
+local function vertex_off(v, p)
+	local vp = level.vertex_position(v)
+	return (vp.x - p.x) ^ 2 + (vp.z - p.z) ^ 2, abs(vp.y - p.y)
+end
+
+local function vertex_at(npc, p, x, y, z)
+	local v = level.vertex_id(p:set(x, y, z))
+	if not v or v >= 4294967295 or not npc:accessible(v) then return end
+	local d2, dy = vertex_off(v, p)
+	if d2 < 1 and dy < VERTEX_RISE then return v end
+end
+
+-- Why vertex_at gave nil for (x, z): one short word for the team failure log.
+local function vertex_why(npc, p, x, y, z)
+	local v = level.vertex_id(p:set(x, y, z))
+	if not v or v >= 4294967295 then return "off map" end
+	local d2, dy = vertex_off(v, p)
+	if d2 >= 1 or dy >= VERTEX_RISE then return sformat("far %.1f/up %.1f", sqrt(d2), dy) end
+	if not npc:accessible(v) then return "no access" end
+	return "ok"
+end
+
+-- Why each LEG_TRY point failed, per foot, for both members (only after a failed search, once per team).
+local function feet_points_report(a, b, p, ax, az, f1, o1, f2)
+	local out = {}
+	for k = 1, 2 do
+		local f, o = k == 1 and f1 or f2, k == 1 and o1 or -o1
+		for i = 1, #LEG_TRY do
+			local d, w = LEG_TRY[i][1], LEG_TRY[i][2] * o
+			local x, z = f.x + ax * d - az * w, f.z + az * d + ax * w
+			out[#out + 1] = sformat("foot%d.%d %s/%s", k, i, vertex_why(a, p, x, f.y, z), vertex_why(b, p, x, f.y, z))
+		end
+	end
+	return table.concat(out, ", ")
+end
+
+-- Held by the legs (Expand 2026-12-12): each member walks to a point just beyond one foot on the body's axis (chest ->
+-- feet midpoint), a little outward, so it stands at the feet facing away from the body. The member at the foot on the
+-- left of the axis leads (right-hand motion, hand inward over its foot), the other follows (left hand). Pairing that
+-- walks less first. Also puts the first drop point along the axis first (ALIGN_COS); none: team.turn (arc after the
+-- grab). cp: the collar point. nil = done (team.foot set), else why not.
+local function team_feet_points(team, a, b, drops, body, cp)
+	local n1, f1, n2, f2 = cdr_pull.feet_of(body)
+	if not f1 then return "no feet" end
+	local mx, mz = (f1.x + f2.x) / 2, (f1.z + f2.z) / 2
+	local c = cdr_pull.chest_of(body) or cp
+	local ax, az = mx - c.x, mz - c.z
+	local al = sqrt(ax * ax + az * az)
+	if al < AXIS_MIN then -- feet folded onto the chest: the root as the chest end
+		c = body:position()
+		ax, az = mx - c.x, mz - c.z
+		al = sqrt(ax * ax + az * az)
+		if al < AXIS_MIN then return sformat("no body axis (feet %.2f m from the chest)", al) end
+	end
+	ax, az = ax / al, az / al
+	-- the first drop point (in their order) the feet point to
+	local pick, best = nil, -2
+	for i = 1, #drops do
+		local dp = level.vertex_position(drops[i])
+		local ex, ez = dp.x - mx, dp.z - mz
+		local el = sqrt(ex * ex + ez * ez)
+		if el > 0.01 then
+			local cs = (ex * ax + ez * az) / el
+			if cs > best then best = cs end
+			if cs >= ALIGN_COS then pick = i break end
+		end
+	end
+	if pick then
+		team.turn = nil
+		cdr_settings.log("team for body %d: feet point to drop point %d of %d (cos %.2f), no turn", body:id(), pick, #drops, best)
+	else
+		team.turn = true
+		cdr_settings.log("team for body %d: no drop point within 30 deg of the feet (best cos %.2f), turn after the grab", body:id(), best)
+	end
+	local p = vector()
+	-- foot 1 left of the axis (-az, ax)?
+	local one_left = (f1.x - mx) * -az + (f1.z - mz) * ax >= 0
+	local o1 = one_left and 1 or -1 -- outward from the middle line: +left for the left foot, -left for the right one
+	local pa, pb = a:position(), b:position()
+	local a_one = (pa.x - f1.x) ^ 2 + (pa.z - f1.z) ^ 2 + (pb.x - f2.x) ^ 2 + (pb.z - f2.z) ^ 2
+		<= (pa.x - f2.x) ^ 2 + (pa.z - f2.z) ^ 2 + (pb.x - f1.x) ^ 2 + (pb.z - f1.z) ^ 2
+	local apart = abs((f1.x - f2.x) * -az + (f1.z - f2.z) * ax) >= LEG_APART
+	for k = 1, 2 do
+		local m1, m2 = a_one and a or b, a_one and b or a -- m1 holds foot 1
+		local v1, v2, s1, s2
+		for i = 1, #LEG_TRY do
+			local f, w = LEG_TRY[i][1], LEG_TRY[i][2]
+			local w1, w2 = w * o1, -w * o1
+			if w >= 0 or apart then
+				v1 = v1 or vertex_at(m1, p, f1.x + ax * f - az * w1, f1.y, f1.z + az * f + ax * w1)
+				v2 = v2 or vertex_at(m2, p, f2.x + ax * f - az * w2, f2.y, f2.z + az * f + ax * w2)
+				s1, s2 = s1 or v1 and i, s2 or v2 and i
+			end
+		end
+		if v1 and v2 then
+			local lead = one_left and m1 or m2
+			if pick and pick > 1 then table.insert(drops, 1, table.remove(drops, pick)) end
+			team.drops, team.leader = drops, lead:id()
+			team.vertex = { [m1:id()] = v1, [m2:id()] = v2 }
+			team.side = { [m1:id()] = { ax, az }, [m2:id()] = { ax, az } }
+			team.foot = { [m1:id()] = n1, [m2:id()] = n2 }
+			team.spot = { [m1:id()] = s1, [m2:id()] = s2 } -- LEG_TRY number (debug)
+			team.from = vertex_at(m1, p, mx, f1.y, mz) -- the wide way search starts between the feet (cdr_route)
+			return
+		end
+		a_one = not a_one
+	end
+	return sformat("no approach point at the feet (point a/b: %s)", feet_points_report(a, b, p, ax, az, f1, o1, f2))
+end
+
+-- The way cdr_route found is the line for the middle of the pair: the leader, on the left, walks half the gap to the left
+-- of it. vertex_in_direction stops at a wall, so no point jumps over a fence.
+-- The drop point itself is taken off the way first: the search ends at the first cell within 2.5 m of it, the drop point
+-- can lie off to the side of the way there, and a leader turning toward it swung the pair's heading by 30-60 degrees just
+-- before the drop (runs 20261212-195605, -201842). The drag ends at the last cell instead (act_cdr:execute).
+-- from: where the way starts. Changes route; returns how many points moved by at least half of that.
+local function shift_route(npc, route, half, from)
+	local dir, moved, prev = vector(), 0, from
+	if #route > 1 then route[#route] = nil end
+	for i = 1, #route do
+		local p, nx = level.vertex_position(route[i]), level.vertex_position(route[i + 1] or route[i])
+		local ux, uz = nx.x - prev.x, nx.z - prev.z
+		prev = p
+		if ux * ux + uz * uz > 0.01 then
+			local v = level.vertex_in_direction(route[i], dir:set(-uz, 0, ux), half)
+			if v and v < 4294967295 and npc:accessible(v) then
+				route[i] = v
+				if level.vertex_position(v):distance_to_sqr(p) >= half * half / 4 then moved = moved + 1 end
+			end
+		end
+	end
+	return moved
+end
+
+local function wrap_angle(d)
+	while d > pi do d = d - 2 * pi end
+	while d <= -pi do d = d + 2 * pi end
+	return d
+end
+
+-- The turn (team.turn): points around the chest c, one list per member. Both members go round it by the same angle in
+-- the same direction until the middle of the pair lies between the chest and the point dp. Their angle off that middle goes
+-- from what it was at the grab to what puts them gap apart (run 20261212-195605 #4, #5: kept as it was, a pair that
+-- grabbed close together stayed so and the body ended up in them); no room for that: it stays as it was. Their distances
+-- to the chest go to r over the whole turn: the front one holds with its outer hand, the rear one with its inner hand, so
+-- the front one ends a hand's inset nearer to the chest and the rear one farther (session 26: both hands then as far from the
+-- chest, before ~2.0 and 1.5 m against legs of ~1.2 m); not at its first point (run 20261212-160752 #2: the leader, 2.3 m from
+-- the chest, walked in toward the body while the follower went round it).
+-- The short way first (but TURN_OTHER), the long way when it is <= TURN_MAX; first with the ground TURN_TRACK inside and outside on the AI
+-- map, then without, each point moved in or out (TURN_SHIFT) where it is blocked.
+-- Returns { lead, follow, i, n, dir, x, z } or nil, why.
+local function plan_turn(npc, mate, c, dp, gap)
+	local a, b = npc:position(), mate:position()
+	local ra, rb = sqrt((a.x - c.x) ^ 2 + (a.z - c.z) ^ 2), sqrt((b.x - c.x) ^ 2 + (b.z - c.z) ^ 2)
+	if math.min(ra, rb) < AXIS_MIN then return nil, "a helper on the chest" end
+	local fb = atan2(b.z - c.z, b.x - c.x)
+	local off = wrap_angle(atan2(a.z - c.z, a.x - c.x) - fb) / 2 -- leader ahead of the middle (+), the follower behind it
+	if off < -pi / 4 then off = off + pi end -- nearly opposite each other: the middle on the feet's side, the leader left
+	local a0 = fb + off
+	local d = wrap_angle(atan2(dp.z - c.z, dp.x - c.x) - a0)
+	local r = math.max((ra + rb) / 2, TURN_R_MIN)
+	local widen = math.asin(math.min(gap / (2 * r), 0.8)) - off -- 0.8: at most ~53 deg off the middle
+	local p = vector()
+	local blocked
+	local function point(who, an, rad, y, tight)
+		for j = 1, tight and #TURN_SHIFT or 1 do
+			local rj = rad + TURN_SHIFT[j]
+			local v = rj >= 1 and vertex_at(who, p, c.x + rj * cos(an), y, c.z + rj * sin(an))
+			if v then return v end
+		end
+	end
+	for try = 1, 8 do -- 1-4 with the pair gap apart at the end, 5-8 as far apart as at the grab
+		local t = (try - 1) % 4 + 1
+		local wide = try <= 4 and widen or 0
+		local first = t % 2 == 1
+		if d > TURN_OTHER then first = not first end
+		local span = first and d or d > 0 and d - 2 * pi or d + 2 * pi
+		if abs(span) <= TURN_MAX then
+			local n = math.max(1, ceil(abs(span) / TURN_STEP))
+			-- the gap is there by half the turn at the earliest, later where the rear one would have to walk back for it
+			local rate = math.max(1, math.min(2, abs(span) / math.max(abs(wide), 0.01)))
+			local inset = cdr_pull.hand_inset() * (span < 0 and -1 or 1) -- > 0: the leader is the front one
+			local lead, follow = {}, {}
+			for k = 1, n do
+				local s = k / n
+				local an = a0 + span * s
+				local o = off + wide * math.min(1, s * rate)
+				local la, fa = ra + (math.max(r - inset, TURN_FRONT_MIN) - ra) * s, rb + (math.max(r + inset, TURN_FRONT_MIN) - rb) * s
+				lead[k] = point(npc, an + o, la, a.y, t > 2)
+				follow[k] = point(mate, an - o, fa, b.y, t > 2)
+				if not lead[k] or not follow[k] or t <= 2
+					and not (point(npc, an, r + TURN_TRACK, a.y) and point(npc, an, r - TURN_TRACK, a.y)) then
+					if t > 2 and try > 4 then -- for the log: what blocks the turn
+						local who, ang, rad, y = npc, an + o, la, a.y
+						if lead[k] then who, ang, rad, y = mate, an - o, fa, b.y end
+						blocked = sformat("%s%+d deg: point %d of %d of the %s %s", blocked and blocked .. "; " or "",
+							math.floor(span * 180 / pi + 0.5), k, n, lead[k] and "follower" or "leader",
+							vertex_why(who, p, c.x + rad * cos(ang), y, c.z + rad * sin(ang)))
+					end
+					lead = nil
+					break
+				end
+			end
+			if lead then
+				return { lead = lead, follow = follow, i = 1, n = n, dir = span < 0 and -1 or 1, x = c.x, z = c.z },
+					sformat("%+d deg (%s way%s%s), radius %.1f m (leader %.1f, follower %.1f at the grab), %d points, apart %.2f m at the grab, %.2f m at the end (gap %.2f)",
+						math.floor(span * 180 / pi + 0.5), first and "short" or "long", t > 2 and ", tight" or "",
+						try > 4 and ", not widened" or "", r, ra, rb, n, sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2),
+						2 * r * abs(sin(off + wide)), gap)
+			end
+		end
+	end
+	return nil, sformat("no room to turn %d deg (radius %.1f m; %s)", math.floor(abs(d) * 180 / pi + 0.5), r, blocked or "?")
+end
+
+-- Pull direction of a member at pos during the turn: along the circle, the same way round for both. The direction to its
+-- own point flips when it stands on or past that point.
+local function turn_dir(arc, pos)
+	local x, z = pos.x - arc.x, pos.z - arc.z
+	local l = sqrt(x * x + z * z)
+	if l < 0.01 then return 1, 0, 1 end
+	return -z * arc.dir, x * arc.dir, l
+end
+
+local function flat_to(v, p)
+	local vp = level.vertex_position(v)
+	return sqrt((vp.x - p.x) ^ 2 + (vp.z - p.z) ^ 2)
+end
+
+-- The last leg of the wide way, set once when its last point becomes the goal: the pair keeps the heading it has and the
+-- last point moves straight ahead, as far away as it was. Its own direction swung the heading by 18-44 deg in the last
+-- seconds (a bend, or a point a little to the side of a leader close to it): the follower was suddenly "ahead", stood, and
+-- the foot swung into it (run 20261212-235103 #1, #2). The body trails ~2 m behind and never gets onto that ground: no
+-- width check. No ground there: the point stays, the heading follows it as before.
+local function straight_end(npc, job, npos, off)
+	local n, ux, uz = #job.route, job.team.ux, job.team.uz
+	job.end_set = true
+	local vp = level.vertex_position(job.route[n])
+	local swing = math.deg(wrap_angle(atan2(vp.z - npos.z, vp.x - npos.x) - atan2(uz, ux)))
+	job.p = job.p or vector()
+	local v = vertex_at(npc, job.p, npos.x + ux * off, npos.y, npos.z + uz * off)
+	if v then job.route[n], job.end_ux, job.end_uz = v, ux, uz end
+	cdr_settings.log("team: last leg of the wide way, its point %.2f m away and %.0f deg off the heading, %s", off, swing,
+		v and "straight on instead" or "no ground straight ahead")
+end
+
+-- During the turn: true while the member at pos should stand, because it is the rear one going round, the pair is more than
+-- TURN_CLOSE closer than its points are, and the front one is not at its point yet (both walk at the same speed, so a
+-- front one that lags would stay caught up with for the whole turn, run 20261212-195605 #4, #5).
+local function turn_waits(arc, lead, pos, mpos)
+	local ahead = wrap_angle(atan2(pos.z - arc.z, pos.x - arc.x) - atan2(mpos.z - arc.z, mpos.x - arc.x)) * arc.dir
+	if ahead >= 0 then return false end
+	local lv, fv = arc.lead[arc.i], arc.follow[arc.i]
+	if flat_to(lead and fv or lv, mpos) <= TURN_REACH_END then return false end
+	local apart = sqrt((pos.x - mpos.x) ^ 2 + (pos.z - mpos.z) ^ 2)
+	return apart < flat_to(lv, level.vertex_position(fv)) - TURN_CLOSE
+end
+
+-- The leader, each update of the turn: the next pair of points once both members reached theirs. False when it is over.
+local function turn_step(job, npos, mpos, tg)
+	local team = job.team
+	local arc = team.arc
+	local i = arc.i
+	local reach = i < arc.n and TURN_REACH or TURN_REACH_END
+	if flat_to(arc.lead[i], npos) <= reach and flat_to(arc.follow[i], mpos) <= reach then
+		arc.i, arc.ms = i + 1, tg
+		job.next_send = 0
+		if i < arc.n then return true end
+		cdr_settings.log("team: body %d turned, on to drop point %d", job.body_id, job.drop_i)
+	elseif tg - arc.ms > TURN_STALL_MS then
+		cdr_settings.log("team: body %d turn stuck at arc point %d of %d (leader %.1f m, follower %.1f m off), straight on",
+			job.body_id, i, arc.n, flat_to(arc.lead[i], npos), flat_to(arc.follow[i], mpos))
+	else
+		return true
+	end
+	team.arc = nil
+	cdr_pull.hold_chest(job.body_id, false)
+	-- the wide way starts at the feet's old place, now behind the body: on from the point the turn aimed at
+	if job.route then job.route_i = arc.route_i end
+	job.next_send = 0
+	return false
+end
+
+-- Held by the legs: cos between the body axis (chest -> middle of the feet, the way the body trails) and the line from
+-- the feet to the point aim. nil when the feet are unknown.
+local function feet_aim_cos(body, aim)
+	local c = cdr_pull.chest_of(body)
+	local _, f1, _, f2 = cdr_pull.feet_of(body)
+	if not (c and f1 and f2) then return end
+	local mx, mz = (f1.x + f2.x) / 2, (f1.z + f2.z) / 2
+	if sqrt((mx - c.x) ^ 2 + (mz - c.z) ^ 2) < AXIS_MIN then c = body:position() end
+	local ax, az, ex, ez = mx - c.x, mz - c.z, aim.x - mx, aim.z - mz
+	local al, el = sqrt(ax * ax + az * az), sqrt(ex * ex + ez * ez)
+	if al < 0.01 or el < 0.01 then return end
+	return (ax * ex + az * ez) / (al * el)
+end
+
+-- Held by the legs: the feet's spacing across the body axis (chest end as in feet_aim_cos). nil when unknown.
+local function feet_spacing(body)
+	local c = cdr_pull.chest_of(body)
+	local _, f1, _, f2 = cdr_pull.feet_of(body)
+	if not (c and f1 and f2) then return end
+	local mx, mz = (f1.x + f2.x) / 2, (f1.z + f2.z) / 2
+	if sqrt((mx - c.x) ^ 2 + (mz - c.z) ^ 2) < AXIS_MIN then c = body:position() end
+	local ax, az = mx - c.x, mz - c.z
+	local al = sqrt(ax * ax + az * az)
+	if al < 0.01 then return end
+	return abs((f1.x - f2.x) * az - (f1.z - f2.z) * ax) / al
+end
+
+-- the wide way's first point at least ROUTE_AIM m (flat) from p, else its last one: where the turn aims; also its index
+local function route_aim(route, p)
+	for i = 1, #route do
+		local rp = level.vertex_position(route[i])
+		if (rp.x - p.x) ^ 2 + (rp.z - p.z) ^ 2 >= ROUTE_AIM * ROUTE_AIM then return rp, i end
+	end
+	return level.vertex_position(route[#route]), #route
+end
+
+-- This NPC joins its team for the body. The first member to join picks the drop points and both approach points (one
+-- at each foot; the leader = the member at the left foot). Returns true with st.job set.
+local function team_join(npc, st, smart, body, team, tg)
+	local id, body_id = npc:id(), body:id()
+	if not cdr_bodies.try_begin(body_id, tg) then
+		cdr_settings.log("%s (%d) cannot join the team for body %d yet: another drag runs", npc:name(), id, body_id)
+		return false
+	end
+	if not team.drops then
+		local a, b = level.object_by_id(team.ids[1]), level.object_by_id(team.ids[2])
+		local drops = a and b and cdr_bodies.drop_vertices(npc, smart, body:position(), body:id())
+		local cp = drops and drops[1] and cdr_pull.collar_of(body)
+		local why = not (a and b) and "a member is offline" or not drops[1] and "no drop point" or not cp and "no collar point"
+		if not why then
+			-- by the legs or not at all (Expand 2026-12-12): never from the head end; the body may lie better at a later try
+			why = team_feet_points(team, a, b, drops, body, cp)
+		end
+		if why then
+			cdr_settings.warn("team for body %d (%s) given up: %s", body_id, body:section(), why)
+			cdr_bodies.cancel_team(team, why)
+			cdr_bodies.skip_failed(body_id)
+			cdr_bodies.finish(body_id)
+			return false
+		end
+		-- both get the time of the one with the longer way: the first one there waits for the other
+		team.limit_ms = math.max(walk_limit(a, APPROACH_LIMIT_MS, a:position():distance_to(body:position())),
+			walk_limit(b, APPROACH_LIMIT_MS, b:position():distance_to(body:position())))
+		cdr_bodies.reserve_drop(body_id, team.drops[1])
+		-- a way wide enough for the giant to a drop point, searched while both walk to the body (used at the grab)
+		cdr_route.start(body_id, team.from or body:level_vertex_id(), team.drops)
+	end
+	local side = team.side[id]
+	st.job = {
+		body_id = body_id, vertex = team.vertex[id], side_x = side[1], side_z = side[2], side_i = 0, drops = team.drops, drop_i = 1,
+		phase = "approach", deadline = tg + team.limit_ms, next_send = 0, next_look = 0, team = team, lead = team.leader == id,
+		foot = team.foot[id], -- this member's foot bone: it grabs near it, not near the collar
+	}
+	cdr_bodies.join_team(team, id)
+	cdr_bodies.take_loot_flag(body_id, team.leader)
+	cdr_settings.log("%s (%d) joins the team for body %d (%s) as %s, %d drop points", npc:name(), id, body_id, body:section(),
+		(team.leader == id and "leader (left side)" or "follower (right side)") .. ", holds " .. st.job.foot, #team.drops)
+	return true
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -129,13 +837,22 @@ function eva_cdr:evaluate()
 
 	local job = st.job
 	if job then
-		if cdr_bodies.may_work(npc) and tg <= job.deadline then return true end
+		if job.team and job.team.cancelled then -- the partner ended the team drag (or the drop spot was reached)
+			if job.team.cancelled ~= "done" then
+				cdr_settings.warn("%s (%d) stopped dragging body %s: team ended by %s", npc:name(), npc:id(), tostring(job.body_id), job.team.cancelled)
+			end
+			end_job(npc, st, false)
+			return false
+		end
+		-- a team in the drag shares one limit: the leader renews it when it changes the drop point
+		local deadline = job.phase ~= "approach" and job.team and job.team.deadline or job.deadline
+		if cdr_bodies.may_work(npc) and tg <= deadline then return true end
 		-- an approach that ran out of time (the NPC stood still, so the stall check never fired): another helper gets the
 		-- body, this NPC is not sent to it again at once
-		if tg > job.deadline and job.phase == "approach" then cdr_bodies.mark_no_way(job.body_id, npc:id()) end
-		cdr_settings.warn("%s (%d) stopped dragging body %s: %s", npc:name(), npc:id(), tostring(job.body_id),
-			tg > job.deadline and "time limit" or "interrupted (enemy, danger, wound or surge)")
-		end_job(npc, st, false)
+		if tg > deadline and job.phase == "approach" then cdr_bodies.mark_no_way(job.body_id, npc:id()) end
+		local why = tg > deadline and "time limit" or "interrupted (enemy, danger, wound or surge)"
+		cdr_settings.warn("%s (%d) stopped dragging body %s: %s", npc:name(), npc:id(), tostring(job.body_id), why)
+		end_job(npc, st, false, why)
 		return false
 	end
 
@@ -149,21 +866,25 @@ function eva_cdr:evaluate()
 	local smart = cdr_bodies.camp_of(npc)
 	if not smart then return false end
 
-	local body, vertex = cdr_bodies.pick(npc, smart, tg)
+	local body, vertex, team = cdr_bodies.pick(npc, smart, tg)
 	if not body then return false end
-	local drops = cdr_bodies.drop_vertices(npc, smart, body:position())
+	if team then return team_join(npc, st, smart, body, team, tg) end
+	local drops = cdr_bodies.drop_vertices(npc, smart, body:position(), body:id())
 	if #drops == 0 then
 		cdr_bodies.skip_failed(body:id())
-	elseif cdr_bodies.try_begin(id, tg) then
+	elseif cdr_bodies.try_begin(body:id(), tg) then
 		-- approach point: beside the collar toward the first drop point, when that spot is on the AI map and reachable
-		local cp, dp = cdr_pull.collar_of(body), level.vertex_position(drops[1])
+		-- (a small body: beside its tail, cdr_carry, on the NPC's own side: it is lifted, so the way out does not matter)
+		local tiny = cdr_bodies.is_tiny(body)
+		local cp = tiny and cdr_carry.hold_point(body) or cdr_pull.collar_of(body)
+		local dp = tiny and npc:position() or level.vertex_position(drops[1])
 		local ex, ez = dp.x - cp.x, dp.z - cp.z
 		local el = sqrt(ex * ex + ez * ez)
 		local side_x, side_z, side_i
 		if el > 0.01 then
 			local ux, uz = ex / el, ez / el
 			local p = vector()
-			for i = 1, #APPROACH_TRY do
+			for i = 1, tiny and 1 or #APPROACH_TRY do -- a small body: within arm's reach or right at it
 				local d, a = APPROACH_TRY[i][1], APPROACH_TRY[i][2]
 				local ca, sa = cos(a), sin(a)
 				local dx, dz = ux * ca - uz * sa, ux * sa + uz * ca
@@ -180,12 +901,12 @@ function eva_cdr:evaluate()
 			if v and v < 4294967295 and npc:accessible(v) and level.vertex_position(v):distance_to_sqr(cp) < 2.25 then vertex = v end
 		end
 		st.job = {
-			body_id = body:id(), vertex = vertex, side_x = side_x, side_z = side_z, side_i = side_i, drops = drops, drop_i = 1, phase = "approach",
-			deadline = tg + APPROACH_LIMIT_MS, next_send = 0, next_look = 0,
+			body_id = body:id(), vertex = vertex, side_x = not tiny and side_x or nil, side_z = side_z, side_i = side_i, drops = drops, drop_i = 1, phase = "approach",
+			deadline = tg + walk_limit(npc, APPROACH_LIMIT_MS, npc:position():distance_to(cp)), next_send = 0, next_look = 0, tiny = tiny,
 		}
 		cdr_bodies.claim(body:id(), id)
-		local bs = db.storage[body:id()]
-		if bs then bs.corpse_already_selected = id end -- vanilla flag (xr_corpse_detection): other NPCs do not pick this body to loot
+		cdr_bodies.reserve_drop(body:id(), drops[1])
+		cdr_bodies.take_loot_flag(body:id(), id) -- vanilla flag (xr_corpse_detection): other NPCs do not pick this body to loot
 		cdr_settings.log("%s (%d) goes to body %d (%s), %d drop points", npc:name(), id, body:id(),
 			body:section(), #drops)
 		return true
@@ -197,6 +918,173 @@ end
 -- Action
 ----------------------------------------------------------------------------------------------------------------------
 class "act_cdr" (action_base)
+local BAD_VERTEX = 4294967295 -- u32(-1)
+
+local width_at = cdr_route.width_at -- walkable width across the way (one copy, in cdr_route)
+
+-- walkable width at the body's chest across ux, uz: width, left part, right part; nil when the chest is unknown or
+-- off the AI map
+local function body_width(cx, cy, cz, ux, uz)
+	if not cx then return end
+	local bv = level.vertex_id(ROUTE_NEXT:set(cx, cy, cz))
+	if not bv or bv >= BAD_VERTEX then return end
+	return width_at(bv, ux, uz)
+end
+
+-- the first spot narrower than ROUTE_WIDTH ahead of the leader along its walking direction ux, uz: width and
+-- distance ahead, or nil; then, for the debug width line, the narrowest sample (width, distance ahead, left part,
+-- right part) and the samples taken. From 1 step ahead: at the NPC's own cell both sides gave that cell (0.7 m, a
+-- false narrow way; runs 20261212-035353 / -042305).
+local function narrow_ahead(npc, ux, uz)
+	local nv = npc:level_vertex_id()
+	if not nv or nv >= BAD_VERTEX then return end
+	local np = level.vertex_position(nv)
+	ROUTE_DIR:set(ux, 0, uz)
+	local min_w, min_d, min_l, min_r, n = nil, nil, nil, nil, 0
+	local d = ROUTE_STEP
+	while d <= ROUTE_AHEAD do
+		local v = level.vertex_in_direction(nv, ROUTE_DIR, d)
+		if not v or v >= BAD_VERTEX then break end
+		local vp = level.vertex_position(v)
+		-- cut short by the AI map (a wall, the edge of the walkable ground: the way bends here): stop, not narrow
+		if (vp.x - np.x) ^ 2 + (vp.z - np.z) ^ 2 < (d - ROUTE_NODE) ^ 2 then break end
+		local w, wl, wr = width_at(v, ux, uz)
+		n = n + 1
+		if not min_w or w < min_w then min_w, min_d, min_l, min_r = w, d, wl, wr end
+		if w < ROUTE_WIDTH then return w, d, min_w, min_d, min_l, min_r, n end
+		d = d + ROUTE_STEP
+	end
+	return nil, nil, min_w, min_d, min_l, min_r, n
+end
+
+-- Debug (settings.debug), team leader once a second: both width checks (Expand 2026-12-12: the pair took the giant
+-- down an alley the old check never flagged; runs 20261212-045907, -051249).
+local function log_widths(job, tg, lag, bw, bl, br, skip, min_w, min_d, min_l, min_r, n)
+	local at_body = bw and sformat("%.1f m (left %.1f, right %.1f)", bw, bl, br) or "unknown"
+	local narrow_s = job.narrow_body_ms and (tg - job.narrow_body_ms) / 1000 or 0
+	local ahead
+	if skip then
+		ahead = "ahead skipped: " .. skip
+	elseif min_w then
+		ahead = sformat("narrowest ahead %.1f m at %.1f m (left %.1f, right %.1f), %d samples", min_w, min_d, min_l,
+			min_r, n)
+	else
+		ahead = "no sample ahead"
+	end
+	cdr_settings.log("team: width at body %s, narrow for %.1f s, body %.1f m from the pair; %s, narrow ahead %d in a row (needs %.1f m, drop point %d)",
+		at_body, narrow_s, lag or -1, ahead, job.narrow_ahead_n or 0, ROUTE_WIDTH, job.drop_i)
+end
+
+-- Time limit of a drag or carry from npos to the current drop point: at the grab, and again at each change of the drop point.
+-- Global, not local: act_cdr:execute is near the 60-upvalue limit.
+function set_drag_limit(npc, job, npos, tg)
+	local dist = npos:distance_to(level.vertex_position(job.drops[job.drop_i]))
+	job.deadline = tg + (job.tiny and walk_limit(npc, DRAG_LIMIT_MS, dist) or time_limit(DRAG_LIMIT_MS, dist, job.speed))
+	if job.team then job.team.deadline = job.deadline end
+end
+
+-- Small body carried in the hand (Expand 2026-12-13, cdr_carry). Phases after the approach: "pickup" (kneels at the body),
+-- "carry" (upright calm walk to the drop point, the body hangs from the right hand), "putdown" (kneels, then lets go).
+-- Globals, not locals: act_cdr:execute is near the 60-upvalue limit.
+local KNEEL_MS = 1500
+local LAY_MS, LOWER_MS = 600, 3000 -- put-down: the hand stays down this long before it lets go; longest wait for the hand
+-- Own kneel state: the motion of vanilla's search_corpse without its callback, which loots the corpse vanilla's corpse
+-- detection had chosen for this NPC, wherever that corpse lies. Added to the state tables at the first pickup.
+local KNEEL = "cdr_kneel"
+local CARRY_REACH = 1.4      -- m flat: the tail farther than this from the kneeling NPC = out of reach (off the AI map)
+
+local function kneel_state()
+	local states, anims = state_lib.states, state_mgr_animation_list and state_mgr_animation_list.animations
+	if not anims then return STANDS[STAND_WALK] or STAND_WALK end -- no table to add the motion to: it stands
+	if not states[KNEEL] then
+		anims[KNEEL] = { prop = { maxidle = 1, sumidle = 1, rnd = 100 }, into = { [0] = { "dinamit_1" } } }
+		states[KNEEL] = { weapon = "strapped", movement = move.stand, mental = anim.danger, bodystate = move.crouch, animation = KNEEL }
+	end
+	return KNEEL
+end
+
+-- A helper called while it was sitting down can keep that posture as a pending one: it walks, but when the kneel motion ends the
+-- state manager carries the posture out, and the NPC sat on the ground for ~11 s with the body (run 20261213-053325).
+local function drop_posture(npc)
+	local st = db.storage[npc:id()]
+	local posture = st and st.state_mgr and st.state_mgr.animstate
+	local left = posture and posture.states and posture.states.target_state
+	if not left then return end
+	posture:set_state(nil)
+	cdr_settings.log("%s (%d) had a posture pending (%s), dropped", npc:name(), npc:id(), tostring(left))
+end
+
+function carry_pickup(npc, st, job, cp, npos, tg)
+	local reach = sqrt((npos.x - cp.x) ^ 2 + (npos.z - cp.z) ^ 2)
+	if reach > CARRY_REACH then return abort(npc, st, sformat("body out of reach (tail %.1f m away)", reach), true) end
+	wait_idle(npc, job, false)
+	job.phase, job.until_ms = "pickup", tg + KNEEL_MS
+	set_drag_limit(npc, job, npos, tg)
+	npc:set_dest_level_vertex_id(npc:level_vertex_id())
+	drop_posture(npc)
+	state_mgr.set_state(npc, kneel_state(), nil, nil, { look_position = vector():set(cp) })
+	cdr_settings.log("%s (%d) kneels to pick up body %d, %.2f m from its tail", npc:name(), npc:id(), job.body_id, npos:distance_to(cp))
+end
+
+-- On to the job's next drop point that no other drag is on the way to (the next one when all the rest are taken). Returns its
+-- vertex, or nil after the last one.
+function next_drop(job)
+	local drops, i = job.drops, job.drop_i + 1
+	local free = i
+	while drops[free] and cdr_bodies.drop_taken(job.body_id, drops[free]) do free = free + 1 end
+	if drops[free] then i = free end
+	job.drop_i = i
+	if drops[i] then cdr_bodies.reserve_drop(job.body_id, drops[i]) end
+	return drops[i]
+end
+
+function carry_step(npc, st, job, body, npos, tg)
+	if job.phase == "pickup" then
+		if tg < job.until_ms then return end
+		local ok, why = cdr_carry.start(npc, body)
+		if not ok then return abort(npc, st, why, true) end
+		job.phase, job.check_ms, job.check_pos, job.next_send = "carry", tg + PROGRESS_MS, vector():set(npos), 0
+		state_mgr.set_state(npc, "walk_noweap")
+		cdr_settings.log("%s (%d) carries body %d", npc:name(), npc:id(), job.body_id)
+	end
+	local ok, why = cdr_carry.steer(job.body_id, npc)
+	if not ok then return abort(npc, st, why, true) end
+	if job.phase == "putdown" then
+		if tg < job.until_ms then return end
+		-- the kneel can begin late (it finishes its step first): let go when the hand has been down for a moment, not from standing
+		-- height (run 20261213-064642); LOWER_MS at most
+		if not job.low_ms and cdr_carry.hand_low(npc) then job.low_ms = tg end
+		if tg < (job.low_ms and job.low_ms + LAY_MS or job.until_ms + LOWER_MS) then return end
+		cdr_settings.log("%s (%d) put down body %d", npc:name(), npc:id(), job.body_id)
+		cdr_bodies.deliver(job.body_id)
+		return end_job(npc, st, false)
+	end
+	local drop = job.drops[job.drop_i]
+	if npos:distance_to(level.vertex_position(drop)) <= ARRIVE_DIST then
+		job.phase, job.until_ms = "putdown", tg + KNEEL_MS
+		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		state_mgr.set_state(npc, kneel_state())
+		cdr_settings.log("%s (%d) kneels to put down body %d", npc:name(), npc:id(), job.body_id)
+		return
+	end
+	if tg >= job.check_ms then
+		job.check_ms = tg + PROGRESS_MS
+		if npos:distance_to(job.check_pos) < PROGRESS_DIST then
+			drop = next_drop(job)
+			if not drop then return abort(npc, st, "no way out", true) end
+			set_drag_limit(npc, job, npos, tg)
+			job.next_send = 0
+		end
+		job.check_pos:set(npos)
+	end
+	if tg >= job.next_send then
+		job.next_send = tg + SEND_MS
+		state_mgr.set_state(npc, "walk_noweap")
+		if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
+		npc:set_dest_level_vertex_id(drop)
+	end
+end
+
 function act_cdr:__init(npc, name, storage) super(nil, name)
 	self.st = storage
 end
@@ -212,14 +1100,69 @@ function act_cdr:initialize()
 	if job then utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging") end
 end
 
+-- Once a second, and at once when it has to stop or may go on: sends the follower to its place beside the leader
+-- (team.gap to the right, a little ahead of it). Too far ahead of the leader (TEAM_LEAD) it goes straight sideways into its
+-- place, or stands there when it is in it. While the leader waits for a stuck body (team.held) it stands too. (Before,
+-- it stood wherever it was: in front of the leader, which then waited for it, so neither moved for 4 s and the body was
+-- pulled into both; runs 20261212-160752 and -163301.) No ground there: a narrower place (TEAM_NARROW). team.place = the
+-- gap it was sent to, false = none, which the leader's wait uses.
+local function follower_send(npc, job, team, npos, mpos, tg)
+	local ux, uz = team.ux, team.uz
+	local ox, oz = npos.x - mpos.x, npos.z - mpos.z
+	local along, right = ox * ux + oz * uz, ox * uz - oz * ux
+	local held = team.held or false
+	local ahead = along > (job.ahead and TEAM_LEAD.go or TEAM_LEAD.stop)
+	if tg < job.next_send and ahead == job.ahead and held == job.held then return end
+	job.next_send, job.ahead, job.held = tg + SEND_MS, ahead, held
+	if held then
+		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		job.stands = true
+		cdr_settings.log("team follower: %.2f m ahead of the leader, %.2f m to its right, stands (body stuck)", along, right)
+		return
+	end
+	local gap = team.gap or TEAM_GAP
+	local fwd = ahead and along or TEAM_AHEAD
+	local near = (along > 0 and along or 0) + TEAM_NEAR
+	local p = job.p or vector()
+	job.p = p
+	local v, place
+	for i = 1, #TEAM_NARROW do
+		place = gap * TEAM_NARROW[i]
+		v = vertex_at(npc, p, mpos.x + ux * fwd + uz * place, mpos.y, mpos.z + uz * fwd - ux * place)
+		if not v and near < fwd then
+			v = vertex_at(npc, p, mpos.x + ux * near + uz * place, mpos.y, mpos.z + uz * near - ux * place)
+		end
+		if v then break end
+	end
+	team.place = v and place or false
+	local sent
+	job.stands = false
+	if ahead and (not v or right >= place - TEAM_WAIT.side) then
+		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		job.stands = true
+		sent = "stands (ahead)"
+	elseif v then
+		npc:set_dest_level_vertex_id(v)
+		local vp = level.vertex_position(v)
+		sent = sformat("%s %.2f m to the right (vertex %.2f m off it)", ahead and "sideways to its place" or "to its point", place,
+			sqrt((vp.x - p.x) ^ 2 + (vp.z - p.z) ^ 2))
+	else
+		npc:set_dest_level_vertex_id(team.goal or team.drops[team.drop_i or 1]) -- the leader's arc, route or drop point
+		sent = "to the leader's goal (no vertex at its point)"
+	end
+	-- debug (session 19: the pair drifted to 0.6 m apart against a gap of 2.3 m, run 20261212-062949)
+	cdr_settings.log("team follower: %.2f m ahead of the leader, %.2f m to its right (gap %.2f), %s", along, right, gap, sent)
+end
+
 function act_cdr:execute()
 	action_base.execute(self)
 	local npc, st = self.object, self.st
 	local job = st.job
 	if not job then return end
+	if job.team and job.team.cancelled then return end -- the evaluator ends this job on its next check
 
 	local tg = time_global()
-	cdr_bodies.touch(npc:id(), tg)
+	if not cdr_bodies.touch(job.body_id, tg) then return abort(npc, st, "another NPC's drag runs", false) end
 
 	local body = level.object_by_id(job.body_id)
 	if not body or body:alive() then return abort(npc, st, "body gone", true) end
@@ -229,39 +1172,160 @@ function act_cdr:execute()
 
 	if job.phase == "approach" then
 		-- grab near the collar once on the drop side (side_x nil: no side point, any side), or at the approach point
-		local cp = cdr_pull.collar_of(body)
+		-- held by the legs: the toes of the member's own foot instead of the collar
+		local cp = job.foot and cdr_pull.toe_of(body, job.foot) or job.tiny and cdr_carry.hold_point(body) or cdr_pull.collar_of(body)
 		local cd = cp and npos:distance_to(cp) or 1e9
-		local near = cd <= GRAB_DIST and (not job.side_x or (npos.x - cp.x) * job.side_x + (npos.z - cp.z) * job.side_z > 0)
-		local arrived = not near and npos:distance_to(level.vertex_position(job.vertex)) <= ARRIVED_DIST
+		local team = job.team
+		local near, arrived
+		if job.foot and cp then
+			local why
+			near, why = at_foot(npc, job, team, cp, npos, tg)
+			if why then return abort(npc, st, why, true) end
+			arrived = false
+		else
+			near = cd <= GRAB_DIST and (not job.side_x or (npos.x - cp.x) * job.side_x + (npos.z - cp.z) * job.side_z > 0)
+			-- a body to be carried: it walks on until the tail is within GRAB_DIST or it stands (0.6 m short of the approach
+			-- point the tail can be out of reach, CARRY_REACH)
+			arrived = not near and (not job.tiny or npc:movement_type() == 2)
+				and npos:distance_to(level.vertex_position(job.vertex)) <= ARRIVED_DIST
+		end
+		if team and team.phase == "drag" and not job.lead then near = true end -- the leader has grabbed: hold on at once
 		local standing = npc:movement_type() == 2 -- eMovementTypeStand
 		if not standing then job.walked = true end
+		-- team: walking STALL_GAIN anywhere counts as progress too; the way to a foot can lead around an anomaly
+		-- field at the same distance (circled ~10 m from the body for 10 s, run 20261212-022201). APPROACH_LIMIT_MS
+		-- still ends an endless detour.
+		local moved = false
+		if team then
+			local mp = job.move_pos
+			if not mp then
+				job.move_pos = vector():set(npos)
+			elseif mp:distance_to_sqr(npos) > STALL_GAIN * STALL_GAIN then
+				mp:set(npos)
+				moved = true
+			end
+		end
 		if not job.best_cd or cd < job.best_cd - STALL_GAIN then
 			job.best_cd, job.best_ms = cd, tg
 		elseif near or arrived then -- at the body: the grab below, never a stall
 			job.best_ms = tg
 		elseif standing and not job.walked then -- still getting up from an animpoint (~9 s, run 143752); standing after
 			job.best_ms = tg                    -- walking counts (turned back and stood for 45 s, run 162821)
+		elseif moved then
+			job.best_ms = tg
 		elseif tg - job.best_ms > STALL_MS then
 			cdr_bodies.mark_no_way(job.body_id, npc:id())
 			return abort(npc, st, sformat("no way to the body (%.1f m away, best %.1f m)", cd, job.best_cd), false)
 		end
-		if arrived and cd > REACH_DIST then
-			-- the ragdoll is not where the NPC could go (bloodsucker: collar ~48 m from the object, runs 095144, 102007)
-			return abort(npc, st, sformat("body out of reach (collar %.1f m away)", cd), true)
+		if team then
+			team.moved_ms = team.moved_ms or {}
+			team.moved_ms[npc:id()] = job.best_ms -- the partner waiting at the body reads it
 		end
+		if arrived and cd > REACH_DIST then
+			-- the ragdoll is not where the NPC could go (bloodsucker: collar ~48 m from the object, runs 095144, 102007).
+			-- Measured flat: a giant's collar lies 1.3-1.7 m up, and a team point beside it gave 2.5 m in 3D (run 20261212-014907).
+			local ch = cp and sqrt((npos.x - cp.x) ^ 2 + (npos.z - cp.z) ^ 2) or cd
+			if ch > REACH_DIST then
+				return abort(npc, st, sformat("body out of reach (collar %.1f m away, %.1f m flat)", cd, ch), true)
+			end
+		end
+		if team and team.ready[npc:id()] and not near and team.phase ~= "drag" then
+			-- it moved off its foot while waiting (2.3 m, run 20261212-212058 #3): no turn round and no grab until it is back
+			team.ready[npc:id()] = nil
+			cdr_settings.log("team: %s (%d) is off its foot again (%.2f m, path type %s, movement %s), walks back", npc:name(), npc:id(), cd,
+				tostring(npc:path_type()), tostring(npc:movement_type()))
+		end
+		if (near or arrived) and team then
+			-- a team grabs when both members are at the body; the leader starts the pull for both, the follower follows
+			team.ready[npc:id()] = true
+			job.wait_ms = job.wait_ms or tg
+			local ready = team.both_joined and team.ready[team.ids[1]] and team.ready[team.ids[2]]
+			local posed = ready and team.phase ~= "drag" and (not cp or pose_step(npc, job, team, body, cp, npos, tg))
+			if job.lead and posed then
+				if team.pose_ms then pose_report(team, tg) end
+				local partner = level.object_by_id(team.ids[1] == npc:id() and team.ids[2] or team.ids[1])
+				if not partner or not partner:alive() then return abort(npc, st, "the other helper is gone", false) end
+				local feet = { team.foot[npc:id()], team.foot[partner:id()] }
+				local ok, why = cdr_pull.start(npc, body, npos.x, npos.y + HAND_HEIGHT, npos.z, partner, feet)
+				if not ok then return abort(npc, st, why, true) end
+				team.phase = "drag"
+				if job.motion and job.pose_fx then
+					team.lift_ms = tg
+					cdr_pull.hold_chest(job.body_id, true)
+				end
+				local s = feet_spacing(body)
+				team.gap = s and math.max(TEAM_GAP_MIN, math.min(TEAM_GAP_MAX, s + 2 * cdr_pull.hand_inset())) or nil
+				cdr_settings.log("team: body %d feet %s m apart across the body, pair gap %.2f m", job.body_id,
+					s and sformat("%.2f", s) or "?", team.gap or TEAM_GAP)
+				-- the wide way (cdr_route): its drop point first and the leader walks its points; else the drop points as
+				-- before with the width checks on. The turn aims along the way.
+				local status, route, di, rwhy = cdr_route.result(job.body_id)
+				cdr_route.cancel(job.body_id)
+				local aim = level.vertex_position(job.drops[job.drop_i])
+				local turn, aim_i = team.turn, nil
+				if status == "done" and route and route[1] and di and job.drops[di] then
+					if di > 1 then table.insert(job.drops, 1, table.remove(job.drops, di)) end -- team.drops: the same table
+					job.drop_i, team.drop_i = 1, 1
+					cdr_bodies.reserve_drop(job.body_id, job.drops[1])
+					job.route, job.route_i = route, 1
+					aim, aim_i = route_aim(route, cdr_pull.chest_of(body) or npos)
+					local cs = feet_aim_cos(body, aim)
+					turn = cs and cs < ALIGN_COS
+					-- after route_aim: the turn aims the middle of the pair
+					local shifted = shift_route(npc, route, (team.gap or TEAM_GAP) / 2,
+						team.from and level.vertex_position(team.from) or npos)
+					cdr_settings.log("team: body %d on the wide way, %d route points (%d shifted left) to drop point %d%s", job.body_id,
+						#route, shifted, di, turn and ", turn first" or "")
+				else
+					cdr_settings.log("team: body %d no wide way (%s): drop points as before, width checks on", job.body_id,
+						status == "running" and "search still running" or tostring(rwhy))
+				end
+				if turn then -- the feet point away from the way: turn the body first
+					local c = cdr_pull.chest_of(body) -- the point hold_chest keeps in place
+					local arc, how
+					if c then arc, how = plan_turn(npc, partner, c, aim, team.gap or TEAM_GAP) end
+					if arc then
+						arc.ms, arc.route_i = tg + (team.lift_ms and LIFT.ms or 0), aim_i and math.min(aim_i, #job.route) -- shift_route took the last one off
+						team.arc = arc
+						cdr_pull.hold_chest(job.body_id, true)
+					end
+					cdr_settings.log("team: body %d %s", job.body_id, arc and ("turns " .. how) or ((how or "no chest point") .. ", straight on"))
+				end
+			elseif ready and team.phase ~= "drag" then
+				return -- turning round, or the follower ready before the leader starts the pull
+			elseif team.phase ~= "drag" then
+				-- the first one there waits TEAM_WAIT_MS, longer while the other is still making progress (a detour)
+				local other = team.ids[1] == npc:id() and team.ids[2] or team.ids[1]
+				local om = team.moved_ms and team.moved_ms[other]
+				if tg - job.wait_ms > TEAM_WAIT_MS and not (om and tg - om < STALL_MS) then
+					return abort(npc, st, "the other helper did not come", false)
+				end
+				wait_at_foot(npc, job, standing)
+				return
+			end
+		end
+		if (near or arrived) and job.tiny then return carry_pickup(npc, st, job, cp, npos, tg) end
 		if near or arrived then
-			local ok, why = cdr_pull.start(npc, body, npos.x, npos.y + HAND_HEIGHT, npos.z)
-			if not ok then return abort(npc, st, why, true) end
+			if not team then
+				local ok, why = cdr_pull.start(npc, body, npos.x, npos.y + HAND_HEIGHT, npos.z)
+				if not ok then return abort(npc, st, why, true) end
+			end
+			wait_idle(npc, job, false)
 			job.phase = "drag"
 			job.heavy = cdr_settings.is_heavy(body)
+			local posing = job.motion -- a team member already plays it (pose_step)
 			choose_gait(npc, job, cdr_settings.get().animation) -- read at the grab: a change applies to the next drag
-			job.deadline = tg + DRAG_LIMIT_MS
+			if posing and posing ~= job.motion then npc:clear_animations() end
+			set_drag_limit(npc, job, npos, tg)
 			job.check_ms = tg + PROGRESS_MS
 			job.next_send = 0
 			job.next_look = 0
 			job.check_pos = vector():set(npos)
-			cdr_settings.log("%s (%d) grabbed body %d: %s, state %s (%s m/s), motion %s", npc:name(), npc:id(), job.body_id,
-				job.heavy and "heavy" or "light", job.state, tostring(job.speed), tostring(job.motion))
+			job.walk_pos = vector():set(npos) -- team leader: its spot at the last width check (walking direction)
+			job.narrow_body_ms, job.narrow_ahead_n = nil, 0
+			cdr_settings.log("%s (%d) grabbed body %d: %s, state %s (%s m/s), motion %s%s", npc:name(), npc:id(), job.body_id,
+				job.heavy and "heavy" or "light", job.state, tostring(job.speed), tostring(job.motion),
+				team and (job.lead and ", team leader" or ", team follower") or "")
 			if cdr_settings.get().debug then -- does the way to the drop point lead over the body? (cos > 0: body ahead)
 				local bp, dp = body:position(), level.vertex_position(job.drops[job.drop_i])
 				local bx, bz, ex, ez = bp.x - npos.x, bp.z - npos.z, dp.x - npos.x, dp.z - npos.z
@@ -277,7 +1341,11 @@ function act_cdr:execute()
 			end
 		elseif tg >= job.next_send then
 			job.next_send = tg + SEND_MS
+			wait_idle(npc, job, false) -- the body moved away from it
 			state_mgr.set_state(npc, "walk_noweap") -- an NPC under another scheme (walker) keeps standing otherwise
+			-- a walker NPC's path type turned to patrol mid-approach and it walked its patrol away from the body
+			-- (path 2 in the approach lines, run 20261212-022201 #2)
+			if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
 			local to = utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging")
 			if cdr_settings.get().debug then
 				cdr_settings.log("approach: %.2f m to the collar, dest vertex %s (approach vertex %s, %.2f m from the collar, %s), npc vertex %s",
@@ -295,32 +1363,224 @@ function act_cdr:execute()
 		return
 	end
 
-	local drop = job.drops[job.drop_i]
-	local dpos = level.vertex_position(drop)
-	local dx, dz = dpos.x - npos.x, dpos.z - npos.z
-	local len = sqrt(dx * dx + dz * dz)
-	if len <= ARRIVE_DIST then
-		cdr_settings.log("%s (%d) dropped body %d", npc:name(), npc:id(), job.body_id)
-		return end_job(npc, st, false)
+	if job.tiny then return carry_step(npc, st, job, body, npos, tg) end
+
+	local team = job.team
+	local mate = team and level.object_by_id(team.ids[1] == npc:id() and team.ids[2] or team.ids[1])
+	if team and not mate then return abort(npc, st, "the other helper is gone", false) end
+	local mpos = mate and mate:position()
+	if mpos and (mpos.x - npos.x) ^ 2 + (mpos.z - npos.z) ^ 2 > TEAM_BREAK * TEAM_BREAK then
+		return abort(npc, st, "the helpers drifted apart", false)
 	end
 
-	if tg >= job.next_send then
-		job.next_send = tg + SEND_MS
-		npc:set_dest_level_vertex_id(drop)
+	if team and team.lift_ms and job.pose_fx then
+		local lifting, why = lift_step(npc, job, team, tg)
+		if why then return abort(npc, st, why, true) end
+		if lifting then return end
 	end
-	if tg >= job.next_look then
-		job.next_look = tg + LOOK_MS
-		if job.motion then
-			state_mgr.set_state(npc, job.state)
-		else
-			state_mgr.set_state(npc, job.state, nil, nil, { look_position = body:position() }) -- the body keeps facing the sight target (engine test 2026-12-10)
+
+	local dx, dz, len
+	if team and team.arc and not job.lead then
+		-- follower while the pair turns the body: its own point on the circle
+		local arc = team.arc
+		local v = arc.follow[arc.i]
+		if tg >= job.next_send or job.arc_i ~= arc.i then
+			job.next_send, job.arc_i = tg + SEND_MS, arc.i
+			local stands = turn_waits(arc, false, npos, mpos)
+			job.stands = stands
+			npc:set_dest_level_vertex_id(stands and npc:level_vertex_id() or v)
+			cdr_settings.log("team turn: point %d of %d, leader %.2f m, follower %.2f m off%s", arc.i, arc.n,
+				flat_to(arc.lead[arc.i], mpos), flat_to(v, npos), stands and ", follower waits" or "")
+		end
+		dx, dz, len = turn_dir(arc, npos)
+		job.check_ms = tg + PROGRESS_MS
+	elseif team and not job.lead then
+		if job.arc_i then job.arc_i, job.next_send = nil, 0 end -- the turn is over
+		-- follower: beside the leader, a little ahead of it along the leader's path; stands while ahead of the leader
+		if not team.ux then return end -- the leader has not steered yet
+		local ux, uz = team.ux, team.uz
+		dx, dz, len = ux, uz, 1
+		follower_send(npc, job, team, npos, mpos, tg)
+		job.check_ms = tg + PROGRESS_MS -- the leader checks the progress
+		if job.state ~= team.state then -- the leader changed its gait (its model lacked the motion)
+			if job.motion then npc:clear_animations() end
+			choose_gait(npc, job, job.motion ~= nil)
+			job.next_look = 0
+		end
+	else
+		local drop = job.drops[job.drop_i]
+		-- team turn: the arc points first, then the drop point
+		local turning = team and team.arc and turn_step(job, npos, mpos, tg)
+		-- the wide way: its points one after another; the drag ends at the last one, short of the drop point
+		local routed = not turning and job.route and job.route_i <= #job.route
+		if routed then
+			local rp = level.vertex_position(job.route[job.route_i])
+			local switched
+			if job.route_i < #job.route and (rp.x - npos.x) ^ 2 + (rp.z - npos.z) ^ 2 <= ROUTE_REACH * ROUTE_REACH then
+				job.route_i = job.route_i + 1
+				job.next_send = 0
+				switched = true
+			end
+			-- the end of the way: no last turn toward the drop point (shift_route)
+			local dp = level.vertex_position(drop)
+			local mid = sqrt((dp.x - (npos.x + mpos.x) / 2) ^ 2 + (dp.z - (npos.z + mpos.z) / 2) ^ 2)
+			local off = job.route_i == #job.route and flat_to(job.route[job.route_i], npos)
+			-- at the change to the last point, or close to it when the turn already aimed at it
+			if off and not job.end_set and team.ux and (switched or off <= ROUTE_REACH) then
+				straight_end(npc, job, npos, off)
+			end
+			if off and job.end_ux then -- along the kept heading: the cell can lie a little to the side
+				local ep = level.vertex_position(job.route[job.route_i])
+				off = (ep.x - npos.x) * job.end_ux + (ep.z - npos.z) * job.end_uz
+			end
+			if mid <= ARRIVE_DIST or off and off <= ROUTE_END then
+				cdr_settings.log("team: end of the wide way at point %d of %d, middle of the pair %.2f m from drop point %d",
+					job.route_i, #job.route, mid, job.drop_i)
+				cdr_settings.log("%s (%d) dropped body %d", npc:name(), npc:id(), job.body_id)
+				cdr_bodies.deliver(job.body_id)
+				return end_job(npc, st, false)
+			end
+		end
+		local goal = turning and team.arc.lead[team.arc.i] or routed and job.route[job.route_i] or drop
+		local dpos = level.vertex_position(goal)
+		dx, dz = dpos.x - npos.x, dpos.z - npos.z
+		len = sqrt(dx * dx + dz * dz)
+		if not turning and goal == drop and len <= ARRIVE_DIST then
+			cdr_settings.log("%s (%d) dropped body %d", npc:name(), npc:id(), job.body_id)
+			cdr_bodies.deliver(job.body_id)
+			return end_job(npc, st, false)
+		end
+		if len < 0.1 then dx, dz, len = job.side_x or 1, job.side_z or 0, 1 end -- on the point: keep a direction
+		if turning then dx, dz, len = turn_dir(team.arc, npos) end
+		if routed and job.end_ux then dx, dz, len = job.end_ux, job.end_uz, 1 end -- the last leg (straight_end)
+		if team then team.ux, team.uz, team.drop_i, team.goal = dx / len, dz / len, job.drop_i, goal end
+
+		if tg >= job.next_send then
+			job.next_send = tg + SEND_MS
+			local hold = false
+			if team then
+				-- the body stuck behind (a gap too narrow for it, a fence post): both stand, then let go
+				local lag, cx, cy, cz = cdr_pull.team_lag(job.body_id)
+				if lag and not turning and (lag > LAG_STOP or (job.lag_ms and lag > LAG_GO)) then
+					if not job.lag_ms then
+						job.lag_ms = tg
+						cdr_settings.log("team: body %d %.1f m from the pair, both stop", job.body_id, lag)
+						cdr_pull.lag_report(job.body_id)
+					end
+					if tg - job.lag_ms > LAG_WAIT_MS then
+						return abort(npc, st, sformat("body stuck %.1f m from the pair", lag), true)
+					end
+					hold = true
+				elseif job.lag_ms then
+					job.lag_ms = nil
+					cdr_settings.log("team: body %d caught up (%.1f m from the pair)", job.body_id, lag or -1)
+				end
+				-- a way too narrow for the giant, at the body or ahead: the next drop point (a new path to it)
+				local debug = cdr_settings.get().debug
+				if not turning and not routed and tg >= (job.route_ms or 0) then
+					-- walking direction: the leader's move since the last check; standing: toward its goal
+					if not job.walk_pos then job.walk_pos, job.narrow_ahead_n = vector():set(npos), 0 end
+					local wx, wz = npos.x - job.walk_pos.x, npos.z - job.walk_pos.z
+					local moved = sqrt(wx * wx + wz * wz)
+					job.walk_pos:set(npos)
+					local ux, uz = dx / len, dz / len
+					if moved >= ROUTE_WALK_MIN then ux, uz = wx / moved, wz / moved end
+					local bw, bl, br = body_width(cx, cy, cz, ux, uz)
+					if bw and bw < ROUTE_WIDTH then
+						job.narrow_body_ms = job.narrow_body_ms or tg
+					else
+						job.narrow_body_ms = nil
+					end
+					local skip = hold and "both stopped" or moved < ROUTE_WALK_MIN and "not walking" or nil
+					local w, ahead, min_w, min_d, min_l, min_r, n
+					if not skip then
+						w, ahead, min_w, min_d, min_l, min_r, n = narrow_ahead(npc, ux, uz)
+						job.narrow_ahead_n = w and job.narrow_ahead_n + 1 or 0
+					end
+					if debug then log_widths(job, tg, lag, bw, bl, br, skip, min_w, min_d, min_l, min_r, n) end
+					local why
+					if job.narrow_body_ms and tg - job.narrow_body_ms >= ROUTE_BODY_MS then
+						why = sformat("body in a way %.1f m wide for %.1f s", bw, (tg - job.narrow_body_ms) / 1000)
+					elseif job.narrow_ahead_n >= ROUTE_AHEAD_N then
+						why = sformat("way %.1f m wide %.1f m ahead", w, ahead)
+					end
+					if why then
+						cdr_settings.log("team: %s toward drop point %d (needs %.1f m), next drop point", why, job.drop_i,
+							ROUTE_WIDTH)
+						drop = next_drop(job)
+						if not drop then return abort(npc, st, "no way out wide enough for the body", true) end
+						set_drag_limit(npc, job, npos, tg)
+						job.route_ms = tg + ROUTE_SETTLE_MS
+						team.drop_i = job.drop_i
+						job.narrow_body_ms, job.narrow_ahead_n = nil, 0
+					end
+				elseif debug then
+					log_widths(job, tg, lag, nil, nil, nil, turning and "turning" or routed and "on the wide way" or "new path settling")
+				end
+			end
+			-- team leader: stands while the follower is behind along the path (no progress check meanwhile); also, for at
+			-- most TEAM_WAIT.max_ms, while it is out of its place (behind or short of the gap to the right); the cap
+			-- starts again whenever the follower got TEAM_WAIT.closer nearer its place
+			local wait = false
+			if turning then -- turn_step watches the progress of both
+				wait = mpos and turn_waits(team.arc, true, npos, mpos)
+				if wait then cdr_settings.log("team turn: leader waits at point %d of %d", team.arc.i, team.arc.n) end
+				job.check_ms = tg + PROGRESS_MS
+				job.check_pos:set(npos)
+			elseif mpos then
+				local ox, oz = mpos.x - npos.x, mpos.z - npos.z
+				local along, right = (ox * dx + oz * dz) / len, (ox * dz - oz * dx) / len
+				local gap = team.place or team.gap or TEAM_GAP
+				local short = team.place == false and 0 or gap - right -- no ground beside the leader: no use waiting for it
+				wait = along < -TEAM_LAG
+				if along < -TEAM_WAIT.back or short > TEAM_WAIT.side then
+					-- how far it is from its place: behind + short of the gap
+					local off = (along < 0 and -along or 0) + (short > 0 and short or 0)
+					if not job.out_ms then
+						job.out_ms, job.out_off, job.out_go = tg, off, nil
+						cdr_settings.log("team: leader waits, follower %.2f m behind, %.2f m to the right (gap %.2f)", -along, right,
+							gap)
+					elseif off < job.out_off - TEAM_WAIT.closer then
+						if job.out_go then
+							cdr_settings.log("team: leader waits again, follower %.2f m nearer its place (%.2f m off)",
+								job.out_off - off, off)
+						end
+						job.out_ms, job.out_off, job.out_go = tg, off, nil
+					end
+					if tg - job.out_ms < TEAM_WAIT.max_ms then
+						wait = true
+					elseif not job.out_go then
+						job.out_go = true
+						cdr_settings.log("team: leader goes on, follower still %.2f m off its place after %.1f s", off,
+							TEAM_WAIT.max_ms / 1000)
+					end
+				else
+					job.out_ms = nil
+				end
+			end
+			job.stands = hold or wait
+			if team then team.held = hold end
+			if job.stands then
+				npc:set_dest_level_vertex_id(npc:level_vertex_id())
+				job.check_ms = tg + PROGRESS_MS
+				job.check_pos:set(npos)
+			else
+				npc:set_dest_level_vertex_id(goal)
+			end
 		end
 	end
+	look_step(npc, job, body, npos, dx / len, dz / len, tg)
 	if tg >= job.check_ms then
 		job.check_ms = tg + PROGRESS_MS
-		if npos:distance_to(job.check_pos) < PROGRESS_DIST then
-			job.drop_i = job.drop_i + 1
-			if not job.drops[job.drop_i] then return abort(npc, st, "no way out", true) end
+		if npos:distance_to(job.check_pos) < PROGRESS_DIST and job.route then
+			-- stuck on the wide way: give it up, the drop points as before (width checks on)
+			cdr_settings.log("team: body %d stuck on the wide way at point %d of %d, drop points as before", job.body_id,
+				job.route_i, #job.route)
+			job.route = nil
+			job.next_send = 0
+		elseif npos:distance_to(job.check_pos) < PROGRESS_DIST then
+			if not next_drop(job) then return abort(npc, st, "no way out", true) end
+			set_drag_limit(npc, job, npos, tg)
 			job.next_send = 0
 		end
 		job.check_pos:set(npos)
@@ -336,7 +1596,7 @@ function act_cdr:execute()
 				npc:get_visual_name(), job.state)
 		end
 	end
-	local ok, why = cdr_pull.steer(npc, dx / len, dz / len, job.motion ~= nil) -- the pull itself runs every frame in cdr_pull
+	local ok, why = cdr_pull.steer(job.body_id, npc, dx / len, dz / len, job.motion ~= nil) -- the pull itself runs every frame in cdr_pull
 	if not ok then return abort(npc, st, why, true) end
 end
 
@@ -349,12 +1609,21 @@ function act_cdr:finalize()
 			local parts = {}
 			local ev = { enemy = stalker_ids.property_enemy, danger = stalker_ids.property_danger, wounded = xr_evaluators_id.wounded_exist,
 				meet = xr_evaluators_id.stohe_meet_base + 1, abuse = xr_evaluators_id.abuse_base, corpse = xr_evaluators_id.corpse_exist,
-				alife = xr_actions_id.alife, items = stalker_ids.property_items }
+				alife = xr_actions_id.alife, items = stalker_ids.property_items, wounded_self = xr_evaluators_id.sidor_wounded_base }
 			for k, id in pairs(ev) do
 				local ok, r = pcall(function() return m:evaluator(id):evaluate() end)
 				parts[#parts + 1] = k .. "=" .. tostring(ok and r)
 			end
 			local okc, cur = pcall(function() return m:current_action_id() end)
+			-- the gather evaluator picks an item when it is asked, so only a choice it has already made is asked about
+			local storage = db.storage[self.object:id()]
+			local gather = storage and storage.gather_items and storage.gather_items.selected_id
+			if gather then
+				local ok, r = pcall(function() return m:evaluator(xr_gather_items.evaid):evaluate() end)
+				parts[#parts + 1] = sformat("gather=%s (item %s)", tostring(ok and r), tostring(gather))
+			else
+				parts[#parts + 1] = "gather=false"
+			end
 			cdr_settings.log("takeover state: action %s, %s", tostring(okc and cur), table.concat(parts, " "))
 		end
 		cdr_settings.warn("%s (%d) lost the drag of body %s: another action took over (phase %s)", self.object:name(),
