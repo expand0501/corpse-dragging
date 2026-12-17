@@ -257,8 +257,7 @@ end
 local function wait_at_foot(npc, job, standing)
 	if npc:path_type() ~= game_object.level_path then
 		cdr_settings.log("team: %s (%d) waits with path type %s, set back", npc:name(), npc:id(), tostring(npc:path_type()))
-		npc:set_path_type(game_object.level_path)
-		npc:set_dest_level_vertex_id(job.vertex)
+		send_to(npc, job.vertex)
 	end
 	if standing then wait_idle(npc, job, true) end
 end
@@ -316,16 +315,15 @@ local function pose_step(npc, job, team, body, foot, npos, tg)
 		team.pose[id] = own
 		wait_idle(npc, job, false)
 		job.heavy = cdr_settings.is_heavy(body)
-		choose_gait(npc, job, cdr_settings.get().animation)
-		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		choose_gait(npc, job, true) -- a team always has the motion (cdr_bodies needs_team); a change applies to the next drag
+		send_to(npc, npc:level_vertex_id())
 		job.pose_p, job.pose_look, job.pose_next = vector(), 0, 0
 	end
 	if tg >= job.pose_next then
 		job.pose_next = tg + POSE.step_ms
 		if npc:path_type() ~= game_object.level_path then -- as in wait_at_foot: it would walk its patrol away from the foot
 			cdr_settings.log("team: %s (%d) in the pose with path type %s, set back", npc:name(), id, tostring(npc:path_type()))
-			npc:set_path_type(game_object.level_path)
-			npc:set_dest_level_vertex_id(npc:level_vertex_id())
+			send_to(npc, npc:level_vertex_id())
 		end
 		local side = job.lead and 1 or -1
 		local ax, az = job.side_x, job.side_z
@@ -336,7 +334,7 @@ local function pose_step(npc, job, team, body, foot, npos, tg)
 			local s = fx * az - fz * ax >= 0 and 1 or -1
 			fx, fz = (ax + az * s) * POSE.max_off, (az - ax * s) * POSE.max_off
 		end
-		if not job.motion then -- animation off: it drags walking backward, facing the body
+		if not job.motion then -- no motion: it drags walking backward, facing the body
 			own.ok = true
 		elseif tg >= job.pose_look then
 			job.pose_look = tg + LOOK_MS
@@ -350,7 +348,7 @@ local function pose_step(npc, job, team, body, foot, npos, tg)
 		if job.motion and own.cs >= POSE.cos then
 			if npc:animation_count() == 0 then
 				npc:add_animation(job.motion, true, false)
-				if npc:animation_count() == 0 then own.ok = true end -- the model lacks the motion: the drag phase handles it
+				if npc:animation_count() == 0 then own.ok, job.no_motion = true, true end -- the model lacks the motion (no_motion)
 			end
 			own.off, own.up = cdr_pull.hand_off(npc, side, foot)
 			if own.off and own.off <= POSE.hand and not own.ok then own.ok, own.ms = true, tg - team.pose_ms end
@@ -788,7 +786,22 @@ local function team_join(npc, st, smart, body, team, tg)
 	end
 	if not team.drops then
 		local a, b = level.object_by_id(team.ids[1]), level.object_by_id(team.ids[2])
-		local drops = a and b and cdr_bodies.drop_vertices(npc, smart, body:position(), body:id())
+		local drops = a and b and cdr_bodies.drop_vertices(a, smart, body:position(), body_id, b)
+		-- a member that may not leave the camp is kept off this body, which stays free for another pair; when each may leave
+		-- but not to the same points, the one with fewer points of its own is kept off (else the same pair is called again)
+		local limited, own = false, drops and not drops[1] and {}
+		for i = 1, own and 2 or 0 do
+			local m = i == 1 and a or b
+			own[i] = #cdr_bodies.drop_vertices(m, smart, body:position(), body_id)
+			if own[i] == 0 then
+				cdr_bodies.mark_no_way(body_id, m:id())
+				limited = true
+			end
+		end
+		if own and not limited then
+			cdr_bodies.mark_no_way(body_id, (own[1] < own[2] and a or b):id())
+			limited = true
+		end
 		local cp = drops and drops[1] and cdr_pull.collar_of(body)
 		local why = not (a and b) and "a member is offline" or not drops[1] and "no drop point" or not cp and "no collar point"
 		if not why then
@@ -798,7 +811,7 @@ local function team_join(npc, st, smart, body, team, tg)
 		if why then
 			cdr_settings.warn("team for body %d (%s) given up: %s", body_id, body:section(), why)
 			cdr_bodies.cancel_team(team, why)
-			cdr_bodies.skip_failed(body_id)
+			if not limited then cdr_bodies.skip_failed(body_id) end
 			cdr_bodies.finish(body_id)
 			return false
 		end
@@ -844,15 +857,21 @@ function eva_cdr:evaluate()
 			end_job(npc, st, false)
 			return false
 		end
+		if not cdr_settings.get().enabled then -- switched off in MCM: the body is dropped, as the hint says
+			cdr_settings.warn("%s (%d) stopped dragging body %s: mod switched off", npc:name(), npc:id(), tostring(job.body_id))
+			end_job(npc, st, false, "mod switched off")
+			return false
+		end
 		-- a team in the drag shares one limit: the leader renews it when it changes the drop point
 		local deadline = job.phase ~= "approach" and job.team and job.team.deadline or job.deadline
 		if cdr_bodies.may_work(npc) and tg <= deadline then return true end
 		-- an approach that ran out of time (the NPC stood still, so the stall check never fired): another helper gets the
 		-- body, this NPC is not sent to it again at once
 		if tg > deadline and job.phase == "approach" then cdr_bodies.mark_no_way(job.body_id, npc:id()) end
-		local why = tg > deadline and "time limit" or "interrupted (enemy, danger, wound or surge)"
+		local why = tg > deadline and "time limit" or "interrupted (enemy, danger, wound, surge or recruited)"
 		cdr_settings.warn("%s (%d) stopped dragging body %s: %s", npc:name(), npc:id(), tostring(job.body_id), why)
-		end_job(npc, st, false, why)
+		-- a drag or carry out of time: the body rests like after any other failed one
+		end_job(npc, st, tg > deadline and job.phase ~= "approach", why)
 		return false
 	end
 
@@ -870,8 +889,10 @@ function eva_cdr:evaluate()
 	if not body then return false end
 	if team then return team_join(npc, st, smart, body, team, tg) end
 	local drops = cdr_bodies.drop_vertices(npc, smart, body:position(), body:id())
-	if #drops == 0 then
-		cdr_bodies.skip_failed(body:id())
+	if #drops == 0 then -- this NPC's own zone limits: another helper may still take the body
+		cdr_settings.log("%s (%d) has no drop point it may go to for body %d (kept in [%s])", npc:name(), id, body:id(), tostring(npc:out_restrictions()))
+		cdr_bodies.mark_no_way(body:id(), id)
+		cdr_bodies.release(body:id(), id)
 	elseif cdr_bodies.try_begin(body:id(), tg) then
 		-- approach point: beside the collar toward the first drop point, when that spot is on the AI map and reachable
 		-- (a small body: beside its tail, cdr_carry, on the NPC's own side: it is lifted, so the way out does not matter)
@@ -983,6 +1004,31 @@ function set_drag_limit(npc, job, npos, tg)
 	if job.team then job.team.deadline = job.deadline end
 end
 
+-- Sends a dragger or carrier to an AI map cell. Its path type can turn to patrol under another scheme's control (act_cdr:initialize):
+-- the engine then ignores the cell and the NPC walks back to its post. Global for the same reason.
+function send_to(npc, vertex)
+	if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
+	npc:set_dest_level_vertex_id(vertex)
+end
+
+-- The model lacks the drag motion (the engine logged it). One dragger: the animation-off gait, the drag goes on. A team: the foot
+-- this member holds is pulled only toward the motion's hand (cdr_pull target, with_reach), so the team ends, not failed, and this
+-- NPC is kept off the body: the next pair is formed without it. Returns true when the job ended. Global: act_cdr:execute is near
+-- the 60-upvalue limit.
+function no_motion(npc, st, job)
+	local missing = job.motion
+	if job.team then
+		cdr_bodies.mark_no_way(job.body_id, npc:id())
+		abort(npc, st, sformat("no motion %s (model %s), a team needs it", tostring(missing), npc:get_visual_name()), false)
+		return true
+	end
+	choose_gait(npc, job, false)
+	job.next_look = 0
+	cdr_settings.warn("%s (%d) has no motion %s (model %s): backward walk, state %s", npc:name(), npc:id(), tostring(missing),
+		npc:get_visual_name(), job.state)
+	return false
+end
+
 -- Small body carried in the hand (Expand 2026-12-13, cdr_carry). Phases after the approach: "pickup" (kneels at the body),
 -- "carry" (upright calm walk to the drop point, the body hangs from the right hand), "putdown" (kneels, then lets go).
 -- Globals, not locals: act_cdr:execute is near the 60-upvalue limit.
@@ -1020,7 +1066,7 @@ function carry_pickup(npc, st, job, cp, npos, tg)
 	wait_idle(npc, job, false)
 	job.phase, job.until_ms = "pickup", tg + KNEEL_MS
 	set_drag_limit(npc, job, npos, tg)
-	npc:set_dest_level_vertex_id(npc:level_vertex_id())
+	send_to(npc, npc:level_vertex_id())
 	drop_posture(npc)
 	state_mgr.set_state(npc, kneel_state(), nil, nil, { look_position = vector():set(cp) })
 	cdr_settings.log("%s (%d) kneels to pick up body %d, %.2f m from its tail", npc:name(), npc:id(), job.body_id, npos:distance_to(cp))
@@ -1062,7 +1108,7 @@ function carry_step(npc, st, job, body, npos, tg)
 	local drop = job.drops[job.drop_i]
 	if npos:distance_to(level.vertex_position(drop)) <= ARRIVE_DIST then
 		job.phase, job.until_ms = "putdown", tg + KNEEL_MS
-		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		send_to(npc, npc:level_vertex_id())
 		state_mgr.set_state(npc, kneel_state())
 		cdr_settings.log("%s (%d) kneels to put down body %d", npc:name(), npc:id(), job.body_id)
 		return
@@ -1080,8 +1126,7 @@ function carry_step(npc, st, job, body, npos, tg)
 	if tg >= job.next_send then
 		job.next_send = tg + SEND_MS
 		state_mgr.set_state(npc, "walk_noweap")
-		if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
-		npc:set_dest_level_vertex_id(drop)
+		send_to(npc, drop)
 	end
 end
 
@@ -1095,6 +1140,11 @@ function act_cdr:initialize()
 	npc:set_desired_position()
 	npc:set_desired_direction()
 	npc:set_path_type(game_object.level_path)
+	-- The wait timer of the scheme it comes from (a walker standing at its point, move_mgr time_callback) stays in the state manager when
+	-- a new state brings none; run out, it set the NPC back on its patrol path (runs 20261213-121238, 20261217-134525). The walker
+	-- scheme sets a new one when it takes over again.
+	local stor = db.storage[npc:id()]
+	if stor and stor.state_mgr then stor.state_mgr.callback = nil end
 	state_mgr.set_state(npc, "walk_noweap")
 	local job = self.st.job
 	if job then utils_obj.send_to_nearest_accessible_vertex(npc, job.vertex, "corpse_dragging") end
@@ -1115,7 +1165,7 @@ local function follower_send(npc, job, team, npos, mpos, tg)
 	if tg < job.next_send and ahead == job.ahead and held == job.held then return end
 	job.next_send, job.ahead, job.held = tg + SEND_MS, ahead, held
 	if held then
-		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		send_to(npc, npc:level_vertex_id())
 		job.stands = true
 		cdr_settings.log("team follower: %.2f m ahead of the leader, %.2f m to its right, stands (body stuck)", along, right)
 		return
@@ -1138,16 +1188,16 @@ local function follower_send(npc, job, team, npos, mpos, tg)
 	local sent
 	job.stands = false
 	if ahead and (not v or right >= place - TEAM_WAIT.side) then
-		npc:set_dest_level_vertex_id(npc:level_vertex_id())
+		send_to(npc, npc:level_vertex_id())
 		job.stands = true
 		sent = "stands (ahead)"
 	elseif v then
-		npc:set_dest_level_vertex_id(v)
+		send_to(npc, v)
 		local vp = level.vertex_position(v)
 		sent = sformat("%s %.2f m to the right (vertex %.2f m off it)", ahead and "sideways to its place" or "to its point", place,
 			sqrt((vp.x - p.x) ^ 2 + (vp.z - p.z) ^ 2))
 	else
-		npc:set_dest_level_vertex_id(team.goal or team.drops[team.drop_i or 1]) -- the leader's arc, route or drop point
+		send_to(npc, team.goal or team.drops[team.drop_i or 1]) -- the leader's arc, route or drop point
 		sent = "to the leader's goal (no vertex at its point)"
 	end
 	-- debug (session 19: the pair drifted to 0.6 m apart against a gap of 2.3 m, run 20261212-062949)
@@ -1241,6 +1291,7 @@ function act_cdr:execute()
 			job.wait_ms = job.wait_ms or tg
 			local ready = team.both_joined and team.ready[team.ids[1]] and team.ready[team.ids[2]]
 			local posed = ready and team.phase ~= "drag" and (not cp or pose_step(npc, job, team, body, cp, npos, tg))
+			if job.no_motion and no_motion(npc, st, job) then return end
 			if job.lead and posed then
 				if team.pose_ms then pose_report(team, tg) end
 				local partner = level.object_by_id(team.ids[1] == npc:id() and team.ids[2] or team.ids[1])
@@ -1314,7 +1365,7 @@ function act_cdr:execute()
 			job.phase = "drag"
 			job.heavy = cdr_settings.is_heavy(body)
 			local posing = job.motion -- a team member already plays it (pose_step)
-			choose_gait(npc, job, cdr_settings.get().animation) -- read at the grab: a change applies to the next drag
+			choose_gait(npc, job, team and true or cdr_settings.get().animation) -- read at the grab: a change applies to the next drag
 			if posing and posing ~= job.motion then npc:clear_animations() end
 			set_drag_limit(npc, job, npos, tg)
 			job.check_ms = tg + PROGRESS_MS
@@ -1388,7 +1439,7 @@ function act_cdr:execute()
 			job.next_send, job.arc_i = tg + SEND_MS, arc.i
 			local stands = turn_waits(arc, false, npos, mpos)
 			job.stands = stands
-			npc:set_dest_level_vertex_id(stands and npc:level_vertex_id() or v)
+			send_to(npc, stands and npc:level_vertex_id() or v)
 			cdr_settings.log("team turn: point %d of %d, leader %.2f m, follower %.2f m off%s", arc.i, arc.n,
 				flat_to(arc.lead[arc.i], mpos), flat_to(v, npos), stands and ", follower waits" or "")
 		end
@@ -1561,11 +1612,11 @@ function act_cdr:execute()
 			job.stands = hold or wait
 			if team then team.held = hold end
 			if job.stands then
-				npc:set_dest_level_vertex_id(npc:level_vertex_id())
+				send_to(npc, npc:level_vertex_id())
 				job.check_ms = tg + PROGRESS_MS
 				job.check_pos:set(npos)
 			else
-				npc:set_dest_level_vertex_id(goal)
+				send_to(npc, goal)
 			end
 		end
 	end
@@ -1588,13 +1639,7 @@ function act_cdr:execute()
 
 	if job.motion and npc:animation_count() == 0 then -- the motion is one cycle: restart it
 		npc:add_animation(job.motion, true, false)
-		if npc:animation_count() == 0 then -- the model lacks the motion (the engine logged it): animation-off gait
-			local missing = job.motion
-			choose_gait(npc, job, false)
-			job.next_look = 0
-			cdr_settings.warn("%s (%d) has no motion %s (model %s): backward walk, state %s", npc:name(), npc:id(), missing,
-				npc:get_visual_name(), job.state)
-		end
+		if npc:animation_count() == 0 and no_motion(npc, st, job) then return end -- the model lacks the motion
 	end
 	local ok, why = cdr_pull.steer(job.body_id, npc, dx / len, dz / len, job.motion ~= nil) -- the pull itself runs every frame in cdr_pull
 	if not ok then return abort(npc, st, why, true) end

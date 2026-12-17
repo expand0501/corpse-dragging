@@ -30,7 +30,7 @@
 		<text>Wait before dragging a body with loot (s)</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_delay_desc">
-		<text>How long a body that still has items in it waits before anyone drags it. Counted from its death, or from the moment you close its loot window. Empty bodies are dragged without waiting. 0 = no wait.</text>
+		<text>How long a body that still has items in it, or a mutant not skinned yet, waits before anyone drags it. Counted from its death, or from the moment you close its loot window. Empty and skinned bodies are dragged without waiting. 0 = no wait.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance">
 		<text>Drop distance outside the camp (m)</text>
@@ -60,7 +60,7 @@
 		<text>Two NPCs drag a pseudogiant</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_team_giant_desc">
-		<text>On: a dead pseudogiant is dragged by two NPCs together, each holding one hind leg. It waits until two NPCs of the camp are free at the same time; nobody is held back meanwhile, so in a small camp it may stay where it lies. Off: one NPC drags it, like every other body. Applies to the next drag.</text>
+		<text>On: a dead pseudogiant is dragged by two NPCs together, each holding one hind leg. It waits until two NPCs of the camp are free at the same time; nobody is held back meanwhile, so in a small camp it may stay where it lies. Off: one NPC drags it, like every other body. With the drag animation off, one NPC drags it too. Applies to the next drag.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_strength">
 		<text>Pull strength</text>

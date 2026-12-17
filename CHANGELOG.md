@@ -9,11 +9,25 @@
 - Bodies that were already dead when the save was loaded are taken out too.
 - A mutant whose skinning window you have open is left alone, like a stalker's body with its loot window open.
 - A body dropped at its drop point is not picked up again by a neighbouring camp until the next load.
+- A mutant that was not skinned yet now waits like a body with loot (60 s by default), so there is time to butcher it. A skinned one is taken after 5 s.
+- With the drag animation off, one NPC drags a pseudogiant, also with "Two NPCs drag a pseudogiant" on.
+- Bodies that carry a quest item are never moved.
+- Fix: switching the mod off in MCM now drops a body that is being dragged.
+- Fix: an NPC whose model lacks the drag animation no longer joins a pair for a pseudogiant (the pair could not hold the body); another pair is called.
+- An NPC you recruit while it drags a body lets go of it.
+- Fix: an NPC that had been standing at its post could turn back to it in the middle of a drag.
+- Fix: the wait for a partly skinned mutant did not always start again after you had its skinning window open.
+- Fix: a mutant living in the camp could be called as a helper; it never came and the body waited longer.
 - Fix: an NPC that was gathering an item or helping a wounded one could be chosen, then end another NPC's drag when it got going.
 - Fix: a called NPC that did not come was chosen again and again; now another one is called for the next 2 minutes.
 - Fix: after a helper went offline on its way, the body could stay blocked (a pseudogiant until the next load).
 - Fix: bodies could stay lying while free NPCs stood by, because a stalker had marked them for looting and never went. The mark now holds a body only while that stalker is on the way to loot it.
 - Fix: one NPC that could not reach a body blocked it for the whole camp for 30 s.
+- Fix: one NPC that may not leave the base (the game keeps it inside a zone) blocked the body for the whole camp; now another one is called. Where this holds for every NPC, as it may in Skadovsk or Yanov, bodies stay.
+- NPCs in scripted scenes or fixed poses (`remark` jobs) no longer drag: they did not go back to their place afterwards.
+- Fix: a loot window that opens late (FDDA Redone, random search time) did not protect the body.
+- A stash or car trunk you open does not count as the loot window of a body you used earlier without it opening.
+- A drag that runs out of time leaves the body alone for 2 minutes, like any other failed drag.
 
 ## 0.3.0 (prerelease)
 

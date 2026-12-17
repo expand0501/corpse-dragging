@@ -4,9 +4,10 @@
 local NO_VERTEX = 4294967295
 local STALE_JOB_MS = 3000          -- a drag counts as dead when its NPC has not reported for this long
 local FAIL_COOLOFF_MS = 120000     -- a failed body is left alone for this long
-local SHELL_MISSING_MS = 30000     -- re-check a body without physics, or a story or task body, after this long
+local SHELL_MISSING_MS = 30000     -- re-check a body without physics, or a story, task or quest item body, after this long
 local SETTLE_MS = 5000             -- a body is never dragged sooner than this after death
 local OPEN_GRACE_MS = 3000         -- the player used a body but the loot window may not have shown yet
+local OPEN_LATE_MS = 25000         -- a window shown later than this after the use key is a stash or trunk (FDDA Redone search: 20 s at most)
 local CLAIM_MS = 150000             -- a started drag keeps its body this long after its last report (touch)
 local KNOWN_MS = 5000              -- how often the game's own list of dead bodies is read (note_known_bodies)
 local ASSIGN_MS = 6000             -- the chosen helper has this long to pick the body up
@@ -14,7 +15,7 @@ local DEFAULT_CAMP_RADIUS = 50
 local RING_POINTS = 16
 local DROP_APART = 4.0             -- m: a drop point nearer than this to the one of another running drag is taken
 -- Paved ground: a game material name containing one of these (lower case) counts as road. The names the game
--- really uses are logged once each ([CDR] ground material) so this list can be corrected.
+-- really uses are logged once each with debug on ([CDR] ground material) so this list can be corrected.
 local ROAD_WORDS = { "asphalt", "concrete", "road", "pavement", "tile", "beton" }
 local PROBE_UP, PROBE_DIST = 1.0, 3.0
 
@@ -30,8 +31,8 @@ for _, name in ipairs({ "tushkano_s", "rat_s" }) do
 end
 
 local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that body again for this long
--- Two-NPC drag (Expand 2026-12-12): the pseudogiant, when the MCM switch is on. Both helpers must be free at the same
--- check; nobody is reserved before that. The team is formed by whichever idle NPC's check finds two helpers; each
+-- Two-NPC drag (Expand 2026-12-12): the pseudogiant, when the MCM switch and the drag animation are on (needs_team). Both
+-- helpers must be free at the same check; nobody is reserved before that. The team is formed by whichever idle NPC's check finds two helpers; each
 -- member joins on its own next check (~1 s), and the team is dropped when both have not joined within TEAM_JOIN_MS.
 local TEAM_JOIN_MS = 6000
 local GIANT = clsid.gigant_s
@@ -141,9 +142,12 @@ end
 
 -- Two-NPC drag ------------------------------------------------------------------------------------------------------
 
--- Does this body need two draggers?
+-- Does this body need two draggers? Only with the drag animation (Expand 2026-12-17): the feet are pulled by the hands of that
+-- motion; without it a pair pulled with the weak chest share alone (cdr_pull TEAM_LEGS).
 function needs_team(body)
-	return GIANT ~= nil and body:clsid() == GIANT and cdr_settings.get().team_giant
+	if teams[body:id()] then return true end -- already called for two: a changed setting applies to the next drag
+	local v = cdr_settings.get()
+	return GIANT ~= nil and body:clsid() == GIANT and v.team_giant and v.animation
 end
 
 -- Ends a team for both members (each member's job reads team.cancelled and ends itself).
@@ -202,10 +206,10 @@ local function withdraw_call(body_id)
 	if team and not team.both_joined then cancel_team(team, "the body is not free now") end
 end
 
--- Cheap "can work now" test shared by the evaluator and the helper choice.
+-- Cheap "can work now" test shared by the evaluator and the helper choice. An NPC recruited in mid-drag lets the body go.
 function may_work(npc)
 	return npc:alive() and not IsWounded(npc) and not npc:best_enemy() and not xr_danger.has_danger(npc)
-		and not xr_conditions.surge_started()
+		and not xr_conditions.surge_started() and not npc:has_info("npcx_is_companion")
 end
 
 -- Traders and other service NPCs never drag (ZoneCars' vehicle dealer, community stalker, dragged a body in run
@@ -219,13 +223,14 @@ local function is_trader(npc, storage)
 end
 
 -- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified; not gathering an
--- item or helping a wounded NPC (the drag action cannot start then; same test as vanilla xr_corpse_detection).
+-- item or helping a wounded NPC (the drag action cannot start then; same test as vanilla xr_corpse_detection). Not on a remark
+-- job (a scripted scene or pose): that scheme sets place and pose once, so the NPC would stay at the drop point.
 function is_idle_helper(npc)
-	if not may_work(npc) or npc:has_info("npcx_is_companion") then return false end
+	if not may_work(npc) then return false end
 	local id = npc:id()
 	local storage = db.storage[id]
 	local scheme = storage and storage.active_scheme
-	if scheme == "camper" or scheme == "sleeper" then return false end
+	if scheme == "camper" or scheme == "sleeper" or scheme == "remark" then return false end
 	if storage and (storage.gather_items and storage.gather_items.selected_id or storage.help_wounded and storage.help_wounded.selected_id) then
 		return false
 	end
@@ -250,7 +255,9 @@ function is_open(id, now)
 	end
 	if open_id ~= id then return false end
 	if open_shown or now - open_ms < OPEN_GRACE_MS then return true end
-	open_id = nil
+	-- open_id stays after the grace time: a search animation (FDDA Redone, random search time) can delay the window
+	-- (on_mode_changed); after OPEN_LATE_MS no window follows that use
+	if now - open_ms >= OPEN_LATE_MS then open_id = nil end
 	return false
 end
 
@@ -259,9 +266,10 @@ local function count_item()
 	loot_found = true
 end
 
--- Any item left in the body's inventory.
+-- Any item left in the body's inventory; a mutant has none: true until it is skinned (Expand 2026-12-17). ui_mutant_loot and
+-- vanilla xr_corpse_detection save "looted" (true or "true") for a skinned one.
 local function has_loot(body)
-	if not IsStalker(body) then return false end -- mutants have no inventory
+	if not IsStalker(body) then return not se_load_var(body:id(), body:name(), "looted") end
 	loot_found = false
 	body:iterate_inventory(count_item, body)
 	return loot_found
@@ -284,7 +292,6 @@ function is_tiny(body)
 	return TINY[body:clsid()] == true
 end
 
--- Can this NPC drag this body now? Returns the level vertex to walk to, or nil.
 -- Is this stalker really on the way to loot (vanilla xr_corpse_detection action)? Its flag on a body alone does not
 -- say so: the evaluator sets it, and the planner may never run the action (run 20261214-150921).
 local function is_looting(id)
@@ -304,6 +311,7 @@ function take_loot_flag(body_id, npc_id)
 	bs.corpse_already_selected = npc_id
 end
 
+-- Can this NPC drag this body now? Returns the level vertex to walk to, or nil.
 function check_body(npc, smart, body, now)
 	if not body then return end
 	local id = body:id()
@@ -353,7 +361,8 @@ function check_body(npc, smart, body, now)
 	-- Only a body that still has loot waits; an empty one can go at once.
 	if now - since < cdr_settings.get().delay_ms and has_loot(body) then return end
 
-	if not body:get_physics_shell() then
+	-- quest items: vanilla's list of dead bodies (note_known_bodies) leaves such a body out, the death callback does not
+	if utils_item.has_quest_item(body) or not body:get_physics_shell() then
 		skip(id, SHELL_MISSING_MS)
 		return
 	end
@@ -393,9 +402,9 @@ local function nearest_helpers(smart, body, vertex)
 	local body_id = body:id()
 	local blocked = no_way[body_id]
 	local now = time_global()
-	for npc_id in pairs(smart.npc_info or {}) do
+	for npc_id in pairs(smart.npc_info or {}) do -- mutants of the camp are listed too
 		local n = level.object_by_id(npc_id)
-		if n and not (blocked and blocked[npc_id] and now < blocked[npc_id]) and not engaged(npc_id, body_id, now)
+		if n and IsStalker(n) and not (blocked and blocked[npc_id] and now < blocked[npc_id]) and not engaged(npc_id, body_id, now)
 			and is_idle_helper(n) and n:accessible(vertex) then
 			local d = n:position():distance_to_sqr(bpos)
 			if not best_d or d < best_d then
@@ -479,9 +488,9 @@ local function is_road(vp)
 	local name = pick(start, vector():set(0, -1, 0), PROBE_DIST + PROBE_UP, nil)
 	if type(name) ~= "string" or name == "$null" then return false end
 	name = name:lower()
-	if not seen_materials[name] then
+	if not seen_materials[name] and cdr_settings.get().debug then
 		seen_materials[name] = true
-		cdr_settings.warn("ground material %s", name)
+		cdr_settings.log("ground material %s", name)
 	end
 	for i = 1, #ROAD_WORDS do
 		if name:find(ROAD_WORDS[i], 1, true) then return true end
@@ -490,8 +499,9 @@ local function is_road(vp)
 end
 
 -- Walkable points on a ring outside the camp, nearest to the body first. Points other drags are on the way to are left out,
--- unless there is no other.
-function drop_vertices(npc, smart, body_pos, body_id)
+-- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
+-- second helper of a team: only points both may go to.
+function drop_vertices(npc, smart, body_pos, body_id, mate)
 	local sp = smart.position
 	local radius = camp_radius(smart)
 	local ring = radius + cdr_settings.get().drop_distance
@@ -506,7 +516,8 @@ function drop_vertices(npc, smart, body_pos, body_id)
 			local vp = level.vertex_position(vertex)
 			local ex, ez = vp.x - point.x, vp.z - point.z
 			local cx, cz = vp.x - sp.x, vp.z - sp.z
-			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex) then
+			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex)
+				and (not mate or mate:accessible(vertex)) then
 				n = n + 1
 				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false }
 			end
@@ -538,17 +549,22 @@ local function on_use(npc, who)
 	open_id, open_ms, open_shown = npc:id(), time_global(), false
 end
 
--- The same for a dead mutant: skinning window (is_mutant_open).
+-- The same for a dead mutant: skinning window (is_mutant_open). The wait starts again here; is_open moves it on while the window
+-- shows, but only when an idle NPC checks this body.
 local function on_mutant_use(monster, who)
 	if not monster or not who or not db.actor or who:id() ~= db.actor:id() or monster:alive() then return end
-	mutant_id = monster:id()
+	local id = monster:id()
+	mutant_id = id
+	if dead_since[id] then dead_since[id] = time_global() end -- nil: delivered or not tracked
 end
 
--- Menu modes: 4 = dead body search. When it closes, a body that still has loot waits again.
+-- Menu modes: 4 = dead body search, also a stash or car trunk (engine SetInvBox). When it closes, a body that still has loot
+-- waits again.
 local function on_mode_changed(mode, last_mode)
 	if not open_id then return end
 	if mode == 4 then
-		open_shown = true
+		-- long after the use key it is another container: the used body was never opened
+		if open_shown or time_global() - open_ms < OPEN_LATE_MS then open_shown = true else open_id = nil end
 	elseif last_mode == 4 then
 		local id = open_id
 		open_id, open_shown = nil, nil
@@ -586,6 +602,7 @@ local function on_unregister(se_obj)
 	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id], delivered[id] = nil, nil, nil, nil, nil, nil
 	called[id] = nil
 	if mutant_id == id then mutant_id = nil end
+	if open_id == id then open_id, open_shown = nil, nil end
 end
 
 local function on_first_update()

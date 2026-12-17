@@ -1262,3 +1262,29 @@ Profile `Claude Test`, save `claude_test`, Quark, live link, mod code unchanged 
 - Finding 1: the held helper gave up with "another NPC's drag runs", the other drag reached its drop point, the first body was taken again. Finding 2: a silent helper (single) and a silent team member were replaced. Finding 3: both members offline ended the team; after their return a new team formed on the same body. Verified.
 - Not shown: that the scenarios fail on the code before the fixes (offline stubs did, Session 34).
 - Unexplained: the replacement started 13 s after "did not come" in `no_show`; in `busy_helper` the helper that had given up did not answer the next call (marked no-way for 120 s), the other took the body. Cause unknown.
+
+### Fourth review: fixes (2026-12-17)
+Coded, static checks only, no launch. `cdr_bodies`: `needs_team` also asks for the animation, `has_loot` true for a mutant without the saved flag `looted`, quest item
+bodies skipped, companion test moved into `may_work`. `cdr_scheme`: the evaluator ends a running job when `enabled` is off; a team always takes the motion.
+To test: switch off in mid-drag (single, team, carry); giant with the animation off = one NPC; unskinned mutant waits, skinned goes after 5 s; quest item body stays.
+
+### Fifth review: fixes (2026-12-17)
+Coded, no launch. `cdr_scheme`: `act_cdr:initialize` drops the wait timer the walker scheme left in the state manager; `send_to` sets `level_path` back before every
+send of a drag or carry. Cause of the "path type turned to patrol" (sessions 15, 26): that timer (`move_mgr.time_callback`). `cdr_bodies`: opening a mutant's window
+restarts its wait; only stalkers are helpers; `ground material` lines only with debug on. Russian MCM texts: "NPC" everywhere.
+Offline test with vanilla `state_mgr.script` and stubs: old timer kept = patrol path after 10 s, dropped = level path.
+To test: `drag_walker`, victim 3-5 m from a walker standing at its point, drop distance 30, path type logged during the drag; partly skinned mutant with limit 1.
+
+### Sixth review: fixes (2026-12-17)
+Coded, no launch. `cdr_scheme`: an NPC without a drop point goes to `mark_no_way` (before: body skipped for all, 120 s) and a debug line names its zones; a team gets
+only points both may enter, a member without any is kept off, not the body; a drag or carry out of time rests 120 s. `cdr_bodies`: `remark` jobs refused; `open_id` kept after the
+grace time, so a late loot window still protects the body.
+Offline: `tests\unit\helpers_test.lua`, 8 tests with stubs on a flat fake camp: all pass, all 8 fail on the code before the fixes.
+To test in game: two idle NPCs, the nearer one limited to the camp by `out_restr`; one body in Yanov or Skadovsk with debug on (size of the zone unknown).
+
+### Seventh review: fixes (2026-12-17)
+Coded, no launch. `cdr_bodies`: a late loot window counts only within 25 s of the use key (`OPEN_LATE_MS`); a mode-4 window after that (stash, car trunk)
+no longer protects the body last used. `cdr_scheme` `team_join`: a pair whose members have drop points of their own but none in common keeps the one
+with fewer points off the body (before: body skipped 120 s, then the same pair again).
+Offline: `tests\unit\helpers_test.lua` 10 of 10 pass (2 new); not run against the code before these fixes.
+To test in game: use a body, cancel the search, after 30 s open a stash while an NPC drags that body: the drag goes on.
