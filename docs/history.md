@@ -1254,3 +1254,11 @@ Step 2 (same day): the limit is the MCM slider. Not run in game: `mod-check` 0 e
 
 ### Session 35, addendum (2026-12-16): a looting stalker keeps the body
 Profile `Claude Test`, save `claude_test`, scenario `looting` (new, `tools\autotest\suites\cdr.md`). Runs `20261216-093040` UNCLEAR (too few idle stalkers, fixed: the scenario spawns helpers), `20261216-093324` FAIL (test bug: the vanilla action clears the flag and the choice when it has taken the items and stays the current action a few frames; the check now ends there), `20261216-093552` PASS 3 of 3: the body was not offered for 42 s after the kill (past the 5 s settle) while the looter walked 27 m and searched, the looter took 6 of 8 items, the helper started 107 ms after the loot action. Verified. The looter's choice is injected the way the evaluator would set it; walking, search and taking are vanilla.
+
+### Third review: in-game checks of findings 1-3 (2026-12-17)
+Profile `Claude Test`, save `claude_test`, Quark, live link, mod code unchanged (`main`, 6d0f24a). New scenarios in the runner (`tools\autotest\suites\cdr.md`). No Lua error of ours in either run.
+- Run `20261217-133959`: PASS 2 (`basics`, `offline_pair`), UNCLEAR 3 (`no_show`, `busy_helper`, `team_no_show`). Test setup: the helpers were not idle (inference: the victim, spawned alive next to them, put them in danger). Runner now mutes them until they are idle.
+- Run `20261217-134525`: PASS 4 of 4 (`basics`, `no_show`, `busy_helper`, `team_no_show`).
+- Finding 1: the held helper gave up with "another NPC's drag runs", the other drag reached its drop point, the first body was taken again. Finding 2: a silent helper (single) and a silent team member were replaced. Finding 3: both members offline ended the team; after their return a new team formed on the same body. Verified.
+- Not shown: that the scenarios fail on the code before the fixes (offline stubs did, Session 34).
+- Unexplained: the replacement started 13 s after "did not come" in `no_show`; in `busy_helper` the helper that had given up did not answer the next call (marked no-way for 120 s), the other took the body. Cause unknown.

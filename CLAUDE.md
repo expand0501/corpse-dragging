@@ -102,7 +102,7 @@ A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: c
 - Small mutants carried in the hand: look accepted by Expand 2026-12-13 ("already looks good"). Final code: every walk that started passed (tushkano 3, rat 2, `tiny_posture`,
   `tiny_interrupt`); `drag`, `mutant_dog`, `tiny_off`, `tiny_karlik` pass too, the two-NPC giant drag delivers
   (2 of 2 that reached the grab). Once the second helper did not join within 6 s (run `20261213-083802`, cause unknown). `docs\history.md` "Session 32", "Session 33"; rules and code in `docs\notes.md` "Small mutants in the hand".
-- Reviews `docs\reviews\2026-12-13-full-mod.md` and `-second-review.md`: every finding coded; what is proven in game: `docs\history.md` "Session 28", "Session 29". Third review (`-third-review.md`): all 6 coded, checked offline only; its in-game checks are open (`docs\history.md` "Session 34").
+- Reviews `docs\reviews\2026-12-13-full-mod.md` and `-second-review.md`: every finding coded; what is proven in game: `docs\history.md` "Session 28", "Session 29". Third review (`-third-review.md`): all 6 coded; 1-3 proven in game 2026-12-17 (scenarios `busy_helper`, `no_show`, `team_no_show`, `offline_pair`; end of `docs\history.md`). Seen there, cause unknown: a free helper answering a call late or not at all (7-13 s).
 - 50 m camps not proven: `camp50_boar` snagged twice ~34 m out at one place (by a wrecked bus); an old dog body snagged once (cause unknown).
 - Untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, the use-key dialog with a
   dragger; other models that do not use `stalker_animation.omf`; `ROAD_WORDS` vs logged ground materials.
