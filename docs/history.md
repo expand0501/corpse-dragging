@@ -1304,3 +1304,38 @@ Profile `Claude Test`, save `claude_test`, Quark, live link, mod code unchanged 
 - Inference: both snags are the known giant snag / the `claude_test` spot about 30 m out (level geometry), not the review fixes.
 - Not covered: the skinning window shown (the installed Hunting Kit shows none for a body used through the callback: `mutant_window` ran the no-window branch); zone limits are faked by
   an empty `drop_vertices` (the mod's reaction is real); eighth review (member without the drag motion): offline test only; the full suite (`cdr_final.ps1`, 72 scenarios) not run.
+
+### Fit: smaller hand-to-collar gap (2026-12-17, autotest runs below)
+
+- Expand: reduce the gap between the dragger's hand and the held limb for stalkers and mutants; giant and tushkano/rat are fine.
+- Cause (verified, `pull: frame` lines of the stalker in the last `cdr` run): hand back 0.32 / up 0.82 m, neck bone back 0.74 / up 0.46 m (gap 0.50-0.61 m).
+  (1) the chest target lay the collar length back *and* the same length down from the hand (1.4x the real length): raw 0.72 back; (2) the 150 ms
+  filter left the used point 0.22 m behind the raw one at crouch run (used 0.94 back); (3) grip part 0.27-0.35 m off its target.
+- `cdr_pull` `FIT` (fixed, script): chest target at the collar length from the hand, dropping only as far as `HAND_MAX_UP` needs (at most 0.9x);
+  chest and grip targets lead by their speed x `SMOOTH_MS`, chest kept clear again; grip servo adds a leaky sum of the offset (ki 3, 2 s, max 0.8 m/s).
+  Row field `fit` (default true; giant false; teams never). Debug `pull: ... fit true`. Risk to watch: mid-drag part-frames inside 0.3 m, jitter.
+- Runs (`Claude Test`, `claude_test`, Quark, live link), gap median m (overlap = part-frames inside 0.3 m after the first 2 s):
+  - `20261217-170954` (fit, chest min r 0.55): 11 PASS, 2 FAIL (`gait_*` of flesh, bloodsucker: runner still expected heavy, test bug, fixed).
+    Stalker 0.29 (overlap 65), dog 0.40, boar 0.32, zombie 0.36, controller 0.38, pseudodog 0.35, snork 0.54 (479), bloodsucker 0.28 (143);
+    flesh 0.59 (jitter 0.24), burer 0.53, chimera 0.62. Before (runs 20261214-152627, 20261217-160503/-161738, session 6-8): stalker 0.53-0.55, dog 0.67.
+  - `20261217-172834` (+ `FIT.min_r` 0.8): 11 PASS, 1 FAIL (`mutant_pseudodog` snagged ~9 m out: caught on an edge or fence, Expand saw it).
+    Stalker 0.35 (0 while walking), dog 0.47, boar 0.32, zombie 0.43, controller 0.44, pseudodog 0.42, snork 0.63 (0), bloodsucker 0.33 (35);
+    flesh 0.69, burer 0.53, chimera 1.57 (body 3 m behind) -> `fit = false` for burer, flesh, chimera (old code path, same values).
+    First `drag`: the dragger stood ~12 s after the grab without the drag motion (hand 1.24 m up), the body under it (1586 part-frames); cause unknown, once.
+  - `20261217-174435` (fit off for burer/flesh/chimera): 10 PASS, 1 FAIL (`mutant_lurker` gait: `lurker_1_normal` is chimera class 124 = heavy,
+    test bug, runner fixed). Stalker 0.36 x3 (0), cat 0.43, psysucker 0.30, fracture 0.29 (63), psydog 0.26 (jitter 0.18), pseudodog 0.41,
+    bloodsucker 0.29 (0), snork 0.56 (151). No Lua errors in the three runs.
+- Expand 2026-12-17 (video of the old code, 16:16): stalker gap still too big. Stalker row `fit_r` 0.7, `max_up` 0.55 (row fields, fixed).
+- Run `20261217-175929` (stalker `fit_r` 0.7, `max_up` 0.55), `drag` x4: 4 PASS, no Lua errors. Gap 0.27 / 0.25 / 0.25 m in drags 2-4 (was 0.35-0.36),
+  chest 0.30 m up (median), overlap 18 / 0 / 0 part-frames, jitter 0.06-0.09 m/s. Drag 1: the dragger stood 15 s after the grab (hand
+  1.24 m up, pull on its fallback point, gap 0.99, overlap 34). Pre-existing, verified: same in run 20261217-161002 (old code, 14 samples);
+  only the first drag of a launch, 3 of the 7 launches today; cause unknown. Look (does the torso sit up?) not yet judged by eye.
+- Run `20261217-181336` (`Claude Test`, `claude_test`, Quark, live link; stalker `fit_r` 0.65; snork row `hang` 1, `fit_r` 0.7,
+  `max_up` 0.55), `drag` / `mutant_snork` x3 alternating: 6 PASS, no Lua errors of ours (tracebacks = other mods' callback warnings).
+  Per drag (log split per `SCENARIO`): stalker gap 0.25 / 0.23 / 0.24 m, overlap 0 / 0 / 5, jitter 0.06-0.09: no gain over 0.7 (inference: noise).
+  Snork gap 0.58 / 0.56 / 0.40 m, overlap 0 / 102 (head 25) / 129 (head 45), jitter 0.06 / 0.09 / 0.13: not better than `-172834` / `-174435`.
+  Frame lines (verified): the snork's collar -> chest is 0.40 m (not 0.28: that was x0.7); hand 0.80-0.88 m up, grip part (neck)
+  only 0.18-0.30 m up with the chest target at 0.55, grip servo 0.5-0.7 m off: the gap is mostly the neck sagging below the chest;
+  in drag 3 the neck came up to 0.4-0.48 m and the gap fell to 0.38-0.40, with mid-drag overlap. First drag stood no 15 s this time.
+  Expand 2026-12-17: both rows reverted (stalker `fit_r` 0.7; snork `hang` 0.7, FIT defaults). Next idea for the snork: lift the neck
+  (e.g. higher `grip_share`, watch jitter), not move the chest.

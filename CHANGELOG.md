@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased (working copy after 0.3.0)
+## 1.0.0
 
+First stable release. Changes since 0.3.0:
+
+- The dragger's hand is closer to the part of the body it holds, for stalkers and most mutants.
 - Several bodies can be moved at the same time. MCM option "Bodies moved at the same time" (1-5, default 2, all camps together). Each NPC heads for its own drop point. Two NPCs with a pseudogiant count as one, and only one such pair works at a time.
 - Tushkano and rat bodies are no longer left lying: an NPC picks them up by the tail and carries them out of the camp in its hand. MCM option "Carry small mutants" (on by default); off = they stay. The karlik is never moved.
 - A pseudogiant is dragged by two NPCs together, each holding one hind leg. The body waits until two NPCs of the camp are free at the same time. MCM option "Two NPCs drag a pseudogiant" (on by default); off = one NPC, as in 0.3.0.

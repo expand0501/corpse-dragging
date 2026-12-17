@@ -37,13 +37,14 @@ boar 250, giant 1000 (Expand: not 5000).
 - NPC walk speed: one fixed value per movement state from the `movement_speeds` ltx section, read once per section;
   no script call scales it per NPC; a script animation does not change it (xray-monolith, verified 2026-12-10).
 
-## State (0.3.0 prerelease built 2026-12-10; 0.2.6 was a test zip, never published)
+## State (1.0.0 stable, released 2026-12-17)
 
 Values and reasons: `docs\notes.md` "State detail".
 
 - **Pull model 3** (`cdr_pull`): one `actor_on_update` callback from the grab to `stop()`; velocity servo on the held part
   (`bip01_spine1`), limb damping, and with the animation a grip servo that lifts the collar to just under the dragger's
-  `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`, `STALKER`, `MUTANT`. Every bone check goes through
+  `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`, `STALKER`, `MUTANT`. Fit (2026-12-17, `FIT`, row fields `fit`,
+  `fit_r`, `max_up`): smaller hand-collar gap (stalker 0.55 -> 0.25 m); off for giant, burer, flesh, chimera class, teams. `docs\history.md` "Fit". Every bone check goes through
   `cdr_settings.bone_id` (a missing bone gives 65535); never use `get_element_by_bone_id` (crash).
 - **Grab** (`cdr_scheme`): the NPC walks to a point 0.7 m from the collar toward the drop point (fallbacks `APPROACH_TRY`) and
   grabs within 1.0 m. Collar > 2.5 m away at that point = body given up; no progress in 10 s (`STALL_*`) = that NPC is kept off
@@ -59,7 +60,7 @@ Values and reasons: `docs\notes.md` "State detail".
   Known issues: contact at the first step 0.45-0.75 m (wanted 0.4); in long turns the positive way the giant can roll onto
   its back, one foot in the air out of reach; no room to turn with the way back over the body = the pair drifts apart; an
   object the AI map does not show can stop the giant (dropped after 5 s).
-- Released: 0.2.1-0.2.5 (`CHANGELOG.md`); 0.3.0 = prerelease (Expand 2026-12-10: giant `BREAK_DIST` 5 m via the row's
+- Released: 1.0.0 stable (Expand 2026-12-17: tested); before it 0.2.1-0.2.5 (`CHANGELOG.md`), 0.3.0 = prerelease (Expand 2026-12-10: giant `BREAK_DIST` 5 m via the row's
   `break_dist`, drop distance 30, heavy = boar/chimera/giant, RU lurker label "Снорки" = same as the snork row).
 
 ## More detail
@@ -91,9 +92,8 @@ A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: c
 
 ## Open items
 
-- Several drags at once: two bodies at once proven in game (drag, carry, two camps, interruption, limit 1; runs `20261213-115351`, `20261213-121238`, `docs\history.md` "Session 35").
-  Proven (runner spawns helpers; about +1 ms frame time, 0.2 ms script with 3): three at once, drag + carry, giant team beside a single drag, five bodies claimed at once (`20261214-152627`). Never 5 moving together (place, inference).
-  Idle helpers fixed (loot flag, `docs\history.md` "Session 35"); a stalker really looting keeps the body (proven, scenario `looting`, run `20261216-093552`).
+- Several drags at once: proven up to three moving and five claimed (runs and costs: `docs\history.md` "Session 35", run `20261214-152627`);
+  never 5 moving together (place, inference). A stalker really looting keeps the body (proven).
   Snags on `claude_test` about 30 m out at one place (inference: level geometry).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed
   branch for base GAMMA untested.
@@ -105,5 +105,6 @@ A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: c
   (2 of 2 that reached the grab). Once the second helper did not join within 6 s (run `20261213-083802`, cause unknown). `docs\history.md` "Session 32", "Session 33"; rules and code in `docs\notes.md` "Small mutants in the hand".
 - Reviews (`docs\reviews\`): first to third coded and proven in game as far as `docs\history.md` says ("Session 28", "Session 29", end). Fourth to seventh review: proven in game (`docs\history.md`, 2026-12-17); eighth: offline only; offline tests: `tests\unit` (`tools\lua-test.ps1`); a body the player is dragging is not protected (readme only, Expand 2026-12-17). Seen in the third review's runs, cause unknown: a free helper answering a call late or not at all (7-13 s).
 - 50 m camps not proven: `camp50_boar` snagged twice ~34 m out at one place (by a wrecked bus); an old dog body snagged once (cause unknown).
+- First drag of a launch: dragger may stand ~15 s after the grab, no drag motion (3 of 7 launches, old code too; cause unknown).
 - Untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, the use-key dialog with a
   dragger; other models that do not use `stalker_animation.omf`; `ROAD_WORDS` vs logged ground materials.
