@@ -1288,3 +1288,19 @@ no longer protects the body last used. `cdr_scheme` `team_join`: a pair whose me
 with fewer points off the body (before: body skipped 120 s, then the same pair again).
 Offline: `tests\unit\helpers_test.lua` 10 of 10 pass (2 new); not run against the code before these fixes.
 To test in game: use a body, cancel the search, after 30 s open a stash while an NPC drags that body: the drag goes on.
+
+### Fourth to seventh review: first in-game run (2026-12-17)
+Profile `Claude Test`, save `claude_test`, Quark, live link, mod code unchanged (9b1fc8c). New scenarios and `cdr_final.ps1 -New` in the runner
+(`tools\autotest\suites\cdr.md`, "Fourth to seventh review"). No Lua error of ours in any run.
+- Runs `20261217-161002`, `-161738`, `-162645`, `-163247` (20 scenarios): PASS 16, FAIL 1, UNCLEAR 2, one PASS counted wrong. Test bugs fixed after it: `no_motion` looked
+  for "motion none" (the mod logs `motion nil`); `zone_limited` judged on every poll; the quest item was given before the death and was gone after it; the
+  late-window scenarios sent `npc_on_use`, which makes the installed inventory UI open the real loot window (DIAG `open=true` 8 s after the use), so they now call the mod's own `on_use`.
+- Reruns `20261217-163916`, `-164737`: `zone_limited`, `quest_item_body`, `late_window_in_time` PASS; `late_window_stash` stash check PASS, then the drag snagged ("snagged", drop distance 50);
+  `team_gigant_noanim` no team, one NPC, `motion nil` PASS, then the giant snagged (delivered in the first run: 1 of 2).
+- Verified: switch-off mid-drag drops the body (single 125 ms, team: both members stop, carry), nobody takes it for 18 s; recruited dragger lets go within 3 s; unskinned dog waits
+  (start 28.8 s, wait 25), skinned goes at 6.1 s; a use restarts the mutant wait (36 s after it); quest-item body stays 30 s, taken 4.2 s after the item is gone; nearer zone-limited NPC refused,
+  the other takes the body 1.3 s later and delivers it; all limited: body stays, each asked once; a window 10 s after the use protects the body; a stash 52 s after it does not; walker
+  draggers stay on the level path (`drag_walker`, `drag_walker_noanim`, `drag_walker_30`).
+- Inference: both snags are the known giant snag / the `claude_test` spot about 30 m out (level geometry), not the review fixes.
+- Not covered: the skinning window shown (the installed Hunting Kit shows none for a body used through the callback: `mutant_window` ran the no-window branch); zone limits are faked by
+  an empty `drop_vertices` (the mod's reaction is real); eighth review (member without the drag motion): offline test only; the full suite (`cdr_final.ps1`, 72 scenarios) not run.
