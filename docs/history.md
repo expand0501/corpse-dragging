@@ -1339,3 +1339,87 @@ Profile `Claude Test`, save `claude_test`, Quark, live link, mod code unchanged 
   in drag 3 the neck came up to 0.4-0.48 m and the gap fell to 0.38-0.40, with mid-drag overlap. First drag stood no 15 s this time.
   Expand 2026-12-17: both rows reverted (stalker `fit_r` 0.7; snork `hang` 0.7, FIT defaults). Next idea for the snork: lift the neck
   (e.g. higher `grip_share`, watch jitter), not move the chest.
+
+## Burning, MVP step 1 (2026-12-18): first runs
+
+Unversioned code (1.1.0 draft), live link, profile `Claude Test`, save `claude_test`, Quark (`AnomalyDX11AVX.exe`).
+- Run `20261218-104534` (`basics`, `burn`): `basics` PASS (10 checks, 31 MCM options); `burn` no result: the game quit on the
+  reload with `aaa_revival_system.script:334: attempt to index global 'revival_system_zones'` while another session was
+  editing Revival System's live link during the run (run.ps1 listed 3 changed files). Setup, not this mod (verified from the log).
+- Run `20261218-105203` (`burn`, after Revival System's files were quiet for 3 min): PASS, 11 checks: zone `cdr_fire_noshadow`
+  with the MCM radius 2 m, smoke handle playing, player in the fire 4 s: health 1.000 -> 0.910, burning body not dragged,
+  body and zone released at 20 s, ash stage ended 10 s later. No `[CDR]` Lua error (the 2 in the log are base GAMMA footsteps).
+- Untested: how the smoke and fire look, save/load with a fire, offline timers, shadowed light.
+- Runs `20261218-115623`, `20261218-115914`, `20261218-125109` (`burn`, look by eye): all PASS, 11 checks each. The runner's
+  `burn` now holds an engine free camera 4 m from the fire, 2 m up, for the whole scenario and logs `screenshot <stage>` every
+  2.5 s (`burning`, `player_in_fire`, `ash`). Screenshots: only run `125109` has them (`shots.ps1` new default, window capture
+  with PrintWindow; the screen capture of the first run got only the loading screen, the engine `screenshot` command of the
+  second wrote no files). Kept: `reports\corpse-dragging-shots\20261218-125109-*.jpg`. Seen (verified by eye):
+  - fire: one small flame at the chest, about head size; smoke a thin dark plume beside the body, not a big column;
+  - the whole view (fence, tree, grass ~10 m around) turns orange while it burns and is neutral again in the ash stage:
+    the fire light (`campfire_base` light) is far stronger or wider than one small flame (inference: same sun shadows in both frames);
+  - ash stage: the body is gone and nothing is left on the ground (expected while there is no ash model).
+  - `125109` had no other mod file changes; `115914` had 46 PDA Expanded files changed mid-run (another session), still PASS.
+- Fire light made smaller and dimmer (Expand 2026-12-18): `cdr_fire` sets `idle_light_range` / `light_range` 3 m (was 8 m
+  from `campfire_base`) and the light height 0.5 m (was 1 m); the brightness itself comes only from the light animation
+  `koster_00` (engine `CCustomZone::UpdateIdleLight`). Run `20261218-125707` (`burn`): PASS 11 checks; frame
+  `reports\corpse-dragging-shots\20261218-125707-125842.jpg` (verified by eye): only the grass and tree trunk within ~1-2 m
+  of the body are lit orange, the fence, house and grass beyond stay neutral.
+
+## Burning: Expand's answers and the script light (2026-12-18)
+
+- Expand 2026-12-18: shadows **on** by default; fire light size and brightness as MCM settings; make an ash pile model;
+  Kikimora: "some variation of chimera-type mutant" in game (section name not known to Expand).
+- The zone's own idle light has no brightness key (colour only from `idle_light_anim`, range fixed per section), so the
+  fire light is now a `script_light` made by `cdr_burn` (`idle_light = false` in `cdr_fire`, section
+  `cdr_fire_noshadow` removed): `lanim = koster_00`, `range` = MCM `fire_light_range` (1-8 m, default 3),
+  `lanim_brightness` = MCM `fire_light_brightness` (0.1-2.0, default 1.0) / 255, `shadow` = MCM `fire_shadow`, 0.5 m above
+  the fire point. Engine facts (verified, xray-monolith baseline): `ScriptLight::Update` runs every frame from
+  `CLevel` for every live script light and multiplies the animation's 0-255 colour by `lanim_brightness` without dividing
+  by 255 (a zone divides): base GAMMA uses 0.001-0.0025 (`bind_anomaly_field.script`). All three settings apply on MCM
+  Apply, also to fires already burning (`cdr_burn.apply_settings`, called by `cdr_settings` after it reloads).
+- Fix found on the way: smoke (and now light) was started at the saved coordinates of every fire, also fires on another
+  level after a level change (inference: level coordinates). `make_live` now marks a fire `here` only when its game
+  vertex is on the player's level; timers run everywhere.
+- Offline tests 10 pass (new: light settings + live apply + off at ash; fire on another level). Runner: `basics` expects
+  the new defaults and 17 + #BODY_TYPES options; `burn` checks `fire_light` and the light off at the ash stage.
+  Not run in game yet.
+
+## Moved from CLAUDE.md (2026-12-18)
+
+- Releases: 1.0.0 stable (Expand 2026-12-17: tested); before it 0.2.1-0.2.5 (`CHANGELOG.md`), 0.3.0 = prerelease
+  (Expand 2026-12-10: giant `BREAK_DIST` 5 m via the row's `break_dist`, drop distance 30, heavy = boar/chimera/giant,
+  RU lurker label "Снорки" = same as the snork row).
+- Approach takeover ("another action took over"): cause unknown in the 4 kept cases (every value logged then is
+  false); `gather` and `wounded_self` are logged since, and the next case, run `20261213-121238`, had `gather=true`
+  (picking up an item). Once the helper walked away from the body, 24 to 33 m, and nobody else came in 150 s (run
+  `20261213-081411`, cause unknown).
+- Small mutants, final code (2026-12-13): every walk that started passed (tushkano 3, rat 2, `tiny_posture`,
+  `tiny_interrupt`); `drag`, `mutant_dog`, `tiny_off`, `tiny_karlik` pass too, the two-NPC giant drag delivers (2 of 2
+  that reached the grab). Details: "Session 32", "Session 33".
+
+## Ash pile model (2026-12-18)
+
+Expand 2026-12-18: "make it" (one flat mesh, static, walked over). Built, not seen in game yet.
+- Texture `textures\cdr\cdr_ash.dds` (512, BC1 + mipmaps via `tools\texmerge` texconv) from `tools\cdr_ash_texture.py`
+  (procedural: grey-white ash, cracked charcoal along the body's axis, a few bone flecks, scorched ground at the edge).
+- Model `meshes\dynamics\cdr\cdr_ash.ogf` from `tools\cdr_build_ash.py` (Blender 5.3 + blender-xray 2.47.0): grid mound
+  1.2 x 0.7 m, 5 cm high, charcoal lumps +1.4 cm, uneven outline, rim sunk 4 cm below the ground; 3139 verts, 6048 tris;
+  shader `models\model`; one bone `link` (gamemtl `default_object`, which the engine requires to exist; mass 10, box
+  0.96 x 0.02 x 0.56 m). Skeleton visual because `CPhysicObject` asserts IKinematics (verified, PhysicObject.cpp).
+  Re-import checked: bone, box, texture `cdr\cdr_ash`, shader `models\model`. Previews: `reports\cdr-ash\preview_*.png`.
+- Exporter pitfalls (verified): blender-xray writes `\\<PC name>\<Windows user>` as owner into the OGF unless the add-on
+  preference `custom_owner_name` is set (the script sets "Expand"); a new material's first-use hook reset `eshader` to
+  `default` at export unless `mat.xray.version` is set first.
+- Section `cdr_ash` (O_PHYS_S, `fixed_bones = link`; the server object reads `fixed_bones` and `visual` from the section,
+  verified xrServer_Objects_ALife.cpp) in `mod_system_cdr_fire.ltx`. `cdr_burn` puts it at the AI-map height under the
+  fire point (`gy`, saved) and turns it along the body (pelvis -> head heading, else the body's direction; `yaw`, saved;
+  angle = yaw + pi/2 because the model's long axis is X; inference from `Fvector::getH`, check in game).
+- Offline tests 10 pass (ash position and angle added). Runner `burn`: new check `ash_pile` (online, within 0.5 m of the
+  fire, logs height below the fire point and yaw); `ash_ended` also checks the pile was released.
+
+## Burn run 20261218-143151 (2026-12-18, profile Claude Test, save claude_test, Quark)
+- basics PASS 10 checks. burn: fire_started, fire_zone, fire_smoke, fire_light, fire_burns_player, fire_to_ash, body_released PASS, then CTD (verified, log line 16786): `Can't find variable remove_time in [cdr_ash]` (CInifile::r_string) when the ash pile spawned.
+- Cause (inference): the engine reads remove_time for physics objects; vanilla [physic_object] has remove_time = 60. Fix: `remove_time = 60` in [cdr_ash]. Not re-run yet; ash orientation, light and shadows still unchecked by eye.
+
+- Re-run 20261218-143828 (same setup, burn only): PASS 13 checks, no crash. ash_pile: online, 0.00 m from the fire, 0.13 m below the fire point (AI-map height), yaw 1.47; ash_ended: pile released. Shots `reports\shots-cdr-burn-1` (camera ~10 m out): fire with smoke and a small flame visible; the ash pile is only a few pixels, so its orientation, scorch edge and light size/brightness are NOT judged yet (needs a closer camera). Not yet run: basics with the new fix (unchanged), save/load.

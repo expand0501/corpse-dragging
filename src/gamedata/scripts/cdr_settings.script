@@ -12,6 +12,13 @@ defaults = {
 	animation = true,      -- the dragger plays cdr_drag_pull_0 (walks forward, one arm reaching back); off: engine backward walk facing the body
 	carry_tiny = true,     -- tushkano and rat bodies are carried in the hand (cdr_carry); off: they stay where they lie
 	team_giant = true,     -- two NPCs drag a pseudogiant (both must be free at once); off: one NPC
+	burning = true,        -- bodies are burned (cdr_burn); off: as 1.0.0
+	fire_radius = 1.5,     -- m: radius of the fire zone that burns anyone standing in it
+	burn_time = 3,         -- real minutes a body burns before it turns to ash
+	ash_time = 10,         -- real minutes the ash pile stays
+	fire_shadow = true,    -- the fire's light casts shadows (costs performance; Expand 2026-12-18: on)
+	fire_light_range = 3,  -- m: how far the fire's light reaches
+	fire_light_brightness = 1.0, -- fire light brightness, 1.0 = a campfire's light
 	debug = false,        -- extra log lines
 }
 
@@ -65,6 +72,13 @@ local function load_values()
 		animation = read("animation") == true,
 		carry_tiny = read("carry_tiny") == true,
 		team_giant = read("team_giant") == true,
+		burning = read("burning") == true,
+		fire_radius = math.min(3, math.max(0.5, number("fire_radius"))),
+		burn_s = math.max(1, number("burn_time")) * 60,
+		ash_s = math.max(1, number("ash_time")) * 60,
+		fire_shadow = read("fire_shadow") == true,
+		fire_light_range = math.min(8, math.max(1, number("fire_light_range"))),
+		fire_light_brightness = math.min(2, math.max(0.1, number("fire_light_brightness"))),
 		debug = read("debug") == true,
 		heavy_stalker = read("heavy_stalker") == true,
 		heavy_by_clsid = {},
@@ -111,6 +125,7 @@ end
 
 local function on_option_change()
 	load_values()
+	cdr_burn.apply_settings() -- after the new values are read: lights already burning
 end
 
 function on_game_start()

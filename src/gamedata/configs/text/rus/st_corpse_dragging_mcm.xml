@@ -68,6 +68,51 @@
 	<string id="ui_mcm_corpse_dragging_strength_desc">
 		<text>С какой силой тащат тело. Больше: тяжёлые тела идут легче, но дёргаются; меньше: тело отстаёт или цепляется. Тяжёлым мутантам нужно больше.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_burn_title">
+		<text>Сжигание тел</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burning">
+		<text>Сжигать вытащенные тела</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burning_desc">
+		<text>NPC сжигают тела, которые вытащили из лагеря. Выкл. = тела только вытаскивают, как в версии 1.0. Уже горящий огонь при выключении не гаснет.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_radius">
+		<text>Радиус огня (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_radius_desc">
+		<text>На каком расстоянии от горящего тела огонь обжигает всех, кто в нём стоит, включая NPC и вас. Действует на костры, зажжённые после изменения.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burn_time">
+		<text>Время горения (мин)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burn_time_desc">
+		<text>Сколько реальных минут тело горит, пока от него не останется кучка пепла. Тело и всё, что в нём было, исчезают. Сон и ожидание тоже засчитываются.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_ash_time">
+		<text>Время кучки пепла (мин)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_ash_time_desc">
+		<text>Сколько реальных минут кучка пепла лежит, прежде чем исчезнуть.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_range">
+		<text>Размер света огня (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_range_desc">
+		<text>Как далеко достаёт свет горящего тела. Больше = освещает больше вокруг. Действует сразу.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_brightness">
+		<text>Яркость света огня</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_brightness_desc">
+		<text>Насколько ярок свет горящего тела. 1.0 = как у костра; меньше = тусклее. Действует сразу.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_shadow">
+		<text>Свет огня отбрасывает тени</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_shadow_desc">
+		<text>Свет горящего тела отбрасывает тени. Красивее ночью, но каждый костёр стоит производительности. Действует сразу, и на уже горящие костры.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_weight_title">
 		<text>Тяжёлые тела</text>
 	</string>

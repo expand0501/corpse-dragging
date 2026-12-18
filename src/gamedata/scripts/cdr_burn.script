@@ -1,0 +1,329 @@
+-- Corpse Dragging by Expand - burning bodies (1.1.0 draft, MVP step 1).
+-- A fire zone (cdr_fire, ltx: mod_system_cdr_fire.ltx) on the body burns anyone in it; big smoke over it; after the
+-- burning time the body (inventory included) is released and an ash pile is left, released after the ash time.
+-- Timers run in game time, so they go on while the place is offline and while the player sleeps; saved in m_data.
+-- Started only by start() for now (debug_burn_nearest); the drag flow calls it in a later step.
+-- Nothing runs per frame: one 1 s check, registered only while a fire or an ash pile exists. The light is a
+-- script_light: the engine plays its animation itself (Level.cpp, ScriptLights), no Lua per frame.
+
+local FIRE_SEC = "cdr_fire"
+local LIGHT_ANIM = "koster_00" -- campfire light animation (zone_campfire.ltx idle_light_anim)
+local LIGHT_HEIGHT = 0.5       -- m above the fire point
+-- script_light multiplies the animation's 0-255 colour by lanim_brightness (script_light_inline.h Update), a zone
+-- divides it by 255 (CustomZone.cpp): brightness 1.0 in MCM = a campfire's light.
+local LIGHT_SCALE = 1 / 255
+-- Ash pile object (own model meshes\dynamics\cdr\cdr_ash.ogf, tools\cdr_build_ash.py): spawned only when the
+-- section exists. Its long axis is the model's X: local X points to yaw - pi/2 (Fvector getH), so yaw = body axis + pi/2.
+local ASH_SEC = "cdr_ash"
+local HALF_PI = math.pi / 2
+local SMOKE = "explosions\\expl_car_smoke_big" -- vanilla vehicle damage smoke (veh_baggi.ltx); restarted by the check when it ends
+local TICK_MS = 1000
+local DATA_VERSION = 1
+local NO_VERTEX = 4294967295
+local STAGE_BURN, STAGE_ASH = 1, 2
+
+local has_ash = ini_sys:section_exist(ASH_SEC)
+local fires      -- saved: fire number -> { body, zone, ash, stage, t0 (CTime table), burn_s, ash_s (game s), x, y, z, gy (ground y), yaw }
+local by_body    -- body id -> fire number, while it burns
+local live       -- fire number -> { t0 = CTime, here = on the player's level, smoke = particles_object, light = script_light } (not saved)
+local next_n
+local tick_ms
+local ticking
+
+local function reset_state()
+	fires, by_body, live = {}, {}, {}
+	next_n, tick_ms, ticking = 1, 0, false
+end
+reset_state()
+
+local tick -- forward
+
+local function set_ticking(on)
+	if on == ticking then return end
+	ticking = on
+	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
+end
+
+local function stop_smoke(n)
+	local l = live[n]
+	local p = l and l.smoke
+	if p then
+		if p:playing() then p:stop() end
+		l.smoke = nil
+	end
+end
+
+local function start_smoke(n, f)
+	local l = live[n]
+	if not l or not l.here or l.smoke or f.stage ~= STAGE_BURN then return end
+	local p = particles_object(SMOKE)
+	if not p then
+		cdr_settings.warn("burn: no particle %s", SMOKE)
+		return
+	end
+	p:play_at_pos(vector():set(f.x, f.y, f.z))
+	l.smoke = p
+end
+
+local function stop_light(n)
+	local l = live[n]
+	local lt = l and l.light
+	if lt then
+		lt.enabled = false
+		l.light = nil
+	end
+end
+
+-- Size, brightness and shadows from MCM; also called on MCM Apply for lights already burning.
+local function set_light(lt, v)
+	lt.range = v.fire_light_range
+	lt.lanim_brightness = v.fire_light_brightness * LIGHT_SCALE
+	lt.shadow = v.fire_shadow
+end
+
+local function start_light(n, f)
+	local l = live[n]
+	if not l or not l.here or l.light or f.stage ~= STAGE_BURN then return end
+	if not script_light then
+		cdr_settings.warn("burn: this engine has no script_light, fire without light")
+		return
+	end
+	local lt = script_light()
+	set_light(lt, cdr_settings.get())
+	lt.lanim = LIGHT_ANIM
+	lt:set_position(vector():set(f.x, f.y + LIGHT_HEIGHT, f.z))
+	lt.enabled = true
+	lt:update()
+	l.light = lt
+end
+
+local function stop_visuals(n)
+	stop_smoke(n)
+	stop_light(n)
+end
+
+-- Saved positions are level coordinates: smoke and light only for fires on the player's level.
+local function on_this_level(f)
+	local actor = db.actor
+	local gg = game_graph()
+	if not (actor and gg and f.gv and gg:valid_vertex_id(f.gv)) then return false end
+	return gg:vertex(f.gv):level_id() == gg:vertex(actor:game_vertex_id()):level_id()
+end
+
+local function make_live(n, f)
+	live[n] = { t0 = utils_data.CTime_from_table(f.t0), here = on_this_level(f) }
+	start_smoke(n, f)
+	start_light(n, f)
+end
+
+-- Released by us or by another mod: true when this id still holds an object of that section.
+local function is_ours(id, sec)
+	local se = id and alife_object(id)
+	return se and se:section_name() == sec
+end
+
+-- alife_release returns false for a dead NPC or mutant without a squad (vanilla _g.script): release it directly then.
+local function release(id, sec)
+	local se = id and alife_object(id)
+	if not se or (sec and se:section_name() ~= sec) then return end
+	if not alife_release(se) then alife():release(se, true) end
+end
+
+local function end_fire(n)
+	stop_visuals(n)
+	local f = fires[n]
+	if f then
+		release(f.zone, f.zone_sec)
+		if by_body[f.body] == n then by_body[f.body] = nil end
+	end
+	fires[n], live[n] = nil, nil
+	if not next(fires) then set_ticking(false) end
+end
+
+local function to_ash(n, f)
+	stop_visuals(n)
+	release(f.zone, f.zone_sec)
+	f.zone = nil
+	-- the body may be gone already (another mod's corpse cleanup): the ash is left anyway
+	release(f.body, f.body_sec)
+	by_body[f.body] = nil
+	-- on the ground under the body (AI map height; the model's rim sinks 4 cm), along the body (fixed_bones: it never moves)
+	local pos = vector():set(f.x, f.gy or f.y, f.z)
+	local lv = level.vertex_id(pos)
+	if lv >= NO_VERTEX then lv = f.lv end
+	local se_ash = has_ash and alife_create(ASH_SEC, pos, lv, f.gv)
+	if se_ash then se_ash.angle = vector():set(0, (f.yaw or 0) + HALF_PI, 0) end
+	f.ash = se_ash and se_ash.id or nil
+	f.stage = STAGE_ASH
+	cdr_settings.log("burn %d: body %d is ash (%s)", n, f.body, tostring(f.ash))
+end
+
+tick = function()
+	local now = time_global()
+	if now < tick_ms then return end
+	tick_ms = now + TICK_MS
+	local gt = game.get_game_time()
+	for n, f in pairs(fires) do
+		local l = live[n]
+		if not l then make_live(n, f) l = live[n] end
+		local elapsed = gt:diffSec(l.t0)
+		if f.stage == STAGE_BURN then
+			if elapsed >= f.burn_s or not is_ours(f.zone, f.zone_sec) then
+				to_ash(n, f)
+			else
+				local p = l.smoke
+				if p and not p:playing() then p:play_at_pos(vector():set(f.x, f.y, f.z)) end
+			end
+		elseif elapsed >= f.burn_s + f.ash_s then
+			release(f.ash, ASH_SEC)
+			end_fire(n)
+		end
+	end
+end
+
+-- Fire position: the middle of the body when it has a spine bone, else its origin.
+local function body_center(body)
+	if cdr_settings.bone_id(body, "bip01_spine") then return body:bone_position("bip01_spine") end
+	return body:position()
+end
+
+-- Heading of the body's long axis (pelvis to head) for the ash pile; the object's direction when a bone is missing.
+local function body_yaw(body)
+	if cdr_settings.bone_id(body, "bip01_pelvis") and cdr_settings.bone_id(body, "bip01_head") then
+		local d = body:bone_position("bip01_head"):sub(body:bone_position("bip01_pelvis"))
+		if d.x * d.x + d.z * d.z > 0.01 then return d:getH() end
+	end
+	return body:direction():getH()
+end
+
+-- Tests and debug: the saved record of fire n (read only), whether its smoke plays now and its light is on.
+function get_fire(n)
+	local l = live[n]
+	return fires[n], l and l.smoke and l.smoke:playing() or false, l and l.light and l.light.enabled or false
+end
+
+function is_burning(body_id)
+	return by_body[body_id] ~= nil
+end
+
+-- Sets the fire's shape: one sphere of `radius` m (base GAMMA does the same: drx_da_main, campfire_placeable).
+local function set_radius(se_zone, radius)
+	local data = utils_stpk.get_anom_zone_data(se_zone)
+	if not data then return false end
+	data.shapes[1] = { shtype = 0, offset = vector():set(0, 0, 0), center = vector():set(0, 0, 0), radius = radius }
+	for i = #data.shapes, 2, -1 do data.shapes[i] = nil end
+	utils_stpk.set_anom_zone_data(data, se_zone)
+	return true
+end
+
+-- Lights a fire on a dead, online body. Returns the fire number, or nil and why not.
+function start(body)
+	local v = cdr_settings.get()
+	if not v.burning then return nil, "burning off" end
+	if not body or body:alive() or not (IsStalker(body) or IsMonster(body)) then return nil, "not a dead body" end
+	local id = body:id()
+	if by_body[id] then return nil, "already burning" end
+	local pos = body_center(body)
+	local lv = level.vertex_id(pos)
+	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
+	local gv = body:game_vertex_id()
+	local zone_sec = FIRE_SEC
+	local se_zone = alife_create(zone_sec, pos, lv, gv)
+	if not se_zone then
+		cdr_settings.warn("burn: could not spawn %s for body %d", zone_sec, id)
+		return nil, "no zone"
+	end
+	if not set_radius(se_zone, v.fire_radius) then
+		cdr_settings.warn("burn: could not set the radius of zone %d", se_zone.id)
+	end
+	local tf = level.get_time_factor() or 1
+	local n = next_n
+	next_n = n + 1
+	local f = {
+		body = id, body_sec = body:section(), zone = se_zone.id, zone_sec = zone_sec, stage = STAGE_BURN,
+		t0 = utils_data.CTime_to_table(game.get_game_time()),
+		burn_s = v.burn_s * tf, ash_s = v.ash_s * tf,
+		x = pos.x, y = pos.y, z = pos.z, lv = lv, gv = gv,
+		gy = lv < NO_VERTEX and level.vertex_position(lv).y or pos.y, yaw = body_yaw(body),
+	}
+	fires[n] = f
+	by_body[id] = n
+	make_live(n, f)
+	set_ticking(true)
+	cdr_settings.log("burn %d: body %d (%s) lit, zone %d", n, id, f.body_sec, f.zone)
+	return n
+end
+
+-- Debug: lights the nearest dead body within 10 m of the player.
+function debug_burn_nearest()
+	local actor = db.actor
+	if not actor then return end
+	local apos = actor:position()
+	local best, best_d = nil, 100
+	for id in pairs(db.storage) do
+		local o = level.object_by_id(id)
+		if o and id ~= actor:id() and (IsStalker(o) or IsMonster(o)) and not o:alive() then
+			local d = o:position():distance_to_sqr(apos)
+			if d < best_d then best, best_d = o, d end
+		end
+	end
+	if not best then
+		cdr_settings.warn("burn: no dead body within 10 m")
+		return
+	end
+	local n, why = start(best)
+	cdr_settings.warn("burn: debug start on body %d: %s", best:id(), n and ("fire " .. n) or why)
+	return n
+end
+
+local function save_state(m_data)
+	if not next(fires) then
+		m_data.cdr_burn = nil
+		return
+	end
+	m_data.cdr_burn = { v = DATA_VERSION, next_n = next_n, fires = fires }
+end
+
+local function load_state(m_data)
+	reset_state()
+	local d = m_data.cdr_burn
+	m_data.cdr_burn = nil
+	if type(d) ~= "table" or d.v ~= DATA_VERSION or type(d.fires) ~= "table" then return end
+	for n, f in pairs(d.fires) do
+		if type(n) == "number" and type(f) == "table" and type(f.t0) == "table" and f.x and f.y and f.z then
+			fires[n] = f
+			if f.stage == STAGE_BURN and f.body then by_body[f.body] = n end
+		end
+	end
+	next_n = tonumber(d.next_n) or 1
+	for n in pairs(fires) do
+		if n >= next_n then next_n = n + 1 end
+	end
+end
+
+-- The world exists from here: smoke and the check start again for saved fires.
+local function on_first_update()
+	live = {}
+	tick_ms = 0
+	if next(fires) then set_ticking(true) end
+end
+
+local function on_net_destroy()
+	for n in pairs(live) do stop_visuals(n) end
+	set_ticking(false)
+end
+
+-- Called by cdr_settings after it read the new MCM values: lights already burning take the new look.
+function apply_settings()
+	local v = cdr_settings.get()
+	for _, l in pairs(live) do
+		if l.light then set_light(l.light, v) end
+	end
+end
+
+function on_game_start()
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+	RegisterScriptCallback("actor_on_first_update", on_first_update)
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+end

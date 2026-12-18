@@ -67,6 +67,7 @@ local function world()
 		ini_sys = { r_string_ex = function() end },
 		cdr_pull = { stop = function() end, feet_of = function() end, collar_of = function(b) return b:position() end },
 		cdr_carry = { stop = function() end }, cdr_route = { cancel = function() end },
+		cdr_burn = { is_burning = function() return false end },
 	}
 	w.bodies = T.load_script("cdr_bodies", s)
 	w.bodies.on_game_start()

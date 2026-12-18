@@ -26,6 +26,15 @@ function on_mcm_load()
 		{ id = "carry_tiny", type = "check", val = 1, def = d.carry_tiny },
 		{ id = "team_giant", type = "check", val = 1, def = d.team_giant },
 		{ id = "strength", type = "track", val = 2, min = 0.5, max = 4, step = 0.25, def = d.strength, prec = 2 },
+
+		{ id = "burn_title", type = "title", text = "ui_mcm_corpse_dragging_burn_title", align = "l", clr = {255, 200, 200, 200} },
+		{ id = "burning", type = "check", val = 1, def = d.burning },
+		{ id = "fire_radius", type = "track", val = 2, min = 0.5, max = 3, step = 0.25, def = d.fire_radius, prec = 2 },
+		{ id = "burn_time", type = "track", val = 2, min = 1, max = 15, step = 1, def = d.burn_time, prec = 0 },
+		{ id = "ash_time", type = "track", val = 2, min = 1, max = 60, step = 1, def = d.ash_time, prec = 0 },
+		{ id = "fire_light_range", type = "track", val = 2, min = 1, max = 8, step = 0.5, def = d.fire_light_range, prec = 1 },
+		{ id = "fire_light_brightness", type = "track", val = 2, min = 0.1, max = 2, step = 0.1, def = d.fire_light_brightness, prec = 1 },
+		{ id = "fire_shadow", type = "check", val = 1, def = d.fire_shadow },
 	}
 	for i = 1, #weight do gr[#gr + 1] = weight[i] end
 	gr[#gr + 1] = { id = "debug_title", type = "title", text = "ui_mcm_corpse_dragging_debug_title", align = "l", clr = {255, 200, 200, 200} }

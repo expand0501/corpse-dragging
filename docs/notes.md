@@ -140,3 +140,57 @@ Tags: **MCM** = player setting, **fixed** = script constant (named file).
 - Swivel: a hind leg of the tushkano can rest spread sideways and cannot be pushed out of that pose, so the body is turned about the vertical (`swivel_for`, at most
   `SWIVEL_MAX`) until no part reaches more than `REACH` toward the carrier. Debug line: `swivel`. All **fixed**, `cdr_carry`.
 - Unknown: the hand bone going stale off screen.
+
+## Corpse burning (design draft for 1.1.0, Expand 2026-12-18; no code yet)
+
+Feature inside Corpse Dragging (not a separate add-on). Earlier plan with campfire objects and fixed pyres everywhere
+is void (handoff 2026-12-17/18). Settled below = Expand's answers (first and second round, 2026-12-18); still open:
+the list of exclusion zones and bases with fixed burn spots (Expand sends it later; not blocking the MVP).
+
+### Flow
+1. Burning on (master switch **MCM**, default **on**; off = the mod behaves as 1.0.0).
+2. Where: the drop spot outside the base, as today. Bases listed with fixed burn spots (ltx, **fixed**, list from Expand
+   later) send the body there; a drop spot inside a base exclusion zone (ltx, **fixed**, list later) moves to that base's
+   burn spot. A spot under a roof or in a building: the next drop spot is tried (Expand 2026-12-18).
+3. Existing fire nearby: only a fire within N m of the normal drop spot (N **MCM**, default 15 m); the body is dragged to
+   the fire's edge and thrown onto the pile. Throw class is its own setting, not the drag "heavy" checkbox: checkbox
+   "light to throw" per body type (**MCM**), default light = dogs, cats, rat, tushkano; every other type heavy,
+   stalkers included (Expand 2026-12-18). Light = the dragger throws alone. Heavy = two NPCs toss it, dragger at the
+   collar end, helper at the feet end. Helper: a free NPC nearby, same filters as draggers; search radius **MCM**
+   (default 25 m), wait **MCM** (default 20 s). No helper = no toss: the body stays where it was dragged (inside the
+   merge radius the fire spreads to it, else the dragger pours and lights its own fire).
+   Never tossed (**fixed**, script): pseudogiant, boar, flesh, chimera, kikimora; handled like "no helper". Kikimora = lurker
+   (clsid `lurker_s`; MVP order note).
+4. No fire nearby: the dragger takes a fuel can (attached visual, no inventory item), pours (stream particle at the spout,
+   per frame OK'd by Expand), lights. Fire starts at once, no waiting for a pile.
+5. Merge radius (**MCM**): a body dropped or thrown within it is not poured again; the fire spreads to it after a short
+   delay (**fixed**). Spreading also reaches bodies already lying within the radius. Outside it = own new fire, poured again.
+6. Fire: own zone section inheriting `campfire_base` (engine burn damage to anyone in it, `ignore_nonalive = false`); fire
+   radius **MCM**, set at spawn: `alife_create` then `utils_stpk.get_anom_zone_data` / `set_anom_zone_data` on the new
+   server object, `shapes[1] = {shtype = 0, offset, center, radius}` (verified in code: base GAMMA does this in
+   `drx_da_main.script` 1231-1243 and `campfire_placeable.script` `spawn_anomaly_campfire`, the latter for a zone of
+   section `campfire`, radius 0.85; not yet tested by us in game); light, shadowed **MCM**;
+   **big** heavy black smoke particle; never a `campfire` object (NPCs must not gather). Max burning fires **MCM**.
+7. Body: inventory destroyed; charred textures (`get_shaders` -> `<name>` charred copy if `getFS():exist`, else generic;
+   untested on a ragdoll and across save/load); burn time **MCM** -> ash pile, ash time **MCM** -> gone. Online only;
+   offline timer, stage applied on return; saved.
+8. Every body type burns: stalkers, mutants, pseudogiant, tushkano, rat (Expand 2026-12-18).
+9. Hand-warming (new motion): the burner stays at the fire a random 20-90 s (**fixed**), never longer than the fire
+   lasts, and may leave earlier (Expand 2026-12-18);
+   plus up to N idle base NPCs within ~20 m (switch and N 0-3 **MCM**; radius **fixed**), never combat/guards/traders/
+   story/draggers. Any call (drag, job, combat) ends it.
+
+### New motions
+Pour from fuel can, light, one-man throw (light body), two-man toss (collar end + feet end), hand-warming.
+
+### Risks / unverified
+- Lifting a body ~1 m onto a pile with the `cdr_pull` servos; heaviest tossed body is the bloodsucker (150 kg) by two
+  NPCs; may look fake.
+- Ragdoll pile stability (fallback: freeze a body once it settles).
+- `set_shader` on a ragdoll and after load.
+- Per-frame cost: pour particle only while pouring; toss servo only during the toss (same budget as drags).
+
+### MVP order
+Step 1 coded 2026-12-18, not run in game: `cdr_burn.script` (zone `cdr_fire` in `configs\mod_system_cdr_fire.ltx`, radius set at spawn, smoke `explosions\expl_car_smoke_big`, game-time stages, saved in m_data; `cdr_bodies.check_body` skips a burning body), MCM `burning`, `fire_radius`, `burn_time`, `ash_time`, `fire_shadow`; offline `tests\unit\burn_test.lua` (8 pass), autotest `burn`. Expand 2026-12-18: defaults fire radius 1.5 m (0.5-3), burning 3 min (1-15), ash 10 min (1-60) kept; shadows **on**; light size (`fire_light_range`, 1-8 m, default 3) and brightness (`fire_light_brightness`, 0.1-2.0, default 1.0 = campfire) **MCM**, live on Apply; the light is a `script_light` (`docs\history.md` "Burning: Expand's answers"). Ash pile: own model built 2026-12-18 (`cdr_ash`, tools `cdr_ash_texture.py` + `cdr_build_ash.py`; `docs\history.md` "Ash pile model"), not seen in game yet. Kikimora = the lurker (Russian name "Кикимора", e.g. UDE_RUS `st_dyn_news_lurker_7`, ZCP MCM label; class SM_CHIMS like the chimera): sections `m_lurker_e`, `lurker_1/2/3_weak/normal/strong`; match by clsid `lurker_s` (already in `BODY_TYPES`). Inference from text, gamma-locator 2026-12-18.
+Fire zone + damage + smoke + ash stages (debug spawn) -> charred swap (2-3 mutants, 1 stalker) -> pour and light ->
+spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest of the art.

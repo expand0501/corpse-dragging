@@ -68,6 +68,51 @@
 	<string id="ui_mcm_corpse_dragging_strength_desc">
 		<text>How hard the dragger pulls the body. Higher drags heavier bodies but can make them jerk; lower makes them lag behind or snag. Heavy mutants need more.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_burn_title">
+		<text>Burning bodies</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burning">
+		<text>Burn dragged bodies</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burning_desc">
+		<text>NPCs burn the bodies they drag out of a camp. Off = bodies are only dragged out, as in version 1.0. A fire already burning is not put out when you switch it off.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_radius">
+		<text>Fire radius (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_radius_desc">
+		<text>How far from the burning body the fire hurts anyone who stands in it, NPCs and you included. Applies to fires lit after the change.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burn_time">
+		<text>Burning time (min)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burn_time_desc">
+		<text>Real minutes a body burns before only a pile of ash is left. The body and everything in it are gone then. Sleeping or waiting passes this time too.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_ash_time">
+		<text>Ash pile time (min)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_ash_time_desc">
+		<text>Real minutes the ash pile stays before it disappears.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_range">
+		<text>Fire light size (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_range_desc">
+		<text>How far the light of a burning body reaches. Bigger = lights up more of the area around it. Applies at once.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_brightness">
+		<text>Fire light brightness</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_light_brightness_desc">
+		<text>How bright the light of a burning body is. 1.0 = as bright as a campfire; lower = dimmer. Applies at once.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_shadow">
+		<text>Fire light casts shadows</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_fire_shadow_desc">
+		<text>The light of a burning body casts shadows. Looks better at night, costs performance for every fire. Applies at once, also to fires already burning.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_weight_title">
 		<text>Heavy bodies</text>
 	</string>

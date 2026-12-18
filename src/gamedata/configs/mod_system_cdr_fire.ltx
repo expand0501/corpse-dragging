@@ -1,0 +1,23 @@
+; Corpse Dragging by Expand - fire on a burning body (cdr_burn.script). DLTX: merged into system.ltx.
+; A plain anomaly zone (CMosquitoBald, as zone_mine_thermal), never a campfire object: NPCs must not gather at it.
+; Shape radius is set by the script at spawn (MCM fire radius); damage, particles and sound come from campfire_base.
+[cdr_fire]:campfire_base
+$spawn                  = "zones\cdr_fire"
+class                   = ZS_MBALD
+; The steady light is a script_light made by cdr_burn (MCM size, brightness, shadows; animation koster_00 as the
+; campfire): the zone's own idle light has no brightness setting and its range is fixed per section.
+idle_light              = false
+; flash when the zone burns someone: small, as one burning body (campfire_base: 8 m, 1 m up; run 20261218-125109)
+light_range             = 3.0
+light_height            = 0.5
+
+; Ash pile left by a burned body (cdr_burn.script). Own model: tools\cdr_build_ash.py (one bone `link`, thin box
+; shape), texture textures\cdr\cdr_ash.dds (tools\cdr_ash_texture.py). Fixed in place: it never falls or slides.
+[cdr_ash]
+GroupControlSection     = spawn_group
+$spawn                  = "physics\cdr_ash"
+class                   = O_PHYS_S
+visual                  = dynamics\cdr\cdr_ash
+fixed_bones             = link
+; read by the engine for every physics object (vanilla physic_object: 60); nothing else uses it here
+remove_time             = 60

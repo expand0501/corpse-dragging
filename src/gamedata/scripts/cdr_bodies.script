@@ -318,7 +318,7 @@ function check_body(npc, smart, body, now)
 	if db.actor and id == db.actor:id() then return end
 	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return end
 	local cls = body:clsid()
-	if NEVER[cls] then return end
+	if NEVER[cls] or cdr_burn.is_burning(id) then return end
 	-- the karlik (dwarf) has the tushkano class but a big body of its own: never carried (Expand 2026-12-13)
 	if TINY[cls] and (not cdr_settings.get().carry_tiny or body:section():find("karlik", 1, true)) then return end
 

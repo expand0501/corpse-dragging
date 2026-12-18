@@ -43,7 +43,7 @@ Values and reasons: `docs\notes.md` "State detail".
 
 - **Pull model 3** (`cdr_pull`): one `actor_on_update` callback from the grab to `stop()`; velocity servo on the held part
   (`bip01_spine1`), limb damping, and with the animation a grip servo that lifts the collar to just under the dragger's
-  `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`, `STALKER`, `MUTANT`. Fit (2026-12-17, `FIT`, row fields `fit`,
+  `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`, `STALKER`, `MUTANT`. Fit (`FIT`, fields `fit`,
   `fit_r`, `max_up`): smaller hand-collar gap (stalker 0.55 -> 0.25 m); off for giant, burer, flesh, chimera class, teams. `docs\history.md` "Fit". Every bone check goes through
   `cdr_settings.bone_id` (a missing bone gives 65535); never use `get_element_by_bone_id` (crash).
 - **Grab** (`cdr_scheme`): the NPC walks to a point 0.7 m from the collar toward the drop point (fallbacks `APPROACH_TRY`) and
@@ -60,13 +60,13 @@ Values and reasons: `docs\notes.md` "State detail".
   Known issues: contact at the first step 0.45-0.75 m (wanted 0.4); in long turns the positive way the giant can roll onto
   its back, one foot in the air out of reach; no room to turn with the way back over the body = the pair drifts apart; an
   object the AI map does not show can stop the giant (dropped after 5 s).
-- Released: 1.0.0 stable (Expand 2026-12-17: tested); before it 0.2.1-0.2.5 (`CHANGELOG.md`), 0.3.0 = prerelease (Expand 2026-12-10: giant `BREAK_DIST` 5 m via the row's
-  `break_dist`, drop distance 30, heavy = boar/chimera/giant, RU lurker label "Снорки" = same as the snork row).
+- Giant `BREAK_DIST` 5 m via the row's `break_dist`, drop distance 30, heavy = boar/chimera/giant, RU lurker
+  label "Снорки" = the snork row's (Expand 2026-12-10).
 
 ## More detail
 
 `docs\history.md`: "Per-body grip rows", "A/B pull model 2 vs 3", "Pull model 3", "Drag motion v2", "Mutant drag", "Grip decision",
-autotest runs. `docs\notes.md`: "State detail", drag animation build notes. Autotest suite: `tools\autotest\suites\cdr.md`;
+autotest runs, "Moved from CLAUDE.md (2026-12-18)". `docs\notes.md`: "State detail", drag animation build notes. Autotest suite: `tools\autotest\suites\cdr.md`;
 A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: check the header afterwards), `tools\cdr_pullstats.ps1`.
 
 ## Animation
@@ -92,17 +92,19 @@ A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: c
 
 ## Open items
 
+- Burning (1.1.0): MVP step 1 proven in game, look checked; script light (MCM size/brightness/shadows) and ash pile model `cdr_ash` not run yet: `docs\notes.md` "Corpse burning".
 - Several drags at once: proven up to three moving and five claimed (runs and costs: `docs\history.md` "Session 35", run `20261214-152627`);
   never 5 moving together (place, inference). A stalker really looting keeps the body (proven).
   Snags on `claude_test` about 30 m out at one place (inference: level geometry).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed
   branch for base GAMMA untested.
-- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Every mutant type passes in the autotest. Intermittent approach takeover ("another action took over", cause
-  unknown in the 4 kept cases: every value logged then is false; `gather` and `wounded_self` are logged since, and the next case, run `20261213-121238`, had `gather=true`: picking up an item); once the helper walked away from the body, 24 to 33 m, and nobody else came in 150 s (run `20261213-081411`, cause unknown).
+- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Every mutant type passes in the autotest. Open: an
+  intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
+  (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
 - Bloodsucker snag ~1 in 13 grabs at one test spot (inference: limb in level geometry; debug `cdr_pull.debug_snag`).
-- Small mutants carried in the hand: look accepted by Expand 2026-12-13 ("already looks good"). Final code: every walk that started passed (tushkano 3, rat 2, `tiny_posture`,
-  `tiny_interrupt`); `drag`, `mutant_dog`, `tiny_off`, `tiny_karlik` pass too, the two-NPC giant drag delivers
-  (2 of 2 that reached the grab). Once the second helper did not join within 6 s (run `20261213-083802`, cause unknown). `docs\history.md` "Session 32", "Session 33"; rules and code in `docs\notes.md` "Small mutants in the hand".
+- Small mutants carried in the hand: look accepted by Expand 2026-12-13; all autotests pass. Once the second giant
+  helper did not join within 6 s (run `20261213-083802`, cause unknown). Rules and code: `docs\notes.md` "Small
+  mutants in the hand".
 - Reviews (`docs\reviews\`): first to third coded and proven in game as far as `docs\history.md` says ("Session 28", "Session 29", end). Fourth to seventh review: proven in game (`docs\history.md`, 2026-12-17); eighth: offline only; offline tests: `tests\unit` (`tools\lua-test.ps1`); a body the player is dragging is not protected (readme only, Expand 2026-12-17). Seen in the third review's runs, cause unknown: a free helper answering a call late or not at all (7-13 s).
 - 50 m camps not proven: `camp50_boar` snagged twice ~34 m out at one place (by a wrecked bus); an old dog body snagged once (cause unknown).
 - First drag of a launch: dragger may stand ~15 s after the grab, no drag motion (3 of 7 launches, old code too; cause unknown).
