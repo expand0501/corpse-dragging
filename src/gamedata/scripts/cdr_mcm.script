@@ -32,6 +32,8 @@ function on_mcm_load()
 		{ id = "max_drags", type = "track", val = 2, min = 1, max = 5, step = 1, def = d.max_drags, prec = 0 },
 		{ id = "delay", type = "track", val = 2, min = 0, max = 600, step = 5, def = d.delay, prec = 0 },
 		{ id = "drop_distance", type = "track", val = 2, min = 5, max = 50, step = 1, def = d.drop_distance, prec = 0 },
+		{ id = "combat_check", type = "check", val = 1, def = d.combat_check },
+		{ id = "combat_radius", type = "track", val = 2, min = 10, max = 100, step = 5, def = d.combat_radius, prec = 0 },
 		{ id = "off_road", type = "check", val = 1, def = d.off_road },
 		{ id = "animation", type = "check", val = 1, def = d.animation },
 		{ id = "carry_tiny", type = "check", val = 1, def = d.carry_tiny },

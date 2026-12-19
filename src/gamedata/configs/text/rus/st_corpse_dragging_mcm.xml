@@ -38,6 +38,18 @@
 	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
 		<text>На сколько метров за границей лагеря оставляют тело. Больше = дольше тащить.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_combat_check">
+		<text>Не таскать трупы рядом с врагами</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_combat_check_desc">
+		<text>Вкл: никто не начинает тащить труп, пока в заданном ниже радиусе есть живой враг (враждебный сталкер, мутант или вы, если NPC враждебен вам): NPC не убираются посреди перестрелки. Уже начатое перетаскивание не прерывается. Выкл: останавливает только собственный бой или опасность NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_combat_radius">
+		<text>Радиус проверки врагов (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_combat_radius_desc">
+		<text>На каком расстоянии от NPC живой враг мешает начать тащить труп. Больше = NPC дольше ждут после боя; меньше = начинают раньше. Работает только при включённой опции выше.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_off_road">
 		<text>Оттаскивать тела с дорог</text>
 	</string>

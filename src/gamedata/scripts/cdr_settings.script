@@ -1,4 +1,4 @@
--- Corpse Dragging 1.2.0 by Expand - settings.
+-- Corpse Dragging 1.2.1 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -6,6 +6,8 @@ defaults = {
 	enabled = true,        -- master switch
 	delay = 60,            -- seconds a body that still has loot waits (from death, or from the player closing its loot window)
 	drop_distance = 30,  -- metres beyond the camp radius where the body is dropped
+	combat_check = true,   -- nobody starts a drag while a hostile is near (a fight in the camp)
+	combat_radius = 40,    -- m: a living hostile (stalker, mutant, the player when hostile) this near an NPC keeps it from starting a drag
 	max_drags = 2,         -- bodies moved at the same time in all camps together (dragged or carried; a two-NPC team is one)
 	strength = 1.0,        -- pull strength
 	off_road = true,       -- prefer a drop spot on soft ground over asphalt / concrete
@@ -74,6 +76,8 @@ local function load_values()
 		enabled = read("enabled") == true,
 		delay_ms = math.max(0, number("delay")) * 1000,
 		drop_distance = math.max(1, number("drop_distance")),
+		combat_check = read("combat_check") == true,
+		combat_radius = math.min(100, math.max(10, number("combat_radius"))),
 		max_drags = math.min(5, math.max(1, math.floor(number("max_drags") + 0.5))),
 		strength = math.min(4, math.max(0.5, number("strength"))),
 		off_road = read("off_road") == true,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Fix: NPCs started dragging bodies in the middle of a firefight. Nobody starts a drag now while a living enemy (a hostile stalker or mutant, or you if the NPC is hostile to you) is within 40 m. A drag already under way is not affected.
+- New MCM options: "No dragging near enemies" (on by default) and "Enemy check radius (m)" (40, 10-100).
+
 ## 1.2.0
 
 Also contains the unreleased 1.1.0 to 1.1.2 (burning bodies), listed below.

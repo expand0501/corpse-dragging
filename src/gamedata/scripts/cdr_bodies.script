@@ -36,6 +36,7 @@ for _, name in ipairs({ "tushkano_s", "rat_s" }) do
 	if clsid[name] then TINY[clsid[name]] = true end
 end
 
+local FIGHT_CACHE_MS = 2000 -- hostile_near: the answer for one NPC is kept this long
 local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that body again for this long
 -- Two-NPC drag (Expand 2026-12-12): the pseudogiant, when the MCM switch and the drag animation are on (needs_team). Both
 -- helpers must be free at the same check; nobody is reserved before that. The team is formed by whichever idle NPC's check finds two helpers; each
@@ -241,11 +242,39 @@ local function is_trader(npc, storage)
 	return ini:line_exist(logic, "trade") or ini:line_exist(logic, "level_spot")
 end
 
+-- Is a living hostile within combat_radius of this NPC (a fight in or near the camp)? One spatial query, its answer kept per NPC for
+-- FIGHT_CACHE_MS; the callers ask once a second at most. Hostile: a stalker or mutant the NPC's relation calls an enemy (tushkano and rat
+-- excluded), the player when he is an enemy to it. Starting a drag only; a drag already running ends by may_work as before.
+local fight_cache = {}
+local function hostile_near(npc)
+	local v = cdr_settings.get()
+	if not v.combat_check then return false end
+	local id, now = npc:id(), time_global()
+	local c = fight_cache[id]
+	if c and now < c.till then return c.found end
+	local found = false
+	local pos, r = npc:position(), v.combat_radius
+	local actor = db.actor
+	if actor and actor:alive() and pos:distance_to_sqr(actor:position()) <= r * r and npc:relation(actor) == game_object.enemy then
+		found = true
+	else
+		level.iterate_nearest(vector():set(pos.x, pos.y, pos.z), r, function(o)
+			if o:id() ~= id and o:alive() and not TINY[o:clsid()] and (IsStalker(o) or IsMonster(o)) and npc:relation(o) == game_object.enemy then
+				found = true
+				return true
+			end
+			return false
+		end)
+	end
+	if c then c.till, c.found = now + FIGHT_CACHE_MS, found else fight_cache[id] = { till = now + FIGHT_CACHE_MS, found = found } end
+	return found
+end
+
 -- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified; not gathering an
 -- item or helping a wounded NPC (the drag action cannot start then; same test as vanilla xr_corpse_detection). Not on a remark
 -- job (a scripted scene or pose): that scheme sets place and pose once, so the NPC would stay at the drop point.
 function is_idle_helper(npc)
-	if not may_work(npc) then return false end
+	if not may_work(npc) or hostile_near(npc) then return false end
 	local id = npc:id()
 	local storage = db.storage[id]
 	local scheme = storage and storage.active_scheme

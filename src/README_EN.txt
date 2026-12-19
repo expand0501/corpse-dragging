@@ -1,4 +1,4 @@
-Corpse Dragging 1.2.0 by Expand
+Corpse Dragging 1.2.1 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -26,6 +26,8 @@ Rules, short:
     where they lie there.
   - Combat, danger, a wound or a snagged body ends the drag. An NPC that finds no way to a body gives up and is not
     sent to it for 2 minutes; another one may take it at once. A snagged body is left alone for 2 minutes.
+  - Nobody starts dragging while a living enemy (a hostile stalker or mutant, or you if the NPC is hostile to you) is
+    within 40 m of it, so camps do not tidy up in the middle of a firefight (MCM: switch and radius, 10-100 m).
 
 Burning (MCM "Burn dragged bodies", on by default; off = bodies are only dragged out, as in 1.0):
   - The NPC pours fuel on the body it has left outside the camp and lights it. It burns 3 minutes (MCM), then an ash

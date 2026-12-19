@@ -38,6 +38,18 @@
 	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
 		<text>How far beyond the edge of the camp the body is left. Bigger = longer drag.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_combat_check">
+		<text>No dragging near enemies</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_combat_check_desc">
+		<text>On: nobody starts dragging a body while a living enemy (hostile stalker, mutant, or you if the NPC is hostile to you) is within the radius below, so NPCs do not tidy up in the middle of a firefight. A drag already under way is not affected. Off: only the NPC's own combat and danger stop it.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_combat_radius">
+		<text>Enemy check radius (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_combat_radius_desc">
+		<text>How far from the NPC a living enemy keeps it from starting to drag a body. Higher = NPCs wait longer after a fight; lower = they start sooner. Used only when the option above is on.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_off_road">
 		<text>Drop bodies off the pavement</text>
 	</string>
