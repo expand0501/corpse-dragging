@@ -18,7 +18,7 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -46,6 +46,7 @@ SINK = 0.10                         # m, the rim goes this far below the ground
 PIECE_MIN = 0.014                   # m, half length: smaller pieces are only in the texture
 BOX = (0.48, 0.28)                  # m, half size of the physics box
 BOX_H = 0.02                        # m, height of the physics box (thin: walked over)
+BIG = 1.5                           # the finished pile in every direction (Expand 2026-12-19: all ashes 50% bigger); ASH_HALF in cdr_burn.script follows it
 MASS = 10.0                         # kg
 TILES = ("bone_black", "bone_white", "bone_brown", "soot", "rust", "steel", "rubber", "brass")   # cdr_ash_parts_texture.TILES
 TILE_M = 0.20                       # m of a part on one tile; bigger parts are squeezed into it
@@ -418,7 +419,7 @@ def build_object(name, meshes, size):
     # box in bone space (bone points up = +Y in bone space, X-Ray axes are taken care of by the exporter)
     sh.box_rot = (1, 0, 0, 0, 1, 0, 0, 0, 1)
     sh.box_trn = (0, BOX_H / 2, 0)
-    sh.box_hsz = (BOX[0] * size[0], BOX_H / 2, BOX[1] * size[1])
+    sh.box_hsz = (BOX[0] * size[0] * BIG, BOX_H / 2, BOX[1] * size[1] * BIG)
 
     for k, (me, mat) in enumerate(meshes):
         me.materials.append(mat)
@@ -510,11 +511,12 @@ def main():
         clear()
         me, ground = build_mesh(load_height(), spec)
         parts = place_parts(spec, ground)
+        for m in (me, parts): m.transform(Matrix.Scale(BIG, 4))
         arm = build_object(name, [(me, build_material(TEX_NAME, TEX_PNG, NORMAL_PNG, "models\\model_aref")),
                                   (parts, build_material(PARTS_TEX, PARTS_PNG, PARTS_N_PNG, "models\\model"))], spec[1:3])
         print("PILE %s: heap %d tris, parts %d tris" % (name, len(me.polygons), len(parts.polygons)))
         if EXPORT: export(name, arm)        # apart from the renders: Cycles crashed now and then (embree4.dll, 2026-12-19)
-        else: render(name, spec[1], VIEWS)
+        else: render(name, spec[1] * BIG, VIEWS)
 
 
 main()
