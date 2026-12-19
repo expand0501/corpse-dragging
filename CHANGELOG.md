@@ -2,7 +2,7 @@
 
 ## 1.1.2
 
-Fixes to burning (not built yet).
+Fixes to burning.
 
 - Fix: crash "Cannot access planner evaluator for property id 88" on modded exes newer than 2026.11.27, when the debug log (MCM) was on and another action took an NPC away from its drag.
 - Fix: with burning on, a camp whose surroundings all lie inside other camps never had its bodies dragged out. Spots outside other camps still come first; when there are none, the others are used, and the body is burned there too.

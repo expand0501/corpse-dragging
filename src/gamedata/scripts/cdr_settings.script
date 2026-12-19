@@ -1,4 +1,4 @@
--- Corpse Dragging 1.1.1 by Expand - settings.
+-- Corpse Dragging 1.1.2 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
