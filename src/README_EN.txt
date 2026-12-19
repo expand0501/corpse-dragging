@@ -1,8 +1,9 @@
-Corpse Dragging 1.1.0 by Expand
+Corpse Dragging 1.1.1 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
-to what they were doing. Loot stays on the body. The dragger crouches and pulls the body behind it with one hand
-(own animation, MCM option).
+to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
+New in 1.1: the NPCs then burn the body (MCM, on by default). Loot stays on the body until it burns; with burning
+off it stays for good.
 
 Rules, short:
   - Only a body lying inside a camp or base (a smart terrain marked as a base, or with a campfire) is dragged.
@@ -26,7 +27,30 @@ Rules, short:
   - Combat, danger, a wound or a snagged body ends the drag. An NPC that finds no way to a body gives up and is not
     sent to it for 2 minutes; another one may take it at once. A snagged body is left alone for 2 minutes.
 
+Burning (MCM "Burn dragged bodies", on by default; off = bodies are only dragged out, as in 1.0):
+  - The NPC pours fuel on the body it has left outside the camp and lights it. It burns 3 minutes (MCM), then an ash
+    pile stays for 10 minutes (MCM). The body and everything on it are gone for good once it has burnt, so loot what
+    you want before it has burnt down. A body whose loot window you have open is not lit. A body under a roof is not lit.
+  - The fire hurts anyone who stands in it, you too (radius 1.5 m, MCM). Stalkers keep out of it.
+  - A dead body within 3 m of a fire (MCM) catches fire from it by itself, also one that lies in the flames.
+  - At most 4 bodies burn at the same time (MCM). A high number costs FPS: every fire has flames, smoke and light.
+  - When a fire already burns near the drop point (15 m, MCM), the NPC drags the body to it and throws it on. A light
+    body is thrown by one NPC (by default dogs, pseudodogs and cats; MCM, per type), any other by two together: the
+    dragger waits up to 40 s (MCM) for a free helper of its camp. Tushkanos and rats are flung from the hand.
+    Pseudogiants, boars, fleshes, chimeras and kikimoras are never thrown: they are left outside and lit as usual.
+  - The NPC that lit a body warms its hands at the fire for 20-90 s; up to 2 idle NPCs of its camp join (MCM, 0 =
+    nobody). Guards, traders and companions never join. Combat, danger or another body to drag ends it.
+  - Nobody lights a fire where a living stalker stands in or at the edge of the fire radius: the NPC waits for
+    them to leave; if they stay, the body is left unburnt.
+  - Bodies are never dragged to a spot inside another camp. If every spot around the camp lies in another camp,
+    the body stays where it lies.
+  - The fire light size, brightness and shadows are in MCM.
+
 Install: MO2, any priority.
 Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance (30 m by default), off-pavement drop, drag
-animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types, debug log).
-Mid-playthrough: safe to add and remove; nothing is saved in your save file.
+animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types; burning: fire radius,
+spreading distance, bodies burning at once, burning and ash time, warm hands, fire light; throwing: distance, helper,
+light body types; debug log).
+Mid-playthrough: safe to add. Fires and ash piles are objects stored in your save. To remove the mod, switch burning
+off in MCM and wait until every fire and ash pile is gone (3 + 10 minutes; sleeping passes the time), then save
+and remove it. With burning off the mod saves nothing.

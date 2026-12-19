@@ -1,16 +1,25 @@
 # Changelog
 
+## 1.1.1
+
+Readme only, no code changes: the readme describes burning, throwing, hand-warming and what to do before removing the mod (fires and ash piles are saved in the save file).
+
 ## 1.1.0
 
-Test build: burning dead bodies (switch in MCM, on by default).
+New: dead bodies are burned. MCM group "Burning bodies" (on by default; off = bodies are only dragged out, as in 1.0).
 
-- After an NPC has dragged a body out of the camp, it pours fuel on it and lights it. The fire burns for the set time, then an ash pile is left (own model per kind of body). Settings in MCM: burning time, ash time, fire radius, light, shadow, number of fires at once, spreading distance.
-- A fire spreads to other dead bodies within the spreading distance, also to one that lies in the flames.
-- A drop point near a burning fire: a light body is thrown onto it by one NPC (tushkano and rat are flung from the hand), a heavy body by two NPCs. A throw or toss that is interrupted leaves the body to the fire beside it.
-- The NPC that lit the body warms its hands at the fire for a while; up to a set number of idle NPCs of its camp join (MCM).
-- Nobody lights a fire where a living stalker stands within the fire radius + 1 m: the NPC waits until they leave, else the body stays unlit.
-- With burning on, bodies are never dragged to a drop point inside another camp; if every point is in another camp, the body stays.
-- Stalkers keep out of a burning fire.
+- After an NPC has dragged a body out of the camp, it pours fuel on it from a jerry can and lights it with a match. The body burns for 3 minutes (MCM), then an ash pile stays for 10 minutes (MCM). The body and everything on it are gone for good. Ash piles come in 10 shapes by kind of body.
+- The fire hurts anyone who stands in it, you included (radius 1.5 m, MCM). Stalkers keep out of it. The fire has smoke and a light (size, brightness and shadows in MCM).
+- A body is not lit while you have its loot window open, or under a roof.
+- A dead body within 3 m of a fire (MCM) catches fire from it by itself, also one that lies in the flames. At most 4 bodies burn at once (MCM).
+- A fire already burning near the drop point (15 m, MCM) gets the body: the NPC drags it to the fire's edge and throws it on. One NPC throws a dog, pseudodog or cat (MCM, per type), a tushkano or rat is flung from the hand, any other body is tossed by two NPCs (the dragger waits up to 40 s for a free helper). Pseudogiants, boars, fleshes, chimeras and kikimoras are never thrown. 
+- A throw or toss that is interrupted (combat, danger, you open the body) leaves the body to the fire beside it; it burns later.
+- The NPC that lit the body warms its hands at the fire for 20-90 s, up to 2 idle NPCs of its camp join (MCM). Guards, traders and companions never join.
+- After the match the dragger walks round the fire towards its camp.
+- Nobody lights a fire where a living stalker stands within the fire radius + 1 m: the NPC waits until they leave, else the body stays unburnt. The same check holds when a fire spreads to a body.
+- With burning on, bodies are never dragged to a spot inside another camp. If every spot is in another camp, the body stays.
+- The throwing distance (MCM) only decides which bodies are dragged to a fire; a body that lies within 4 m of a fire's edge is thrown whatever its value (0 = never).
+- Fires and ash piles are saved in your save. To remove the mod, switch burning off and wait until they are gone.
 
 ## 1.0.0
 
