@@ -1,12 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+Also contains the unreleased 1.1.0 to 1.1.2 (burning bodies), listed below.
+
+- Fix: the flames on a burning body died down after a few seconds and left only smoke. They are now the default GAMMA flames and burn steadily until the ash; Particles Cinematic VFX no longer changes them.
+- If you drag a burning body and stop beside it, the fire's damage zone, smoke and light move to the body only after you step away (fire radius + 1 m).
+- Fix: an NPC lit a body while you stood on it. Now it waits about 10 s for you to step away (fire radius + 1 m), as it does for a stalker; if you stay, the body is left unburnt.
+- Fix: if you dragged a burning body and stayed beside it, the ash pile appeared where the body had caught fire, not where it burned out.
+
 ## 1.1.2
 
 Fixes to burning.
 
 - Fix: crash "Cannot access planner evaluator for property id 88" on modded exes newer than 2026.11.27, when the debug log (MCM) was on and another action took an NPC away from its drag.
 - Fix: with burning on, a camp whose surroundings all lie inside other camps never had its bodies dragged out. Spots outside other camps still come first; when there are none, the others are used, and the body is burned there too.
-- The flames are the game's own burning-creature flames (the ones a burning NPC has), on up to 3 points of a body (1 on a small animal), one more each second; they follow the body and are started again when they end, until it turns to ash. If the body moves after it was lit, the whole fire goes with it.
+- The flames are the game's own burning-creature flames (the ones a burning NPC has), on up to 3 points of a body (1 on a small animal), one more each second; they follow the body and are started again every 3 s, until it turns to ash. If the body moves after it was lit, the whole fire goes with it.
 - Fix: a body that had just turned to ash could catch fire once more, so its ash pile vanished early and the fire burned on.
 - Fix: the smoke is a steady stream now, not bursts; it is lighter than before.
 - Fix: the fire no longer flashes white every second.

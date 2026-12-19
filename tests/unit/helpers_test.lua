@@ -87,6 +87,7 @@ local function world()
 			thrown = function(b) w.thrown = b:id() end,
 			burning = function(f) return f ~= nil end,
 			bystander = function() return w.crowd == true end,
+			near_player = function() return w.player_near == true end,
 			let_go = function(b) w.on_drop_of = b:id() end,
 			THROW_NEAR = 4,
 			fire_of = function(id) if w.lit == id and not w.fire_out then return { x = 1, y = 0, z = 0, r = 1.5 } end end,
@@ -1049,6 +1050,28 @@ T.test("review 11-4: somebody standing where the fire would burn: the match wait
 	local w2 = world()
 	local npc2, st2 = drop(w2)
 	w2.crowd = true
+	w2.scheme.burn_step(npc2, st2, st2.job, w2.now)
+	npc2.pos = w2.verts[npc2.dest]
+	for i = 1, 120 do w2.scheme.burn_step(npc2, st2, st2.job, w2.now + i * 1000) if not st2.job then break end end
+	T.eq(w2.lit, nil)
+	T.eq(st2.job, nil, "the job ended with the body unlit")
+end)
+
+T.test("review 16-1: the player standing where the fire would burn: the match waits; gone = lit; not gone in time = not lit", function()
+	local w = world()
+	local npc, st = drop(w)
+	w.player_near = true
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	npc.pos = w.verts[npc.dest]
+	for i = 1, 6 do w.scheme.burn_step(npc, st, st.job, w.now + i * 1000) end
+	T.eq(w.lit, nil)
+	T.ok(st.job, "it waits")
+	w.player_near = false
+	for i = 7, 14 do w.scheme.burn_step(npc, st, st.job, w.now + i * 1000) if w.lit then break end end
+	T.eq(w.lit, 10)
+	local w2 = world()
+	local npc2, st2 = drop(w2)
+	w2.player_near = true
 	w2.scheme.burn_step(npc2, st2, st2.job, w2.now)
 	npc2.pos = w2.verts[npc2.dest]
 	for i = 1, 120 do w2.scheme.burn_step(npc2, st2, st2.job, w2.now + i * 1000) if not st2.job then break end end

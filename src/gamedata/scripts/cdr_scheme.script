@@ -1719,12 +1719,12 @@ function burn_step(npc, st, job, tg)
 		if tg > job.burn_until then return abort(npc, st, "the other helper stands in the fire, the body is not lit", false) end
 		return
 	end
-	-- somebody stands where the fire would burn (an NPC that sits, sleeps or trades does not walk out of it): wait until it has left, else the
+	-- somebody, the player too, stands where the fire would burn (an NPC that sits, sleeps or trades does not walk out of it): wait until it has left, else the
 	-- body stays unlit. Asked once a second until the match is on its way, not per frame.
 	if not job.light_end then
 		if tg >= (job.crowd_ms or 0) then
 			job.crowd_ms = tg + 1000
-			job.crowded = cdr_burn.bystander(body, npc:id(), job.mate)
+			job.crowded = cdr_burn.near_player(body) or cdr_burn.bystander(body, npc:id(), job.mate)
 		end
 		if job.crowded then
 			if tg > job.burn_until then return abort(npc, st, "somebody stands where the fire would burn, the body is not lit", false) end

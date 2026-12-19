@@ -94,7 +94,7 @@ local function ask(npc, job, f, tg)
 	while visit.n < cdr_settings.get().warm_guests do
 		local id = cdr_bodies.free_near(npc, fp, RANGE, skip, tg)
 		if not id then
-			if not visit.why then
+			if not visit.why and cdr_settings.get().debug then -- free_why walks the camp list: only for the log
 				visit.why = true
 				cdr_settings.log("nobody to call to the fire of body %d: %s", job.body_id, cdr_bodies.free_why(npc, fp, RANGE, skip, tg))
 			end

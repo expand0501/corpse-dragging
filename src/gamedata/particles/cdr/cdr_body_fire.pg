@@ -6,7 +6,7 @@ effects_count = 2
 timelimit = 0
 
 [effect_0000]
-effect_name = damage_fx\effects\body_glow
+effect_name = cdr\cdr_body_glow
 on_play_child =
 on_birth_child =
 on_death_child =
@@ -15,7 +15,7 @@ time1 = 0
 flags = 5
 
 [effect_0001]
-effect_name = damage_fx\effects\body_burn_01
+effect_name = cdr\cdr_body_burn
 on_play_child =
 on_birth_child =
 on_death_child =

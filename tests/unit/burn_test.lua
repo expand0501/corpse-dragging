@@ -85,10 +85,17 @@ local function world(o)
 		},
 		particles_object = function(name)
 			local p = { name = name, on = false }
-			function p:play_at_pos(at) self.on, self.at, self.plays = true, at, (self.plays or 0) + 1 end
+			function p:play_at_pos(at) self.on, self.at, self.ends, self.plays = true, at, nil, (self.plays or 0) + 1 end
 			function p:move_to(at) self.at = at end
-			function p:playing() return self.on end
-			function p:stop() self.on = false end
+			function p:playing()
+				if self.ends and w.now >= self.ends then self.on, self.ends = false, nil end
+				return self.on
+			end
+			function p:stop()
+				if self.on and not self.ends then self.cut = (self.cut or 0) + 1 end
+				self.on, self.ends = false, nil
+			end
+			function p:stop_deffered() self.ends = w.now + (w.burn_out or 1500) end -- its last particles burn out
 			w.particles[#w.particles + 1] = p
 			return p
 		end,
@@ -636,7 +643,7 @@ end)
 local function flames(w)
 	local t = {}
 	for _, p in ipairs(w.particles) do
-		if p.name == "damage_fx\\burn_creatures" and p.on then t[#t + 1] = p end
+		if p.name == "cdr\\cdr_body_fire" and p:playing() and not p.ends then t[#t + 1] = p end
 	end
 	return t
 end
@@ -659,7 +666,11 @@ T.test("flames: one more each check on the next bone at least 0.3 m from the oth
 	end
 	b.x = 1.2
 	tick(w, 1)
-	T.near(all[1].at.x, 1.2) T.near(all[2].at.x, 1.6)
+	all = flames(w)
+	local at = {}
+	for _, p in ipairs(all) do at[#at + 1] = p.at.x end
+	table.sort(at)
+	T.near(at[1], 1.2) T.near(at[2], 1.6)
 	all[2].on = false -- ended by itself: started again
 	tick(w, 1)
 	T.eq(#flames(w), 3)
@@ -667,22 +678,26 @@ T.test("flames: one more each check on the next bone at least 0.3 m from the oth
 	T.eq(#flames(w), 0)
 end)
 
--- Expand 2026-12-19: the group's flames live 4 s, its smoke 15 s: every flame starts anew every 2.5 s, so the fire does not die down
-T.test("flames: each one is started anew every 2.5 s, the flames of one body half a period apart", function()
+-- Expand 2026-12-19: the group of Particles Cinematic VFX died down every few seconds; the own flames have no time limit
+T.test("flames: one object each, started once and never stopped until the ash", function()
 	local w = world()
 	local b = body(w)
 	b.bones = { bip01_spine2 = 0.1, bip01_pelvis = 0.4, bip01_l_calf = 0.9, bip01_r_calf = 0.95, bip01_head = -0.5 }
 	w.burn.start(b)
-	for _ = 1, 4 do tick(w, 1) end
-	local all = flames(w)
-	T.eq(#all, 3)
-	local before = {}
-	for i, p in ipairs(all) do before[i] = p.plays end
-	for _ = 1, 20 do tick(w, 1) end
-	for i, p in ipairs(all) do
-		local plays = p.plays - before[i]
-		T.ok(plays >= 6 and plays <= 10) -- 20 s / 2.5-3.5 s
+	for i = 1, 24 do
+		tick(w, 1)
+		T.eq(#flames(w), math.min(i + 1, 3))
 	end
+	local objects = 0
+	for _, p in ipairs(w.particles) do
+		if p.name == "cdr\\cdr_body_fire" then
+			objects = objects + 1
+			T.eq(p.plays, 1) T.eq(p.cut, nil)
+		end
+	end
+	T.eq(objects, 3)
+	tick(w, 60)
+	T.eq(#flames(w), 0)
 end)
 
 T.test("the fire follows a body that moved more than 0.5 m once it lies still, not with a stalker there; the old zone goes", function()
@@ -710,10 +725,69 @@ T.test("the fire follows a body that moved more than 0.5 m once it lies still, n
 	local z2 = zone_online(w, n)
 	tick(w, 1)
 	T.eq(a.zones[z2], true)
-	for _, p in ipairs(w.particles) do T.near(p.at.x, 3) end
+	for _, p in ipairs(w.particles) do if p:playing() and not p.ends then T.near(p.at.x, 3) end end
 	T.near(w.lights[1].pos.x, 3)
 	tick(w, 60)
 	T.near(w.objects[w.burn.get_fire(n).ash].pos.x, 3)
+end)
+
+T.test("review 15-2: the fire of a body the player dragged is placed anew only after he stepped away", function()
+	local w = world()
+	local b = body(w)
+	local n = w.burn.start(b)
+	local old = w.burn.get_fire(n).zone
+	tick(w, 1)
+	b.x = 3
+	w.actor_pos = vec(4, 2, 3)
+	for _ = 1, 5 do tick(w, 1) end
+	T.eq(w.burn.get_fire(n).zone, old, "the player stands there")
+	w.actor_pos = vec(500, 2, 3)
+	tick(w, 1)
+	T.ok(w.burn.get_fire(n).zone ~= old)
+	T.near(w.burn.get_fire(n).x, 3)
+end)
+
+-- review 16-2: the zone waits for the player (15-2), the pile does not: it lay where the body had caught fire, metres away
+T.test("review 16-2: the ash pile lies where the body burned, also while the player keeps the zone at the old place", function()
+	local w = world()
+	local b, id = body(w)
+	local n = w.burn.start(b) -- at x 1
+	tick(w, 1)
+	b.x, w.vid = 5, 8
+	w.actor_pos = vec(5.5, 2, 3)
+	for _ = 1, 5 do tick(w, 1) end
+	T.near(w.burn.get_fire(n).x, 1, nil, "the zone waits")
+	tick(w, 60)
+	local f = w.burn.get_fire(n)
+	T.eq(f.stage, 2)
+	T.eq(w.objects[id], nil)
+	T.near(w.objects[f.ash].pos.x, 5)
+	T.eq(w.objects[f.ash].lv, 8)
+	T.near(f.x, 5)
+end)
+
+T.test("review 16-2: no body, or another object with its id: the ash pile stays at the fire", function()
+	for _, case in ipairs({ "gone", "alive", "other", "away" }) do
+		local w = world(case == "away" and { actor_level = 2 } or nil)
+		local b, id = body(w)
+		local n = w.burn.start(b)
+		b.x = 5
+		w.actor_pos = vec(5.5, 2, 3)
+		if case == "gone" then w.online[id] = nil
+		elseif case == "alive" then b.dead = false
+		elseif case == "other" then b.section = function() return "stl_other" end end
+		tick(w, 61)
+		T.near(w.objects[w.burn.get_fire(n).ash].pos.x, 1, nil, case)
+	end
+end)
+
+T.test("review 16-1: near_player: the player within fire radius + 1 m of the body", function()
+	local w = world()
+	local b = body(w) -- x 1, radius 2
+	w.actor_pos = vec(3.9, 2, 3)
+	T.eq(w.burn.near_player(b), true)
+	w.actor_pos = vec(4.1, 2, 3)
+	T.eq(w.burn.near_player(b), false)
 end)
 
 -- a ragdoll with parts of the given masses; forces are recorded

@@ -1589,5 +1589,24 @@ Sources: 4 screenshots, clips 08.25 and 08.45, runs up to `20261219-084615`, pro
 
 ## Flames dip every loop (2026-12-19, Expand clips 10:11-10:13)
 - Cause (verified from the files, `Particles Cinematic VFX 3.5 1.1.2 BOTZ YAWM`, the only copy of `damage_fx\burn_creatures.pg`): group time limit 15 s, but its two flame effects (`campfire_flame_hd_blow_06/_00`) have a 4 s time limit and fade out; after that only `campfire_flame_hd_smoke_03` (4-14 s) plays. `playing()` stays true for 15 s, so the old "restart when not playing" showed 4 s of fire, 11 s of smoke only. Clip 10:12:34 (22 s): smoke only, no flame seen at all.
-- Fix (`cdr_burn.FLAME_REPLAY_MS` 2500, **fixed**): every flame is stopped and started anew every 2.5 s in `flames_step`, the flames of one body half a period apart. Unit test `flames: each one is started anew...`; the stale `flames` test was updated to `burn_creatures` and 3 flames. **Not tried in game, not built, no version bump yet.**
+- Fix (`cdr_burn.FLAME_REPLAY_MS` 2500, **fixed**): every flame is stopped and started anew every 2.5 s (really 3 s: the check runs once a second) in `flames_step`, the flames of one body half a period apart. Unit test `flames: each one is started anew...`; the stale `flames` test was updated to `burn_creatures` and 3 flames. **Not tried in game, not built, no version bump yet.**
 - Open: the effect cut at 2.5 s may pop visibly; if so, two instances per flame, alternating. Unproven: the clip does not show why flames were missing for 22 s (inference: Expand's build ran an older script).
+
+## Flames pass into each other (1.1.3, 2026-12-19, fifteenth review, finding 1)
+- The restart above used `stop()`, which removes all particles at once: every flame went out every 3 s and needed about 1.5 s to grow back.
+- Now each flame has two particle objects (`cdr_burn.swap_flame`): every 3 s (`FLAME_REPLAY_MS`, **fixed**) the other one starts and the burning one gets `stop_deffered()`. The old one stays referenced (freeing it destroys its particles) and is used again. If it still plays after a whole period it is cut first: the engine's group `Play()` does not start effects that still play.
+- The half-period offset is gone: flames are added one per check, so those of one body pass over at different checks.
+- Unit test `review 15-1`. **Not seen in game.** To look at: a burning rat and a body lit by spreading.
+- Nits: `cdr_warm.ask` calls `free_why` only with the debug log on; `set_ticking(false)` clears `quick` too.
+- Finding 2 (Expand: "make it wait"): `near_player` (taken out of `spread`) is asked in `move_fire` too. Until the player is farther than fire radius + 1 m, zone, smoke, light and ash place stay at the old spot; the flames follow the body. Unit test `review 15-2`.
+
+## Default GAMMA flames, sixteenth review (1.1.3, 2026-12-19)
+- Expand: "Fire is still inconsistent, use default GAMMA fire animation without Cinematic VFX particles". This replaces the flame rules of the two sections above (`burn_creatures`, `swap_flame`, `FLAME_REPLAY_MS`: removed).
+- Run `20261219-105216` (second particle object per flame): `burn_flames*` PASS, but the pictures (`reports\shots-cdr-113-cinematic`) show flames for about 4 s, then smoke, then only the light. `playing()` is no proof that a flame is seen. Why the later particle objects stay invisible: unknown.
+- Now `cdr\cdr_body_fire` (no time limit, one object per flame, never restarted) plays our own copies `cdr_body_burn.pe`, `cdr_body_glow.pe`, read by `tools\cdr_body_fire_particle.py` from the `particles.xr` of `76- Boomsticks and Sharpsticks` (base GAMMA). Particles Cinematic VFX ships the same effects as loose files; its `body_burn_01` differs only in 20 particles at most instead of 73 (verified).
+- Findings 1 and 2 of the sixteenth review fixed as proposed: `cdr_scheme.burn_step` asks `cdr_burn.near_player` too; `to_ash` takes the body's present place (`set_place`). Unit tests `review 16-1`, `review 16-2`; both fail without the fix.
+- Autotest, profile `Claude Test`, save `claude_test`, Quark, live link, Lua errors from the mod: none.
+  - `20261219-110440`: PASS burn_flames_rat 6, burn_flames 6, burn_moved 7 (pile at the body, 2.73 m from the old fire), burn_spread 5. UNCLEAR burn_moved_leave (body slid only 1.39 m), FAIL burn_player_near `lit_after_leaving`: test setup (inference: the player was put back to his old place, beside the body); both scenarios changed.
+  - `20261219-111120`: PASS burn_moved_leave 6, burn_player_near 5.
+  - Pictures `reports\shots-cdr-113`, looked at by Claude: flames on the tushkano, the stalker, the moved body and the body lit by spreading burn steadily until the end. Not judged by Expand yet.
+- Seen once (`20261219-105216`): a drag gave up as "snagged" at the known place of `claude_test`.

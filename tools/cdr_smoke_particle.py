@@ -141,11 +141,12 @@ def none():
 
 
 def body_fire():
-    """The vanilla flames of somebody who burns (damage_fx\\burn_creatures00) without its time limit of 5 s; effects of particles.xr."""
+    """The vanilla flames of somebody who burns (damage_fx\\burn_creatures00) without its time limit of 5 s; the two effects are our own copies
+    (cdr_body_fire_particle.py), so a particle mod does not change them."""
     t = ["; Corpse Dragging by Expand - flames on a burning body (tools\\cdr_smoke_particle.py)", "[_group]", "version = 3", "flags = 0",
          "effects_count = 2", "timelimit = 0", ""]
-    for i, name in enumerate(("body_glow", "body_burn_01")):
-        t += ["[effect_%04d]" % i, "effect_name = damage_fx\\effects\\%s" % name, "on_play_child =", "on_birth_child =", "on_death_child =",
+    for i, name in enumerate(("cdr_body_glow", "cdr_body_burn")):
+        t += ["[effect_%04d]" % i, "effect_name = cdr\\%s" % name, "on_play_child =", "on_birth_child =", "on_death_child =",
               "time0 = 0", "time1 = 0", "flags = 5", ""]
     return t
 

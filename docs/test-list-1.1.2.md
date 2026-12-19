@@ -1,6 +1,6 @@
 # Short test list for 1.1.2 (changes since the last test) / Короткий список проверок 1.1.2
 
-Save near a camp, burning on (MCM defaults). Log tag `[CDR]`; "Write debug log" on only while testing. Build is not made yet: test the working copy.
+Save near a camp, burning on (MCM defaults). Log tag `[CDR]`; "Write debug log" on only while testing. Build: `Corpse_Dragging_by_Expand_1.1.2.zip`.
 
 ## English
 1. **Camp inside other camps.** Kill a stalker in a camp whose surroundings all lie in other camps (the autotest camp). It is dragged out and burned. Debug log: `every drop point lies in another camp`, no "has no drop point it may go to". In an ordinary camp the body still goes to a spot outside other camps.

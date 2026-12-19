@@ -2,7 +2,7 @@
 
 Mod: Corpse Dragging, commit 5ea22ac + uncommitted changes (for 1.1.2; `mod.json` still says 1.1.1). Date: 2026-12-19. MO2 profile looked up in the index: `Claude Test` (active).
 Read: the whole uncommitted diff with its tests; in full `cdr_bodies`, `cdr_burn`, `cdr_warm`, `cdr_toss`, `cdr_fuel`, `cdr_settings`, `cdr_mcm`, `mod_system_cdr_fire.ltx`, the English readme; most of `cdr_scheme`. No game launch, no mod code changed.
-Status: both findings open. "Reproduced" = an offline probe with the fake worlds of `tests\unit` (not added to the tests).
+Status: both findings fixed in 1.1.2 (checked in the fifteenth review). "Reproduced" = an offline probe with the fake worlds of `tests\unit` (not added to the tests).
 
 Both findings are in fixes made for the thirteenth review (13-1 and 13-2). The fixes 12-1, 12-3 and 13-3 do what they say.
 

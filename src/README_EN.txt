@@ -1,4 +1,4 @@
-Corpse Dragging 1.1.2 by Expand
+Corpse Dragging 1.2.0 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -40,8 +40,8 @@ Burning (MCM "Burn dragged bodies", on by default; off = bodies are only dragged
     Pseudogiants, boars, fleshes, chimeras and kikimoras are never thrown: they are left outside and lit as usual.
   - The NPC that lit a body warms its hands at the fire for 20-90 s; up to 2 idle NPCs of its camp join (MCM, 0 =
     nobody). Guards, traders and companions never join. Combat, danger or another body to drag ends it.
-  - Nobody lights a fire where a living stalker stands in or at the edge of the fire radius: the NPC waits for
-    them to leave; if they stay, the body is left unburnt.
+  - Nobody lights a fire where a living stalker or you stand in or at the edge of the fire radius: the NPC waits
+    about 10 s for them or you to leave; if not, the body is left unburnt.
   - Bodies are dragged to a spot outside other camps. Only if every spot around the camp lies in another camp, one
     of those is used.
   - The fire light size, brightness and shadows are in MCM.

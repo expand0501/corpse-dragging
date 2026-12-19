@@ -29,9 +29,8 @@ local sqrt, cos, sin, atan, abs, max, min = math.sqrt, math.cos, math.sin, math.
 local SMOKE = "cdr\\cdr_smoke" -- own steady plume (tools\cdr_smoke_particle.py); the vanilla car smoke emits in bursts: 22 particles at most
 -- The flames lie on the body itself and follow it: the first one at the fire point, then one more per check, each on the next bone of
 -- this list the model has, at least FLAME_GAP m from the others, up to FLAME_MAX.
-local FLAME = "damage_fx\\burn_creatures" -- the engine's burning-creature group (the one the walking NPC burns with, whatever mod ships it), replayed by flames_step until the ash
+local FLAME = "cdr\\cdr_body_fire" -- own copies of the vanilla burning-body flames, without a time limit: they burn until the ash and no particle mod changes them (Expand 2026-12-19; tools\cdr_smoke_particle.py)
 local FLAME_GAP = 0.3
-local FLAME_REPLAY_MS = 2500 -- the group's two flame effects live 4 s (fading at the end) and only its smoke goes on to 15 s: each flame is started anew every 2.5 s, the flames of one body half a period apart (fixed)
 local FLAME_MAX = 3      -- on a man or a big mutant (fixed)
 local FLAME_MAX_TINY = 1 -- on a small animal, whose ash is ASH_TINY (fixed)
 local FLAME_BONES = { "bip01_spine2", "bip01_pelvis", "bip01_l_calf", "bip01_r_calf", "bip01_head", "bip01_l_forearm", "bip01_r_forearm",
@@ -95,7 +94,7 @@ local tick -- forward
 local function set_ticking(on)
 	if on == ticking then return end
 	ticking = on
-	if not on then waiting, ended, heirs, flown, burnt = {}, {}, {}, {}, {} end
+	if not on then waiting, ended, heirs, flown, burnt, quick = {}, {}, {}, {}, {}, {} end
 	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
 end
 
@@ -164,8 +163,7 @@ local function add_flame(l, x, y, z, bone)
 	local p = particles_object(FLAME)
 	if not p then return end
 	p:play_at_pos(vector():set(x, y, z))
-	local now = time_global()
-	l.flames[#l.flames + 1] = { p = p, bone = bone, x = x, y = y, z = z, t = now - (#l.flames % 2) * FLAME_REPLAY_MS / 2 }
+	l.flames[#l.flames + 1] = { p = p, bone = bone, x = x, y = y, z = z }
 end
 
 local function start_flames(n, f)
@@ -224,8 +222,33 @@ local function end_fire(n)
 	if not next(fires) then set_ticking(false) end
 end
 
+local lie_of, spawn_zone -- below
+
+local function vertices_at(body, p)
+	local lv = level.vertex_id(p)
+	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
+	return lv, body:game_vertex_id()
+end
+
+-- The fire's saved place, where its ash pile will lie: p and the ground there.
+local function set_place(f, p, lv, gv)
+	f.x, f.y, f.z, f.lv, f.gv = p.x, p.y, p.z, lv, gv
+	f.gy, f.pitch, f.roll = lie_of(p.x, lv < NO_VERTEX and level.vertex_position(lv).y or p.y, p.z, f.yaw, f.ash_sec)
+end
+
 local function to_ash(n, f)
 	stop_visuals(n)
+	ended[#ended + 1] = { x = f.x, y = f.y, z = f.z, r = f.r } -- where the fire zone was: the bodies that wait were found from there
+	-- The zone may still wait at the old place for somebody to step away (move_fire); the pile hurts nobody and lies where the body burned (16-2)
+	local l = live[n]
+	local body = l and l.here and level.object_by_id(f.body)
+	if body and not body:alive() and body:section() == f.body_sec then
+		local bp = fire_point(body)
+		if (bp.x - f.x) ^ 2 + (bp.y - f.y) ^ 2 + (bp.z - f.z) ^ 2 > MOVED * MOVED then
+			local p = vector():set(bp.x, bp.y, bp.z)
+			set_place(f, p, vertices_at(body, p))
+		end
+	end
 	release(f.zone, f.zone_sec)
 	f.zone = nil
 	-- the body may be gone already (another mod's corpse cleanup): the ash is left anyway
@@ -241,7 +264,6 @@ local function to_ash(n, f)
 	if se_ash then se_ash.angle = vector():set(f.pitch or 0, (f.yaw or 0) + HALF_PI, f.roll or 0) end
 	f.ash = se_ash and se_ash.id or nil
 	f.stage = STAGE_ASH
-	ended[#ended + 1] = { x = f.x, y = f.y, z = f.z, r = f.r }
 	cdr_settings.log("burn %d: body %d is ash (%s, %s)", n, f.body, f.ash_sec, tostring(f.ash))
 end
 
@@ -507,6 +529,14 @@ function bystander(body, skip1, skip2)
 	return found
 end
 
+-- Does the player stand where the fire of this body would burn (as bystander)? No fire is lit, spreads or is placed anew under his feet; cdr_scheme asks before the match (16-1).
+function near_player(body)
+	local a = db.actor
+	if not a then return false end
+	local ap, p = a:position(), fire_point(body)
+	return (ap.x - p.x) ^ 2 + (ap.y - p.y) ^ 2 + (ap.z - p.z) ^ 2 <= (cdr_settings.get().fire_radius + BYSTANDER_MARGIN) ^ 2
+end
+
 -- A body let go at a fire without being thrown or lit (the toss, the throw or the pouring was interrupted): it is delivered, nobody
 -- will light it, so a fire whose edge is within THROW_NEAR gets it, whatever the merge radius. No fire near: as a dropped body (on_drop).
 function let_go(body)
@@ -569,12 +599,7 @@ local function spread(now)
 			if not body or by_body[id] or not cdr_bodies.may_burn(body, now) or not (heirs[id] or near_fire(fire_point(body), v.merge_radius)) then
 				waiting[id], heirs[id], quick[id] = nil, nil, nil
 			elseif not cdr_bodies.is_open(id, now) and burning_here() < v.max_fires then
-				-- The player counts like a bystander (14-2): a body he drags past a fire is not lit under his feet; it is looked at again later
-				local a = db.actor
-				local ap = a and a:position()
-				local bp = ap and fire_point(body)
-				local near_player = bp and (ap.x - bp.x) ^ 2 + (ap.y - bp.y) ^ 2 + (ap.z - bp.z) ^ 2 <= (v.fire_radius + BYSTANDER_MARGIN) ^ 2
-				if near_player or bystander(body) then
+				if near_player(body) or bystander(body) then
 					waiting[id] = now + (quick[id] and QUICK_MS or SPREAD_MS) -- somebody stands there: it waits, and looks again (shortcut: no give-up time); the tossers of a thrown body walk off within seconds
 				else
 					waiting[id], heirs[id], quick[id] = nil, nil, nil
@@ -586,20 +611,16 @@ local function spread(now)
 	end
 end
 
-local lie_of, spawn_zone -- below
-
--- The body lies somewhere else than its fire: damage zone, smoke, light and the later ash pile go there. Not while somebody stands there.
+-- The body lies somewhere else than its fire: damage zone, smoke, light and the later ash pile go there. Not while somebody stands there, the player too
+-- (Expand 2026-12-19): until then the zone stays where it was, the flames on the body follow it all the same.
 local function move_fire(n, f, l, body, p)
-	if bystander(body) then return end
-	local lv = level.vertex_id(p)
-	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
-	local gv = body:game_vertex_id()
+	if near_player(body) or bystander(body) then return end
+	local lv, gv = vertices_at(body, p)
 	local se_zone = spawn_zone(p, lv, gv, f.r)
 	if not se_zone then return end
 	release(f.zone, f.zone_sec)
 	f.zone, l.zname = se_zone.id, nil -- guard_release takes the old zone off the stalkers
-	f.x, f.y, f.z, f.lv, f.gv = p.x, p.y, p.z, lv, gv
-	f.gy, f.pitch, f.roll = lie_of(p.x, lv < NO_VERTEX and level.vertex_position(lv).y or p.y, p.z, f.yaw, f.ash_sec)
+	set_place(f, p, lv, gv)
 	local pos = vector():set(p.x, p.y, p.z)
 	if l.smoke then l.smoke:move_to(pos, vector()) end
 	if l.light then
@@ -615,18 +636,13 @@ local function flames_step(n, f, l)
 	if not l.flames or not body or body:alive() or body:section() ~= f.body_sec then return end
 	local p = fire_point(body)
 	local px, py, pz = p.x, p.y, p.z
-	local now = time_global()
 	for _, fl in ipairs(l.flames) do
 		local bp = fl.bone and body:bone_position(fl.bone) or p
 		if (bp.x - fl.x) ^ 2 + (bp.y - fl.y) ^ 2 + (bp.z - fl.z) ^ 2 > AT_REST * AT_REST then
 			fl.x, fl.y, fl.z = bp.x, bp.y, bp.z
 			fl.p:move_to(vector():set(fl.x, fl.y, fl.z), vector())
 		end
-		if now - fl.t >= FLAME_REPLAY_MS or not fl.p:playing() then
-			if fl.p:playing() then fl.p:stop() end
-			fl.p:play_at_pos(vector():set(fl.x, fl.y, fl.z))
-			fl.t = now
-		end
+		if not fl.p:playing() then fl.p:play_at_pos(vector():set(fl.x, fl.y, fl.z)) end
 	end
 	while #l.flames < (f.ash_sec == ASH_TINY and FLAME_MAX_TINY or FLAME_MAX) and l.bone_i < #FLAME_BONES do
 		l.bone_i = l.bone_i + 1
@@ -794,9 +810,7 @@ function start(body)
 	if by_body[id] then return nil, "already burning" end
 	if burnt[id] then return nil, "already ash" end
 	local pos = fire_point(body)
-	local lv = level.vertex_id(pos)
-	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
-	local gv = body:game_vertex_id()
+	local lv, gv = vertices_at(body, pos)
 	local se_zone = spawn_zone(pos, lv, gv, v.fire_radius)
 	if not se_zone then
 		cdr_settings.warn("burn: could not spawn %s for body %d", FIRE_SEC, id)
