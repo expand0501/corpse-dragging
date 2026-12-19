@@ -1,5 +1,6 @@
 -- Corpse Dragging by Expand - which bodies may be dragged, who is dragging what, where to drop it.
 -- Plain tables keyed by object id, rebuilt on every game load. Nothing here runs per frame.
+-- luacheck: globals cdr_toss cdr_warm
 
 local NO_VERTEX = 4294967295
 local STALE_JOB_MS = 3000          -- a drag counts as dead when its NPC has not reported for this long
@@ -43,7 +44,7 @@ local GIANT = clsid.gigant_s
 local dead_since, skip_until, claim_npc, claim_until, no_way, teams
 local tosses -- body id -> the two-man toss of a heavy body onto a fire: { leader, helper, limit, taken, ready, refused } (step 6)
 local called -- bodies whose claim is only a call (ASSIGN_MS): the chosen helper has not started yet
-local delivered -- bodies dropped outside a camp: done until the next load, also when that spot lies in another camp
+local delivered -- bodies dropped outside a camp: done until the next load (with burning on that spot is not in another camp: drop_vertices)
 local jobs -- running drags and carries: body id -> when its NPC last reported
 local drop_at -- body id -> the drop point (level vertex) its drag is on the way to
 local known_ms -- next read of the game's list of dead bodies
@@ -64,13 +65,16 @@ end
 reset_state()
 
 -- Camps: the NPC's smart terrain is a base, or has a campfire. Direct lookups, no scans.
+local function is_camp(smart)
+	local props = smart.props
+	if props and (tonumber(props.base) or 0) > 0 then return true end
+	local fires = db.campfire_table_by_smart_names and db.campfire_table_by_smart_names[smart:name()]
+	return fires ~= nil and next(fires) ~= nil
+end
+
 function camp_of(npc)
 	local smart = xr_gulag.get_npc_smart(npc)
-	if not smart then return end
-	local props = smart.props
-	if props and (tonumber(props.base) or 0) > 0 then return smart end
-	local fires = db.campfire_table_by_smart_names and db.campfire_table_by_smart_names[smart:name()]
-	if fires and next(fires) then return smart end
+	if smart and is_camp(smart) then return smart end
 end
 
 function camp_radius(smart)
@@ -323,7 +327,8 @@ end
 local FIRE_HOLD = 65535
 function hold_burning(body_id)
 	local bs = db.storage[body_id]
-	if bs and bs.corpse_already_selected ~= FIRE_HOLD then take_loot_flag(body_id, FIRE_HOLD) end
+	local body = bs and level.object_by_id(body_id)
+	if body and not body:alive() and bs.corpse_already_selected ~= FIRE_HOLD then take_loot_flag(body_id, FIRE_HOLD) end
 end
 
 -- May a fire spread to this dead body? Not to story, task-target and quest-item bodies, nor to one being dragged now.
@@ -331,6 +336,8 @@ function may_burn(body, now)
 	local id = body:id()
 	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return false end
 	if jobs[id] and now - jobs[id] < STALE_JOB_MS then return false end
+	-- held for a toss or throw, or being lit by its dragger: the claim lives until end_job releases it
+	if claim_npc[id] and now < (claim_until[id] or 0) then return false end
 	return not (get_object_story_id(id) or is_task_target(id) or utils_item.has_quest_item(body))
 end
 
@@ -414,6 +421,9 @@ local function engaged(npc_id, body_id, now)
 	for id, team in pairs(teams) do
 		if id ~= body_id and team.member[npc_id] then return true end
 	end
+	for id, t in pairs(tosses) do
+		if id ~= body_id and (t.leader == npc_id or t.helper == npc_id) then return true end
+	end
 	return false
 end
 
@@ -450,10 +460,8 @@ function free_near(npc, p, radius, skip_npc, now)
 		local n = id ~= self_id and not skip_npc(id) and level.object_by_id(id)
 		if n and IsStalker(n) and is_idle_helper(n) and not engaged(id, nil, now) then
 			local st = db.storage[id]
-			local busy_toss = false
-			for _, t in pairs(tosses) do busy_toss = busy_toss or t.helper == id end
 			local d = n:position():distance_to_sqr(p)
-			if d <= best_d and not busy_toss and not tostring(st and st.section_logic):find("_guard_", 1, true) then best, best_d = id, d end
+			if d <= best_d and not tostring(st and st.section_logic):find("_guard_", 1, true) then best, best_d = id, d end
 		end
 	end
 	return best
@@ -474,13 +482,9 @@ function toss_call(npc, body, radius, wait_ms, now)
 			seen[#seen + 1] = string.format("%d busy %.0f m", id, n:position():distance_to(bpos)) -- why nobody came (run 20261219-002340)
 		end
 		if n and IsStalker(n) and n:alive() and is_idle_helper(n) and not engaged(id, body_id, now) then
-			local busy_with_toss = false
-			for _, t in pairs(tosses) do
-				if t.helper == id then busy_with_toss = true end
-			end
 			local d = n:position():distance_to(bpos)
-			if not busy_with_toss and d <= radius and (not best_d or d < best_d) then best, best_d = id, d end
-			if busy_with_toss or d > radius then seen[#seen + 1] = string.format("%d idle %.0f m%s", id, d, busy_with_toss and ", at another toss" or "") end
+			if d <= radius and (not best_d or d < best_d) then best, best_d = id, d end
+			if d > radius then seen[#seen + 1] = string.format("%d idle %.0f m", id, d) end
 		end
 	end
 	if best then tosses[body_id] = { leader = npc_id, helper = best, limit = now + wait_ms } end
@@ -621,9 +625,34 @@ function open_drops(drops)
 	return open[1] and open or drops
 end
 
+-- The other camps of the level as circles (their radius + the fire's radius): with burning on a body is not left inside one, a fire there
+-- would light on NPCs that sit, sleep or trade (Expand 2026-12-19). One walk over the smart terrains per drag start, no per-frame work.
+local function other_camps(smart)
+	local list = {}
+	local board = sim_board and sim_board.get_sim_board and sim_board.get_sim_board()
+	if not (board and board.smarts) then return list end
+	local margin = cdr_settings.get().fire_radius
+	for _, e in pairs(board.smarts) do
+		local s = e.smrt
+		if s and s.id ~= smart.id and s.position and is_camp(s) then
+			local r = camp_radius(s) + margin
+			list[#list + 1] = { x = s.position.x, z = s.position.z, r2 = r * r }
+		end
+	end
+	return list
+end
+
+local function in_camps(list, p)
+	for i = 1, #list do
+		local c = list[i]
+		if (p.x - c.x) ^ 2 + (p.z - c.z) ^ 2 <= c.r2 then return true end
+	end
+	return false
+end
+
 -- Walkable points on a ring outside the camp, nearest to the body first. Points other drags are on the way to are left out,
 -- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
--- second helper of a team: only points both may go to.
+-- second helper of a team: only points both may go to. With burning on, none in another camp (all of them there: empty, the body stays).
 function drop_vertices(npc, smart, body_pos, body_id, mate)
 	local sp = smart.position
 	local radius = camp_radius(smart)
@@ -631,6 +660,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 	local point = vector()
 	local found, n = {}, 0
 	local off_road, burning = cdr_settings.get().off_road, cdr_settings.get().burning
+	local others = burning and other_camps(smart)
 	for k = 0, RING_POINTS - 1 do
 		local angle = k * 2 * pi / RING_POINTS
 		point:set(sp.x + ring * cos(angle), sp.y, sp.z + ring * sin(angle))
@@ -640,7 +670,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 			local ex, ez = vp.x - point.x, vp.z - point.z
 			local cx, cz = vp.x - sp.x, vp.z - sp.z
 			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex)
-				and (not mate or mate:accessible(vertex)) then
+				and (not mate or mate:accessible(vertex)) and not (others and in_camps(others, vp)) then
 				n = n + 1
 				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
 					roof = burning and is_roofed(vertex) or false }
@@ -662,10 +692,22 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 	return vertices[1] and vertices or taken
 end
 
+-- Ends every toss that this NPC leads or helps (dead or offline: nothing of its action runs any more); the partner sees the toss gone.
+local function end_tosses_of(npc_id)
+	for body_id, t in pairs(tosses) do
+		if t.leader == npc_id or t.helper == npc_id then
+			tosses[body_id] = nil
+			cdr_toss.stop(body_id)
+		end
+	end
+	cdr_toss.stop_npc(npc_id) -- a one-NPC throw is only in cdr_toss
+end
+
 local function on_death(victim)
 	if not victim then return end
 	local id = victim:id()
 	dead_since[id] = time_global()
+	end_tosses_of(id)
 end
 
 -- The player used a dead body: its loot window is about to open.
@@ -718,12 +760,18 @@ local function on_npc_offline(npc)
 	for body_id, owner in pairs(claim_npc) do
 		if owner == id then free(body_id) end
 	end
+	end_tosses_of(id)
+	cdr_warm.forget(id)
 end
 
 local function on_unregister(se_obj)
 	local id = se_obj and se_obj.id
 	if not id then return end
 	cancel_team(teams[id], "body gone")
+	if tosses[id] then
+		tosses[id] = nil
+		cdr_toss.stop(id)
+	end
 	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id], delivered[id] = nil, nil, nil, nil, nil, nil
 	called[id] = nil
 	if mutant_id == id then mutant_id = nil end

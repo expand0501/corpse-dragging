@@ -93,7 +93,7 @@
 		<text>Most bodies burning at once</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_max_fires_desc">
-		<text>At this number NPCs light no more bodies: a body dropped then stays unburned, unless a fire next to it spreads to it later. More fires cost performance.</text>
+		<text>At this number NPCs light no more bodies: a body dropped then stays unburned, unless a fire next to it spreads to it later. Warning: a high number can cause FPS drops, because every burning body has its own flames, smoke and light. Keep it low on weak PCs.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_burn_time">
 		<text>Burning time (min)</text>

@@ -173,6 +173,13 @@ function stop(body_id)
 	if not next(tosses) then UnregisterScriptCallback("actor_on_update", frame) end
 end
 
+-- Ends every toss this NPC throws or helps with (it went offline or died: its action runs no more).
+function stop_npc(npc_id)
+	for body_id, T in pairs(tosses) do
+		if T.npc == npc_id or T.helper == npc_id then stop(body_id) end
+	end
+end
+
 function stop_all()
 	if next(tosses) then UnregisterScriptCallback("actor_on_update", frame) end
 	tosses = {}

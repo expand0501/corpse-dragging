@@ -1,5 +1,4 @@
--- Corpse Dragging by Expand - jerry can in the hand of the NPC that pours fuel on a body, and the stream from it (1.1.0 draft,
--- MVP step 3). cdr_scheme plays the motion cdr_pour_0 and calls start / stop; nothing here touches the job.
+-- Corpse Dragging by Expand - jerry can in the hand of the NPC that pours fuel on a body, and the stream from it (1.1.0). cdr_scheme plays the motion cdr_pour_0 and calls start / stop; nothing here touches the job.
 -- The can is an attachment of the NPC (only a picture: no item, nothing saved, the engine removes it with the NPC).
 -- Per frame only while somebody pours (Expand's OK 2026-12-18): the stream's start point follows the spout.
 

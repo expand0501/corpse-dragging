@@ -79,15 +79,20 @@ local function world()
 		cdr_carry = { stop = function() end }, cdr_route = { cancel = function() end },
 		cdr_burn = {
 			is_burning = function() return false end,
-			on_drop = function(_, roofed) if w.no_light or roofed then return false, "no" end return true end,
+			on_drop = function(b, roofed) w.on_drop_of = b:id() if w.no_light or roofed then return false, "no" end return true end,
 			start = function(b) w.lit = b:id() return 1 end,
 			fire_point = function(b) return b:position() end,
-			fire_near = function() return w.fire_rec end,
+			fire_near = function(_, reach) if w.fire_rec and (not w.fire_d or w.fire_d <= reach) then return w.fire_rec end end, -- w.fire_d: the fire's edge from the body
 			throw_body = function(b) if w.no_physics then return false, "no physics" end w.threw = b:id() return true, 5 end,
 			thrown = function(b) w.thrown = b:id() end,
+			burning = function(f) return f ~= nil end,
+			bystander = function() return w.crowd == true end,
+			let_go = function(b) w.on_drop_of = b:id() end,
+			THROW_NEAR = 4,
 			fire_of = function(id) if w.lit == id and not w.fire_out then return { x = 1, y = 0, z = 0, r = 1.5 } end end,
 			at_edge = function(p) return w.fire ~= nil and p:distance_to(w.fire) < 2 end,
 		},
+		sim_board = { get_sim_board = function() return { smarts = w.smarts or {} } end },
 		state_mgr = { set_state = function(_, name) w.state = name end },
 		game_object = { level_path = 1 },
 	}
@@ -738,6 +743,7 @@ T.test("tossing: both walk to their ends, play mirrored motions together, the bo
 	T.eq(npc.anim, nil) T.eq(mate.anim, nil)
 	T.eq(npc.spot, nil) T.eq(mate.spot, nil)
 	T.eq(w.lit, nil)
+	T.eq(w.on_drop_of, nil, "a thrown body is not offered to the fire again")
 end)
 
 T.test("tossing: the helper is called away in mid-swing, or the player opens the body: let go and lit, or left alone", function()
@@ -922,6 +928,147 @@ T.test("warming: it holds no drag slot; a body to drag takes it away from the fi
 	T.eq(w.check(npc), false)
 	T.eq(st.job, nil)
 	T.eq(next(w.warm.at_fire(10)), nil)
+end)
+
+
+-- Review 2026-12-19 fixes ---------------------------------------------------------------------------------------------
+
+T.test("review 1: a body that is claimed (held for a toss or throw) does not catch fire from a fire beside it", function()
+	local w = world()
+	w.helper(1, 5)
+	local b = w.body(10, 0)
+	T.eq(w.bodies.may_burn(b, w.now), true)
+	w.bodies.claim(10, 1)
+	T.eq(w.bodies.may_burn(b, w.now + 3500), false)
+	w.bodies.release(10, 1)
+	T.eq(w.bodies.may_burn(b, w.now + 3500), true)
+end)
+
+T.test("review 2: a toss let go before the throw puts the body on the fire's waiting list; a thrown one does not", function()
+	local w = world()
+	local npc, job, mate = tosser(w, true)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	w.check(mate)
+	local t = w.bodies.toss_get(10)
+	npc.pos, mate.pos = vec(t.a.x, 0, t.a.z), vec(t.b.x, 0, t.b.z)
+	npc.dir, mate.dir = vec(0, 0, -1), vec(0, 0, 1)
+	w.scheme.help_step(mate, mate.st, mate.st.job, w.now)
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	w.on_drop_of = nil
+	w.cb.npc_on_use(w.objects[10], w.objects[0]) -- the player opens the body
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	T.eq(npc.st.job, nil)
+	T.eq(w.on_drop_of, 10)
+end)
+
+T.test("review 3: NPCs that go offline or die during a toss leave no toss behind", function()
+	for _, how in ipairs({ "offline", "death", "unregister" }) do
+		local w = world()
+		local npc, job, mate = tosser(w, true)
+		w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+		T.ok(w.bodies.toss_get(10))
+		if how == "offline" then w.cb.npc_on_net_destroy(mate)
+		elseif how == "death" then w.cb.npc_on_death_callback(npc)
+		else w.cb.server_entity_on_unregister({ id = 10 }) end
+		T.eq(w.bodies.toss_get(10), nil, how)
+	end
+end)
+
+T.test("review 4: an NPC that goes offline at a fire gives its place and call up", function()
+	local w = world()
+	local npc, st = lighter(w, 1)
+	local at = w.warm.at_fire(10)
+	local guest = w.helper(3, 3)
+	w.warm.forget(1)
+	T.eq(next(w.warm.at_fire(10)), nil)
+	w.warm.forget(guest:id()) -- not at any fire: nothing happens
+end)
+
+T.test("review 5: a toss helper (and leader) is offered no other body", function()
+	local w = world()
+	local npc, job, mate = tosser(w, true)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.ok(w.bodies.toss_get(10))
+	local other = w.helper(3, 70)
+	T.eq(w.bodies.free_near(other, vec(75), 30, function() return false end, w.now), nil, "free_near skips both")
+	local b2 = w.body(11, 76)
+	T.eq(w.bodies.toss_call(other, b2, 30, 20000, w.now), nil, "toss_call finds nobody")
+end)
+
+T.test("review 10-1: a throw goes only to a fire whose edge is within 4 m of the body; a far one: the body is lit as usual", function()
+	local w = world()
+	local npc, job = thrower(w)
+	w.fire_d = 13 -- the dragger was stuck and gave up the place at the fire: the next drop point lies 13 m off
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(w.threw, nil)
+	T.eq(npc.st.job.phase, "burn")
+	w = world()
+	npc, job = thrower(w)
+	w.fire_d = 3
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(w.threw, 10)
+end)
+
+T.test("review 10-3: a one-NPC throw ends when its NPC goes offline: no frame callback left", function()
+	local w = world()
+	local npc, job = heaver(w)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	npc.pos, npc.dir = vec(npc.spot.x, 0, npc.spot.z), vec(0, 0, npc.spot.z > 0 and -1 or 1)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.ok(w.cb.actor_on_update, "the toss runs")
+	w.cb.npc_on_net_destroy(npc)
+	T.eq(w.cb.actor_on_update, nil)
+	T.eq(w.toss.state(10), "ended")
+end)
+
+T.test("review 10-4: a dragger interrupted while pouring asks for a fire beside the body; one that has lit it does not", function()
+	local w = world()
+	w.motions = true
+	local npc, st, body = drop(w)
+	w.scheme.burn_step(npc, st, st.job, w.now + 800)
+	w.on_drop_of = nil
+	w.cb.npc_on_use(body, w.objects[0])
+	w.scheme.burn_step(npc, st, st.job, w.now + 900)
+	T.eq(st.job, nil)
+	T.eq(w.on_drop_of, 10)
+end)
+
+T.test("review 11-4: somebody standing where the fire would burn: the match waits; gone = lit; not gone in time = not lit", function()
+	local w = world()
+	local npc, st = drop(w)
+	w.crowd = true
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	npc.pos = w.verts[npc.dest]
+	for i = 1, 6 do w.scheme.burn_step(npc, st, st.job, w.now + i * 1000) end
+	T.eq(w.lit, nil)
+	T.ok(st.job, "it waits")
+	w.crowd = false
+	for i = 7, 14 do w.scheme.burn_step(npc, st, st.job, w.now + i * 1000) if w.lit then break end end
+	T.eq(w.lit, 10)
+	local w2 = world()
+	local npc2, st2 = drop(w2)
+	w2.crowd = true
+	w2.scheme.burn_step(npc2, st2, st2.job, w2.now)
+	npc2.pos = w2.verts[npc2.dest]
+	for i = 1, 120 do w2.scheme.burn_step(npc2, st2, st2.job, w2.now + i * 1000) if not st2.job then break end end
+	T.eq(w2.lit, nil)
+	T.eq(st2.job, nil, "the job ended with the body unlit")
+end)
+
+T.test("review 11-5: with burning on no drop point lies in another camp; off: all of them", function()
+	local w = world()
+	local a = w.helper(1, 5)
+	w.settings.burning, w.settings.fire_radius = true, 1.5
+	w.smarts = { [7] = { smrt = { id = 7, position = vec(80), arrive_dist = 20, props = { base = 1 }, name = function() return "other" end } } }
+	local list = w.bodies.drop_vertices(a, w.smart, vec(), 10)
+	T.ok(#list > 0 and #list < 16, "points near the other camp are left out")
+	for _, v in ipairs(list) do T.ok(math.sqrt((w.verts[v].x - 80) ^ 2 + w.verts[v].z ^ 2) > 21.5) end
+	w.settings.burning = false
+	T.eq(#w.bodies.drop_vertices(a, w.smart, vec(), 10), 16)
+	w.settings.burning = true
+	w.smarts[7].smrt.props = { base = 0 } -- no base, no campfire: not a camp
+	T.eq(#w.bodies.drop_vertices(a, w.smart, vec(), 10), 16)
 end)
 
 return T.run()

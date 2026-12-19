@@ -2,6 +2,7 @@
 -- The idle NPC of a base or camp that is nearest to an old body inside it (no line of sight needed) walks to the
 -- body, drags it out past the camp radius with cdr_pull, drops it and goes back to normal behaviour.
 -- Idle NPCs run a cheap check once per second (the throttle is in evaluate); all others answer "no" at once.
+-- luacheck: globals cdr_toss cdr_warm
 
 EVAL_ID = 7340101
 ACT_ID = 7340102
@@ -445,10 +446,15 @@ local function end_job(npc, st, failed, why)
 		if job.motion then npc:clear_animations() end
 		return
 	end
+	local unburned -- a delivered body let go before it was thrown: a fire beside it must still get it (cdr_burn.on_drop)
 	if job.phase == "toss" or job.phase == "heave" then
+		local t = cdr_bodies.toss_get(job.body_id)
+		unburned = not (job.thrown or t and t.thrown)
 		cdr_bodies.toss_end(job.body_id)
 		cdr_toss.stop(job.body_id)
 		leave_spot(npc, job)
+	elseif job.phase == "burn" and not job.lit then -- interrupted while pouring or lighting: a fire beside it must still get it
+		unburned = true
 	end
 	st.job = nil
 	wait_idle(npc, job, false)
@@ -461,6 +467,10 @@ local function end_job(npc, st, failed, why)
 	if bs and bs.corpse_already_selected == npc:id() then bs.corpse_already_selected = nil end
 	cdr_warm.leave(job.body_id, npc:id())
 	if failed then cdr_bodies.skip_failed(job.body_id) end
+	if unburned then
+		local body = level.object_by_id(job.body_id)
+		if body then cdr_burn.let_go(body) end -- a fire within the throw limit gets it (waiting list)
+	end
 end
 
 local function abort(npc, st, why, failed)
@@ -1254,6 +1264,12 @@ local function pour_step(npc, job, tg)
 	return false
 end
 
+-- The fire a throw may go to: its edge within cdr_burn.THROW_NEAR m of the body (a body further away is let go and lit as usual).
+-- The throw_radius setting only decides which bodies are dragged to a fire; 0 = off is handled by can_throw / can_toss.
+function throw_fire(body)
+	return cdr_burn.fire_near(body:position(), cdr_burn.THROW_NEAR)
+end
+
 -- The body lies where it should. The job ends, or goes on with phase "burn" when this NPC has to light the body.
 function dropped(npc, st, job, how, tg)
 	local id, body_id = npc:id(), job.body_id
@@ -1262,7 +1278,7 @@ function dropped(npc, st, job, how, tg)
 	local body = level.object_by_id(body_id)
 	if not body or not cdr_settings.get().burning then return end_job(npc, st, false) end
 	if job.throw then -- thrown onto the fire it was dragged to; the fire may be gone by now: then it is lit like any body
-		local f = cdr_burn.fire_near(body:position(), cdr_settings.get().throw_radius)
+		local f = throw_fire(body)
 		if f and job.toss then
 			if toss_begin(npc, job, body, tg) then return end -- waits for its helper; none: lit as usual
 		elseif f then
@@ -1327,7 +1343,7 @@ function heave_step(npc, st, job, tg)
 			return
 		end
 		why = info
-	elseif not cdr_burn.fire_near(body:position(), cdr_settings.get().throw_radius) then
+	elseif not (throw_fire(body) and cdr_burn.burning(job.heave_f)) then
 		leave_spot(npc, job)
 		return light_after(npc, st, job, body, tg)
 	elseif to_spot(npc, job, job.spot, tg) then
@@ -1355,7 +1371,7 @@ end
 local FLING = { motion = "cdr_fling_0", ms = 2130, release = 900, cos = 0.95, turn_ms = 2500 } -- 64 frames, let go at frame 27
 function fling_begin(npc, job, body, tg)
 	if not job.throw or job.drop_i ~= 1 or job.no_fling then return false end
-	local f = cdr_burn.fire_near(body:position(), cdr_settings.get().throw_radius)
+	local f = throw_fire(body)
 	if not f then return false end
 	job.phase, job.heave_f, job.limit = "fling", f, tg + FLING.turn_ms
 	face_body(npc, vector():set(f.x, npc:position().y + 1, f.z))
@@ -1413,7 +1429,7 @@ end
 local TOSS = { near = 0.2, settle = 0.5, settle_ms = 3000, cos = 0.97, end_ms = 10000 } -- m off the spot; after settle_ms standing: settle m
 function toss_begin(npc, job, body, tg)
 	local v, id, body_id = cdr_settings.get(), npc:id(), job.body_id
-	local f = cdr_burn.fire_near(body:position(), v.throw_radius)
+	local f = throw_fire(body)
 	local helper, why = nil, "no fire"
 	if f then helper, why = cdr_bodies.toss_call(npc, body, v.toss_radius, v.toss_wait_ms, tg) end
 	if not helper then
@@ -1494,7 +1510,7 @@ function toss_step(npc, st, job, tg)
 			return
 		end
 		why = info
-	elseif not cdr_burn.fire_near(body:position(), cdr_settings.get().throw_radius) then why = "the fire is gone"
+	elseif not (throw_fire(body) and cdr_burn.burning(t.f)) then why = "the fire is gone"
 	elseif tg > t.limit then
 		local h = level.object_by_id(t.helper)
 		local function off(n, s) return n and s and sqrt((n:position().x - s.x) ^ 2 + (n:position().z - s.z) ^ 2) or -1 end
@@ -1577,10 +1593,6 @@ local function segment_dist(p, a, b)
 	return sqrt(x * x + z * z)
 end
 
--- After the match the dragger walks away round the fire towards its camp, not on along its own route (a walker's patrol led through
--- the fire, run 20261218-220407). It stands ahead of the body, the camp behind it: the straight way home would cross the fire, so
--- the route is an arc round it (points 3 m outside its radius, at most 60 degrees apart: a chord stays 0.87 R from the centre; run 20261218-221707: with 2.3 m and 90 degrees the NPC still cut to 1.45 m).
--- Returns a list of AI cells (the last one ends the walk), or nil when there is no camp or a point has no cell (the job just ends).
 -- A cell of the ring round the fire near angle a: the ring's radius R, then a little nearer and further, then a little off the angle.
 -- Also cdr_warm: the places round a fire.
 function ring_vertex(npc, p, fp, a, R, radius)
@@ -1594,6 +1606,10 @@ function ring_vertex(npc, p, fp, a, R, radius)
 	end
 end
 
+-- After the match the dragger walks away round the fire towards its camp, not on along its own route (a walker's patrol led through
+-- the fire, run 20261218-220407). It stands ahead of the body, the camp behind it: the straight way home would cross the fire, so
+-- the route is an arc round it (points 3 m outside its radius, at most 60 degrees apart: a chord stays 0.87 R from the centre; run 20261218-221707: with 2.3 m and 90 degrees the NPC still cut to 1.45 m).
+-- Returns a list of AI cells (the last one ends the walk), or nil when there is no camp or a point has no cell (the job just ends).
 local function home_route(npc, fp, radius)
 	local smart = cdr_bodies.camp_of(npc)
 	local cp = smart and smart.position
@@ -1686,6 +1702,18 @@ function burn_step(npc, st, job, tg)
 	if mate and mate:alive() and not clear(mate:position(), radius) then -- the other dragger of a giant still stands in it
 		if tg > job.burn_until then return abort(npc, st, "the other helper stands in the fire, the body is not lit", false) end
 		return
+	end
+	-- somebody stands where the fire would burn (an NPC that sits, sleeps or trades does not walk out of it): wait until it has left, else the
+	-- body stays unlit. Asked once a second until the match is on its way, not per frame.
+	if not job.light_end then
+		if tg >= (job.crowd_ms or 0) then
+			job.crowd_ms = tg + 1000
+			job.crowded = cdr_burn.bystander(body, npc:id(), job.mate)
+		end
+		if job.crowded then
+			if tg > job.burn_until then return abort(npc, st, "somebody stands where the fire would burn, the body is not lit", false) end
+			return
+		end
 	end
 	-- asked again, before the match and when it lands: meanwhile another fire may have been lit near it
 	local n, why = cdr_burn.on_drop(body, false)

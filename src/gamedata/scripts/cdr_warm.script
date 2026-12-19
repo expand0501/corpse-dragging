@@ -115,6 +115,8 @@ function guest_job(npc, tg)
 	local v, vp = place_for(npc, f, c.body)
 	if not v then
 		cdr_settings.log("no place for %s (%d) at the fire of body %d", npc:name(), id, c.body)
+		local of = visits[c.body]
+		if of then of.n = of.n - 1 end -- nobody came: another one may be called
 		return
 	end
 	local job = { body_id = c.body, guest = true }
@@ -128,6 +130,15 @@ function leave(body_id, npc_id)
 	if not at then return end
 	at[npc_id] = nil
 	if not next(at) then places[body_id] = nil end
+end
+
+-- An NPC that went offline gets no finalize: its place and call are given up here.
+function forget(npc_id)
+	local c = called[npc_id]
+	local of = c and visits[c.body]
+	if of then of.n = of.n - 1 end
+	called[npc_id] = nil
+	for body_id in pairs(places) do leave(body_id, npc_id) end
 end
 
 -- Walks to the place. Returns true once it stands there.

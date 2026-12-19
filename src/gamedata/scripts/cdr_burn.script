@@ -1,4 +1,4 @@
--- Corpse Dragging by Expand - burning bodies (1.1.0 draft, MVP step 1).
+-- Corpse Dragging by Expand - burning bodies (1.1.0).
 -- A fire zone (cdr_fire, ltx: mod_system_cdr_fire.ltx) on the body burns anyone in it; big smoke over it; after the
 -- burning time the body (inventory included) is released and an ash pile is left, released after the ash time.
 -- Timers run in game time, so they go on while the place is offline and while the player sleeps; saved in m_data.
@@ -60,12 +60,15 @@ local live       -- fire number -> { t0 = CTime, here = on the player's level, s
                  -- charred = its body wears the charred skin } (not saved)
 local guarded    -- NPC id -> true: stalkers near a fire whose anomaly-avoidance flag this file switched on (not saved: the flag is runtime only)
 local waiting    -- body id -> when it catches fire from a fire within the merge radius (not saved: every fire looks again after a load)
+local ended      -- places where a fire has just turned to ash: bodies waiting near one take over its slot (spread)
+local flown      -- body id -> true: thrown onto a fire; where it lies decides (spread), not where it was let go (not saved)
+local heirs      -- body id -> true: it waited for a slot next to a fire that ended; it may still catch fire without a fire near (not saved)
 local next_n
 local tick_ms
 local ticking
 
 local function reset_state()
-	fires, by_body, live, waiting, guarded = {}, {}, {}, {}, {}
+	fires, by_body, live, waiting, guarded, ended, heirs, flown = {}, {}, {}, {}, {}, {}, {}, {}
 	next_n, tick_ms, ticking = 1, 0, false
 end
 reset_state()
@@ -75,7 +78,7 @@ local tick -- forward
 local function set_ticking(on)
 	if on == ticking then return end
 	ticking = on
-	if not on then waiting = {} end
+	if not on then waiting, ended, heirs, flown = {}, {}, {}, {} end
 	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
 end
 
@@ -160,9 +163,11 @@ local function is_ours(id, sec)
 end
 
 -- alife_release returns false for a dead NPC or mutant without a squad (vanilla _g.script): release it directly then.
-local function release(id, sec)
+-- dead_only: a living creature with this id is somebody else's (vanilla release_body_manager frees our body's id on a level change).
+local function release(id, sec, dead_only)
 	local se = id and alife_object(id)
 	if not se or (sec and se:section_name() ~= sec) then return end
+	if dead_only and se.alive and se:alive() then return end
 	if not alife_release(se) then alife():release(se, true) end
 end
 
@@ -182,17 +187,18 @@ local function to_ash(n, f)
 	release(f.zone, f.zone_sec)
 	f.zone = nil
 	-- the body may be gone already (another mod's corpse cleanup): the ash is left anyway
-	release(f.body, f.body_sec)
+	release(f.body, f.body_sec, true)
 	by_body[f.body] = nil
 	-- on the ground under the body (AI map height; the model's rim sinks 4 cm), along the body (fixed_bones: it never moves)
 	local pos = vector():set(f.x, f.gy or f.y, f.z)
-	local lv = level.vertex_id(pos)
-	if lv >= NO_VERTEX then lv = f.lv end
+	-- f.lv: level.vertex_id reads the coordinates on the player's level, which may be another one
+	local lv = f.lv or level.vertex_id(pos)
 	local se_ash = alife_create(f.ash_sec, pos, lv, f.gv)
 	-- the engine reads the angle as pitch, yaw, roll (GameObject.cpp setXYZ); saves of older test builds have no tilt
 	if se_ash then se_ash.angle = vector():set(f.pitch or 0, (f.yaw or 0) + HALF_PI, f.roll or 0) end
 	f.ash = se_ash and se_ash.id or nil
 	f.stage = STAGE_ASH
+	ended[#ended + 1] = { x = f.x, y = f.y, z = f.z, r = f.r }
 	cdr_settings.log("burn %d: body %d is ash (%s, %s)", n, f.body, f.ash_sec, tostring(f.ash))
 end
 
@@ -220,7 +226,7 @@ local function char_step(n, f, l, elapsed)
 	local body = level.object_by_id(f.body)
 	if not body then
 		l.charred = nil
-	elseif not l.charred and elapsed >= CHAR_S * (level.get_time_factor() or 1) and body:section() == f.body_sec then
+	elseif not l.charred and not body:alive() and elapsed >= CHAR_S * (level.get_time_factor() or 1) and body:section() == f.body_sec then
 		l.charred = true
 		char_body(body)
 		cdr_settings.log("burn %d: body %d is charred", n, f.body)
@@ -233,12 +239,13 @@ function fire_point(body)
 	return body:position()
 end
 
--- Is p within `dist` m of a fire that burns on this level? dist nil: within that fire's own radius + margin.
+-- Is p within `dist` m of a fire that burns on this level (never less than that fire's own radius: a body in the flames is near it)?
+-- dist nil: within that fire's own radius + margin.
 local function near_fire(p, dist, margin)
 	for n, l in pairs(live) do
 		local f = fires[n]
 		if l.here and f and f.stage == STAGE_BURN then
-			local r = dist or f.r + margin
+			local r = dist and max(dist, f.r) or f.r + margin
 			if (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= r * r then return true end
 		end
 	end
@@ -333,9 +340,20 @@ function throw_body(body, f)
 end
 
 -- A thrown body will lie in the fire: it catches fire from it like any body near one (nobody lights it: on_drop is not asked).
+-- Where it landed is looked at SPREAD_MS later (spread, `flown`).
 function thrown(body)
-	waiting[body:id()] = time_global() + SPREAD_MS
+	local id = body:id()
+	waiting[id] = time_global() + SPREAD_MS
+	flown[id] = true
 end
+
+-- The fire f burns (not an ash pile).
+function burning(f)
+	return f ~= nil and f.stage == STAGE_BURN
+end
+
+-- How far a fire's edge may be from a body for the throw onto it (cdr_scheme throw_fire) and for a body let go before the throw (let_go).
+THROW_NEAR = 4
 
 -- Bodies burning on the player's level (an ash pile does not count, a fire on another level costs nothing).
 local function burning_here()
@@ -362,6 +380,37 @@ function on_drop(body, roofed)
 	return true
 end
 
+-- Does a living stalker other than skip1 / skip2 stand where the fire of this body would burn (its radius + BYSTANDER_MARGIN)? Nobody
+-- that sits, sleeps or trades walks out of a zone that appears on it. One spatial query; the callers ask at most once a second, not per frame.
+local BYSTANDER_MARGIN = 1
+function bystander(body, skip1, skip2)
+	local found = false
+	local p = fire_point(body)
+	level.iterate_nearest(vector():set(p.x, p.y, p.z), cdr_settings.get().fire_radius + BYSTANDER_MARGIN, function(o)
+		if o:clsid() == clsid.script_stalker and o:alive() then
+			local id = o:id()
+			if id ~= skip1 and id ~= skip2 then found = true return true end
+		end
+		return false
+	end)
+	return found
+end
+
+-- A body let go at a fire without being thrown or lit (the toss, the throw or the pouring was interrupted): it is delivered, nobody
+-- will light it, so a fire whose edge is within THROW_NEAR gets it, whatever the merge radius. No fire near: as a dropped body (on_drop).
+function let_go(body)
+	local v = cdr_settings.get()
+	if not v.burning then return end
+	local id = body:id()
+	if by_body[id] then return end
+	if fire_near(body:position(), THROW_NEAR) then
+		waiting[id] = waiting[id] or time_global() + SPREAD_MS
+		heirs[id] = true
+		return
+	end
+	on_drop(body, false)
+end
+
 -- Once per fire, SPREAD_MS after it started (or after a load), it looks at the game's list of dead bodies. A body in reach waits
 -- here until a fire slot is free, as long as a fire burns within the merge radius.
 local function spread(now)
@@ -371,7 +420,7 @@ local function spread(now)
 		local f = fires[n]
 		if l.scan_ms and now >= l.scan_ms and f then
 			l.scan_ms = nil
-			local r2 = v.merge_radius * v.merge_radius
+			local r2 = max(v.merge_radius, f.r) ^ 2
 			cdr_bodies.each_known(function(id)
 				local body = not by_body[id] and not waiting[id] and level.object_by_id(id)
 				local p = body and fire_point(body)
@@ -379,15 +428,43 @@ local function spread(now)
 			end)
 		end
 	end
+	-- A fire that ended frees its slot: a body that waited within the merge radius of it is lit now, although no fire is near any more
+	-- (Expand 2026-12-19). One that cannot be lit yet (limit reached again, window open) keeps waiting.
+	if ended[1] then
+		for id in pairs(waiting) do
+			local body = level.object_by_id(id)
+			local p = body and fire_point(body)
+			if p then
+				for i = 1, #ended do
+					local e = ended[i]
+					if (e.x - p.x) ^ 2 + (e.y - p.y) ^ 2 + (e.z - p.z) ^ 2 <= max(v.merge_radius, e.r) ^ 2 then heirs[id] = true end
+				end
+			end
+		end
+		ended = {}
+	end
 	for id, due in pairs(waiting) do
 		if now >= due then
 			local body = level.object_by_id(id)
-			if not body or by_body[id] or not cdr_bodies.may_burn(body, now) or not near_fire(fire_point(body), v.merge_radius) then
-				waiting[id] = nil
+			if body and flown[id] then
+				-- thrown: it lies where it landed. Lit although its fire turned to ash meanwhile (the record of the ash pile is still there)
+				flown[id] = nil
+				local p = fire_point(body)
+				for n, l in pairs(live) do
+					local f = fires[n]
+					if l.here and f and (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= max(v.merge_radius, f.r) ^ 2 then heirs[id] = true end
+				end
+			end
+			if not body or by_body[id] or not cdr_bodies.may_burn(body, now) or not (heirs[id] or near_fire(fire_point(body), v.merge_radius)) then
+				waiting[id], heirs[id] = nil, nil
 			elseif not cdr_bodies.is_open(id, now) and burning_here() < v.max_fires then
-				waiting[id] = nil
-				local fire, why = start(body)
-				cdr_settings.log("burn: fire spreads to body %d: %s", id, fire and ("fire " .. fire) or why)
+				if bystander(body) then
+					waiting[id] = now + SPREAD_MS -- somebody stands there: it waits, and looks again in SPREAD_MS (shortcut: no give-up time)
+				else
+					waiting[id], heirs[id] = nil, nil
+					local fire, why = start(body)
+					cdr_settings.log("burn: fire spreads to body %d: %s", id, fire and ("fire " .. fire) or why)
+				end
 			end
 		end
 	end

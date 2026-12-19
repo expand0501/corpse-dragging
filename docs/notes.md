@@ -206,8 +206,8 @@ Coded ahead, offline tests pass, not run in game:
   combat or the player opening the body: it stays unburned. Values **fixed** (`BURN`).
 - `merge_radius` **MCM** 1-6 m, default 3: inside it nobody lights, the body catches fire after 5 s (`SPREAD_MS`, **fixed**); bodies already
   lying there too (one look at the game's list of dead bodies per fire), never story, task-target, quest-item or just dragged ones.
-- `max_fires` **MCM** 1-10, default 4, counts bodies burning on the player's level. At the limit a body stays unburned; next to a fire it waits for
-  a free slot while that fire burns.
+- `max_fires` **MCM** 2-50 (Expand 2026-12-19: minimum 2, because with 1 a body next to the only fire never burns; the hint warns of FPS drops), default 4, counts bodies burning on the player's level. At the limit a body stays unburned; next to a fire it waits for
+  a free slot while that fire burns. When the fire beside it ends and frees a slot, the waiting body is lit then (Expand 2026-12-19; `heirs` in `cdr_burn`).
 - A drag that meets a fire within 6 m of its drop point ends at the fire's edge (**fixed**).
 - Loot window open at the end of the burning time: the body burns on until it closes (Expand OK).
 - Roof: one 20 m ray up per drop point, kept per AI cell, only with burning on (Expand OK). Roofed points go last; a team does not get them at all

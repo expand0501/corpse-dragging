@@ -1,4 +1,4 @@
--- Corpse Dragging 1.0.0 by Expand - settings.
+-- Corpse Dragging 1.1.0 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -83,7 +83,7 @@ local function load_values()
 		burning = read("burning") == true,
 		fire_radius = math.min(3, math.max(0.5, number("fire_radius"))),
 		merge_radius = math.min(6, math.max(1, number("merge_radius"))),
-		max_fires = math.min(10, math.max(1, math.floor(number("max_fires") + 0.5))),
+		max_fires = math.min(50, math.max(2, math.floor(number("max_fires") + 0.5))),
 		burn_s = math.max(1, number("burn_time")) * 60,
 		ash_s = math.max(1, number("ash_time")) * 60,
 		fire_shadow = read("fire_shadow") == true,

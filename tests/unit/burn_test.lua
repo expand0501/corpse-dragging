@@ -46,7 +46,7 @@ local function world(o)
 			CTime_to_table = function(ct) return { s = ct.s } end,
 			CTime_from_table = function(t) return setmetatable({ s = t.s }, CT) end,
 		},
-		level = { object_by_id = function(id) return w.online[id] end, vertex_id = function() return 7 end, get_time_factor = function() return o.tf or 1 end,
+		level = { object_by_id = function(id) return w.online[id] end, vertex_id = function() return w.vid or 7 end, get_time_factor = function() return o.tf or 1 end,
 			vertex_position = function() return vec(1, 0.5, 3) end,
 			iterate_nearest = function(pos, r, f)
 				for _, o in ipairs(w.npcs) do
@@ -73,7 +73,7 @@ local function world(o)
 		clsid = { script_stalker = 1, script_actor = 2, dog_s = 10, burer_s = 11 },
 		time_global = function() return w.now end,
 		alife_object = function(id) return w.objects[id] end,
-		alife_create = function(sec, pos) local se = new_se(sec) se.pos = pos return se end,
+		alife_create = function(sec, pos, lv) local se = new_se(sec) se.pos, se.lv = pos, lv return se end,
 		alife_release = function(se) w.objects[se.id] = nil w.released[#w.released + 1] = se.sec return true end,
 		alife = function() return { release = function() end } end,
 		utils_stpk = {
@@ -369,7 +369,7 @@ T.test("spreading: bodies already lying near, one after another; not the far one
 	T.eq(w.burn.is_burning(kept), false)
 end)
 
-T.test("limit: a near body waits for a free slot while a fire burns near it, and is forgotten when none does", function()
+T.test("limit: a near body waits for a free slot while a fire burns near it, and is forgotten when none does, unless the fire that ended freed the slot for it", function()
 	local w = world()
 	w.settings.max_fires = 2
 	w.burn.start(body(w, nil, 40))
@@ -381,12 +381,13 @@ T.test("limit: a near body waits for a free slot while a fire burns near it, and
 	for _ = 1, 10 do tick(w, 1) end -- the first fire is ash now
 	T.eq(w.burn.is_burning(id), true)
 
+	-- the fire beside the waiting body ends and frees its slot: the body is lit then (Expand 2026-12-19)
 	w = world()
 	w.settings.max_fires = 1
 	_, id = body(w, nil, 2)
 	w.burn.start(body(w))
 	for _ = 1, 70 do tick(w, 1) end
-	T.eq(w.burn.is_burning(id), false)
+	T.eq(w.burn.is_burning(id), true)
 end)
 
 T.test("switched off: fires burn on, they do not spread", function()
@@ -613,6 +614,98 @@ T.test("throw: a thrown body catches fire from the fire without being lit by any
 	T.eq(w.burn.is_burning(far_id), false)
 end)
 
+T.test("review 10-2: a thrown body is lit even when its fire turns to ash while it flies", function()
+	local w = world()
+	w.burn.start(body(w)) -- fire at x 1, burns 60 s
+	local near, near_id = body(w, nil, 3)
+	w.known[near_id] = nil
+	for _ = 1, 58 do tick(w, 1) end
+	w.burn.thrown(near)
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(near_id), true)
+end)
+
+T.test("review 11-1: a body let go beside a fire, farther than the merge radius from its centre, still burns", function()
+	local w = world()
+	w.burn.start(body(w)) -- fire at x 1, radius 2, merge radius 3
+	local lost, id = body(w, nil, 4.2) -- 3.2 m from the centre, 1.2 m from the edge
+	w.known[id] = nil
+	w.burn.let_go(lost)
+	for _ = 1, 4 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), false)
+	for _ = 1, 3 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), true)
+end)
+
+T.test("review 11-1: a body let go with no fire near is not put on the waiting list", function()
+	local w = world()
+	w.burn.start(body(w))
+	local far, id = body(w, nil, 20)
+	w.known[id] = nil
+	w.burn.let_go(far)
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), false)
+end)
+
+T.test("review 11-2: a thrown body is lit by where it lands, not where it left the hands (fire already ash)", function()
+	local w = world()
+	w.burn.start(body(w)) -- fire at x 1, burns 60 s
+	local b, id = body(w, nil, 4.3) -- released 3.3 m from the centre
+	w.known[id] = nil
+	for _ = 1, 59 do tick(w, 1) end
+	w.burn.thrown(b)
+	function b:position() return vec(1.5, 2, 3) end -- it lands in the fire
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), true)
+end)
+
+T.test("review 11-2: a thrown body that fell far from the fire stays unlit", function()
+	local w = world()
+	w.burn.start(body(w))
+	local b, id = body(w, nil, 2)
+	w.known[id] = nil
+	w.burn.thrown(b)
+	function b:position() return vec(30, 2, 3) end
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), false)
+end)
+
+T.test("review 11-3: a small merge radius never excludes a body lying in the flames", function()
+	local w = world()
+	w.settings.merge_radius = 1
+	w.burn.start(body(w)) -- fire at x 1, radius 2
+	local b, id = body(w, nil, 2.8) -- 1.8 m from the centre: inside the flames
+	w.known[id] = nil
+	w.burn.thrown(b)
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), true)
+end)
+
+T.test("review 11-4: a living stalker where the fire would burn blocks the spread; the actor, the dead and far ones do not", function()
+	local w = world()
+	w.burn.start(body(w)) -- fire at x 1, radius 2: looks within 3 m
+	local b, id = body(w, nil, 3)
+	T.eq(w.burn.bystander(b), false)
+	local actor = { pos = vec(2, 2, 3) }
+	function actor:clsid() return 2 end
+	function actor:alive() return true end
+	w.npcs[#w.npcs + 1] = actor
+	local dead, far = npc(w, 2), npc(w, 30)
+	dead.dead = true
+	T.eq(w.burn.bystander(b), false)
+	local near = npc(w, 3.5)
+	T.eq(w.burn.bystander(b), true)
+	T.eq(w.burn.bystander(b, near:id()), false, "the dragger itself is skipped")
+	-- the spread waits while he stands there, and lights the body when he has gone
+	w.known[id] = nil
+	w.burn.thrown(b)
+	for _ = 1, 20 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), false)
+	near.dead = true
+	for _ = 1, 12 do tick(w, 1) end
+	T.eq(w.burn.is_burning(id), true)
+end)
+
 -- the pile's own axes in the world, as the engine builds them from the angle (setXYZ -> setHPB, _matrix.h)
 local function axes(a)
 	local sh, ch, sp, cp, sb, cb = math.sin(a.y), math.cos(a.y), math.sin(a.x), math.cos(a.x), math.sin(a.z), math.cos(a.z)
@@ -647,6 +740,25 @@ T.test("ash pile: a wall or a hole on one side does not tilt it, a steep slope t
 	f = w.burn.get_fire(w.burn.start((body(w))))
 	T.ok(math.abs(f.pitch) <= 0.541 and math.abs(f.roll) <= 0.541)
 	T.ok(math.max(math.abs(f.pitch), math.abs(f.roll)) > 0.4)
+end)
+
+T.test("review 6: the end of the fire does not release a living creature that got the body's id", function()
+	local w = world()
+	local b, id = body(w, true)
+	w.burn.start(b)
+	w.objects[id].alive = function() return true end -- the id was freed and given to a new stalker
+	tick(w, 60)
+	T.ok(w.objects[id] ~= nil)
+end)
+
+T.test("review 7: the ash pile gets the fire's own vertex, not one read with the coordinates on the player's level", function()
+	local w = world()
+	local b = body(w, true)
+	local n = w.burn.start(b)
+	local lv = w.burn.get_fire(n).lv
+	w.vid = 99 -- what level.vertex_id would say now
+	tick(w, 60)
+	T.eq(w.objects[w.burn.get_fire(n).ash].lv, lv)
 end)
 
 return T.run()

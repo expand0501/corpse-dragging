@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+Test build: burning dead bodies (switch in MCM, on by default).
+
+- After an NPC has dragged a body out of the camp, it pours fuel on it and lights it. The fire burns for the set time, then an ash pile is left (own model per kind of body). Settings in MCM: burning time, ash time, fire radius, light, shadow, number of fires at once, spreading distance.
+- A fire spreads to other dead bodies within the spreading distance, also to one that lies in the flames.
+- A drop point near a burning fire: a light body is thrown onto it by one NPC (tushkano and rat are flung from the hand), a heavy body by two NPCs. A throw or toss that is interrupted leaves the body to the fire beside it.
+- The NPC that lit the body warms its hands at the fire for a while; up to a set number of idle NPCs of its camp join (MCM).
+- Nobody lights a fire where a living stalker stands within the fire radius + 1 m: the NPC waits until they leave, else the body stays unlit.
+- With burning on, bodies are never dragged to a drop point inside another camp; if every point is in another camp, the body stays.
+- Stalkers keep out of a burning fire.
+
 ## 1.0.0
 
 First stable release. Changes since 0.3.0:
