@@ -1,6 +1,7 @@
 """Corpse Dragging: one plume and one flame per burning pile, growing with the number of bodies in it.
 Writes cdr_smoke_1..5.pe and cdr_flame_1..5.pe to PE_DIR (the work folder until they ran in game: the engine reads every loose .pe) (text format, read by the modded exes, PSLibrary.cpp; they use
-vanilla textures, nothing of them is shipped) and a preview: the same numbers run through a small copy of the engine's actions
+vanilla textures, nothing of them is shipped),
+the shipped effects of one burning body in src\\gamedata\\particles\\cdr (cdr_smoke.pe = smoke stage 1, cdr_body_fire.pg, cdr_none.pe) and a preview: the same numbers run through a small copy of the engine's actions
 (particle_actions_collection.cpp) and drawn on a screenshot. The preview is an approximation: no fog, no depth, no lighting.
 
 Run:  python cdr_smoke_particle.py [backdrop.jpg x y px_per_m]
@@ -17,7 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GD = os.path.join(os.path.dirname(HERE), "src", "gamedata")
 WS = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 OUT = os.path.join(WS, "reports", "cdr-smoke")
-PE_DIR = os.path.join(OUT, "particles")  # shipped place: os.path.join(GD, "particles", "cdr")
+PE_DIR = os.path.join(OUT, "particles")
+SHIP_DIR = os.path.join(GD, "particles", "cdr")
 TEX = os.path.join(WS, "external", "unpacked", "anomaly", "textures")
 
 SMOKE_TEX = "amik\\explosions\\explosion_smoke01"
@@ -129,6 +131,25 @@ def flame(s):
     return t
 
 
+def none():
+    """An effect that never emits: idle and blowout particles of the fire zone (mod_system_cdr_fire.ltx). Time limit set (flag 1<<14): the engine refuses auto-remove on a looped effect (fatal, run 20261219-091316)."""
+    t = ["; Corpse Dragging by Expand - empty effect (tools\\cdr_smoke_particle.py)", "[_effect]", "version = 1", "max_particles = 1",
+         "flags = 16385", "action_count = 2", "", "[sprite]", "shader = particles\\blend", "texture = %s" % SMOKE_TEX, "",
+         "[timelimit]", "value = 0.1", ""]
+    t += source(0, 0, 0, (POINT, 0), (POINT, 0), (POINT, 0), (POINT, 0.01), (POINT, 0))
+    return t + action(1, KILL, "KillOld", ["flt_0000 = 0.1", "bool_0000 = off"])
+
+
+def body_fire():
+    """The vanilla flames of somebody who burns (damage_fx\\burn_creatures00) without its time limit of 5 s; effects of particles.xr."""
+    t = ["; Corpse Dragging by Expand - flames on a burning body (tools\\cdr_smoke_particle.py)", "[_group]", "version = 3", "flags = 0",
+         "effects_count = 2", "timelimit = 0", ""]
+    for i, name in enumerate(("body_glow", "body_burn_01")):
+        t += ["[effect_%04d]" % i, "effect_name = damage_fx\\effects\\%s" % name, "on_play_child =", "on_birth_child =", "on_death_child =",
+              "time0 = 0", "time1 = 0", "flags = 5", ""]
+    return t
+
+
 def simulate(s, rng, seconds=14.0, dt=1 / 30):
     """Steady state of both effects: lists of (x, y, z, size, alpha, angle or frame), metres from the fire point."""
     puffs, fl = [], []
@@ -219,6 +240,9 @@ def main():
         for name, lines in (("cdr_smoke", smoke(smoke_stage(i))), ("cdr_flame", flame(s))):
             with open(os.path.join(PE_DIR, "%s_%d.pe" % (name, i + 1)), "w", newline="", encoding="ascii") as f:
                 f.write("\r\n".join(lines))
+    for name, lines in (("cdr_smoke.pe", smoke(smoke_stage(0))), ("cdr_none.pe", none()), ("cdr_body_fire.pg", body_fire())):
+        with open(os.path.join(SHIP_DIR, name), "w", newline="", encoding="ascii") as f:
+            f.write("\r\n".join(lines))
     if len(sys.argv) == 5:
         preview(sys.argv[1], *map(float, sys.argv[2:]))
 

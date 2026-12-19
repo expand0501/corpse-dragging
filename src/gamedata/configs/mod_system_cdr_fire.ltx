@@ -7,9 +7,12 @@ class                   = ZS_MBALD
 ; The steady light is a script_light made by cdr_burn (MCM size, brightness, shadows; animation koster_00 as the
 ; campfire): the zone's own idle light has no brightness setting and its range is fixed per section.
 idle_light              = false
-; flash when the zone burns someone: small, as one burning body (campfire_base: 8 m, 1 m up; run 20261218-125109)
-light_range             = 3.0
-light_height            = 0.5
+; no white flash every second while somebody (the body too) lies in the zone
+blowout_light           = false
+; no flames of its own: cdr_burn puts them on the body. campfire_base also starts a dying campfire (embers and 2 min of smoke) every second
+; while the zone burns somebody. cdr_none = an empty effect (an empty value is not safe here)
+idle_particles          = cdr\cdr_none
+blowout_particles       = cdr\cdr_none
 
 ; Ash piles left by burned bodies (cdr_burn.script). Own models: tools\cdr_build_ash.py (one bone `link`, thin box
 ; shape); all share the textures textures\cdr\cdr_ash, cdr_ash_parts. Fixed in place: they never fall or slide.

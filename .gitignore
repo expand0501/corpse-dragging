@@ -7,3 +7,7 @@ meta.ini
 # Built zips are attached to GitHub Releases, not committed
 *.zip
 *.7z
+
+# Python caches
+__pycache__/
+*.pyc
