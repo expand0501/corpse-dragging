@@ -13,7 +13,7 @@ Use a save near a base or camp, with burning on (the MCM defaults). Log tag: `[C
 
 **Fire spreading and limits**
 6. Leave a second body within 3 m of a burning fire: it catches fire after a few seconds without anyone lighting it. Lay one in the flames with spreading distance set to 1 m: it still burns.
-7. Set "Most bodies burning at once" to 1 and drag two bodies: the second one is not lit while the first burns; it is lit later if a fire is next to it.
+7. Set "Most bodies burning at once" to 2, light two bodies, and drag a third: it is not lit while the two burn; it is lit later if a fire is next to it.
 8. Watch FPS with 4 fires at once, shadows on and off.
 
 **Throwing and tossing**
@@ -30,7 +30,7 @@ Use a save near a base or camp, with burning on (the MCM defaults). Log tag: `[C
 
 **New safety rules**
 17. Put a living stalker (a sitting or sleeping one) where the body lies; kill and drag a body there. The dragger waits; when the stalker walks away, it lights; when the stalker stays, the body stays unlit after the wait. A fire next to a body with such a stalker does not spread to it.
-18. A camp next to another camp: with burning on no body is dragged to a point inside the other camp. Burning off: it can be, as in 1.0. Where every point around a camp lies in other camps the body stays (log, debug on).
+18. A camp next to another camp: with burning on a body goes to a point outside the other camp. Burning off: it can be inside, as in 1.0. Where every point around a camp lies in other camps, one of them is used (1.1.2; log, debug on: `every drop point lies in another camp`).
 19. Dragger's way: after the match it walks round the fire, not through it.
 
 **Saves**
@@ -50,7 +50,7 @@ Use a save near a base or camp, with burning on (the MCM defaults). Log tag: `[C
 
 **Распространение огня и лимиты**
 6. Оставьте второе тело в пределах 3 м от горящего огня: через несколько секунд оно загорится само, никто его не поджигает. Положите тело прямо в пламя при расстоянии распространения 1 м: оно всё равно горит.
-7. «Сколько тел горит одновременно» = 1, вытащите два тела: второе не поджигают, пока горит первое; позже оно загорится, если рядом огонь.
+7. «Сколько тел горит одновременно» = 2, подожгите два тела и вытащите третье: его не поджигают, пока горят первые два; позже оно загорится, если рядом огонь.
 8. Следите за FPS при 4 огнях сразу, с тенями и без.
 
 **Броски и забросы**
@@ -67,7 +67,7 @@ Use a save near a base or camp, with burning on (the MCM defaults). Log tag: `[C
 
 **Новые защитные правила**
 17. Поставьте живого сталкера (сидящего или спящего) там, где ляжет тело; убейте и вытащите туда тело. Тащивший ждёт; когда сталкер уходит, поджигает; если не уходит, тело после ожидания остаётся несожжённым. Огонь рядом с таким телом на него не переходит.
-18. Лагерь рядом с другим лагерем: при включённом сжигании тело не тащат в точку внутри другого лагеря. Сжигание выкл.: могут, как в 1.0. Если все точки вокруг лагеря в других лагерях, тело остаётся (лог при включённой отладке).
+18. Лагерь рядом с другим лагерем: при включённом сжигании тело тащат в точку вне другого лагеря. Сжигание выкл.: могут и внутрь, как в 1.0. Если все точки вокруг лагеря в других лагерях, берётся одна из них (1.1.2; лог при включённой отладке: `every drop point lies in another camp`).
 19. Путь тащившего: после спички он обходит огонь, а не идёт через него.
 
 **Сохранения**

@@ -31,7 +31,7 @@ Burning (MCM "Burn dragged bodies", on by default; off = bodies are only dragged
   - The NPC pours fuel on the body it has left outside the camp and lights it. It burns 3 minutes (MCM), then an ash
     pile stays for 10 minutes (MCM). The body and everything on it are gone for good once it has burnt, so loot what
     you want before it has burnt down. A body whose loot window you have open is not lit. A body under a roof is not lit.
-  - The fire hurts anyone who stands in it, you too (radius 1.5 m, MCM). Stalkers keep out of it.
+  - The fire hurts anyone who stands in it, you too (radius 1.5 m, MCM). Stalkers walk round it.
   - A dead body within 3 m of a fire (MCM) catches fire from it by itself, also one that lies in the flames.
   - At most 4 bodies burn at the same time (MCM). A high number costs FPS: every fire has flames, smoke and light.
   - When a fire already burns near the drop point (15 m, MCM), the NPC drags the body to it and throws it on. A light
@@ -42,8 +42,8 @@ Burning (MCM "Burn dragged bodies", on by default; off = bodies are only dragged
     nobody). Guards, traders and companions never join. Combat, danger or another body to drag ends it.
   - Nobody lights a fire where a living stalker stands in or at the edge of the fire radius: the NPC waits for
     them to leave; if they stay, the body is left unburnt.
-  - Bodies are never dragged to a spot inside another camp. If every spot around the camp lies in another camp,
-    the body stays where it lies.
+  - Bodies are dragged to a spot outside other camps. Only if every spot around the camp lies in another camp, one
+    of those is used.
   - The fire light size, brightness and shadows are in MCM.
 
 Install: MO2, any priority.

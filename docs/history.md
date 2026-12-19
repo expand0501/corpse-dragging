@@ -1560,3 +1560,34 @@ Cause (inference): `spots()` assumed arms stretched past the head; a lying body'
 Result, run 20261219-060051 (PASS 9/9): wrist bones off the fists arm r 0.13 / l 0.16 (before, 055650: 0.45 / 0.38; 055307: 0.24 / 0.28), legs 0.20 / 0.30 (unchanged). Pictures `reports\shots-cdr-toss-cut`: crouch, lift, bent arms; judged by eye only, one toss, another place than the baseline.
 Runs 054902 / 055307 / 055650 are the baselines (`shots-cdr-toss-base2..4`). The test camera of the runner now stands on the fire side (the outer side was behind a fence).
 Not done: the legs' side offset (0.3 m), a bend change in the motion `cdr_toss_*_0`. The earlier arm torque trial: section above (rejected).
+
+## Test notes of Expand (2026-12-19): causes and fixes (1.1.2, offline tests only)
+Sources: 4 screenshots, clips 08.25 and 08.45, runs up to `20261219-084615`, profile `Claude Test`.
+- No dragging: the 1.1.0 rule "no drop point in another camp" (`cdr_bodies.drop_vertices`) refused every point: "has no drop point it may go to" 0 times in the runs up to 06:03, 13 and 17 times at 08:10 / 08:28.
+  The autotest's camp lies inside a real camp, so there it always hit. Now such points are used when there are no others. The other tester's report has the same cause: inference (version and log unknown).
+- Ash gone, fire burning on: `to_ash` released the body, `spread` in the same check still found its object and lit it again (log "body X is ash", then "burn 2: body X lit"). Now `burnt` ids are never lit.
+- Flames beside the body: the engine's flames on a hit body end after 5 s and zone hits on a dead body stop after `disable_time` 10 s; only the zone's own campfire flame stayed, at the place where the body was lit while still falling.
+  Now `cdr\cdr_body_fire` (vanilla flames, no time limit) on up to 6 bones, moved each check; zone, smoke, light and ash place follow a body that moved > 0.5 m and lies still (`move_fire`).
+- Smoke bursts: vanilla `expl_car_smoke_big` holds 22 particles at most. Own `cdr\cdr_smoke` (`tools\cdr_smoke_particle.py`, stage 1 of the pile design).
+- White flashes: `campfire_base` has `blowout_light = on`, once a second while somebody is in the zone (also the body); its blowout effect started a dying campfire each time. Both off in `mod_system_cdr_fire.ltx` (`cdr\cdr_none`).
+- Stalker stuttering into the fire: the engine's avoidance flag acts only when the NPC already touches the zone (`stalker_anomaly_actions.cpp`). Replaced by in-restrictions, taken off again in the same check in which the zone is released.
+- Ash piles x 1.5 (`BIG` in `tools\cdr_build_ash.py`; bones and equipment grow too), all 10 exported again, `ASH_HALF` follows.
+- Autotest `fire_avoid` checks the restriction now (`kept_out_near`, `fire_not_accessible`, `let_go_far`), not run.
+
+## Autotest of 1.1.2 (2026-12-19, profile `Claude Test`, save `claude_test`, Quark, `-Isolated`, live link; list: `docs\test-list-1.1.2.md`)
+- `20261219-091316`: engine FATAL right after the first fire zone spawned: `!m_bAutoRemove` in `CParticlesObject::Init`, "Can't set auto-remove flag for looped particle system", `cdr\cdr_none` (verified from the log). The empty effect had no time limit = looped. Fix: flag `1 << 14` + `[timelimit]` 0.1 in `cdr_none.pe` and `tools\cdr_smoke_particle.py`.
+- `20261219-091602`: PASS burn 14, drag_burn 14, burn_spread 5, fire_avoid 4 (first run of the new restriction check), throw_tushkano 6; FAIL toss_stalker `thrown_body_burns`, warm_hands `drag_ended_early` (`no way out of the fire`).
+- toss_stalker: the tossers stand within fire radius + 1 m of the landed body = bystanders, so the fire waited another `SPREAD_MS` (inference, fits the timing). Now a thrown body with a bystander looks again after `QUICK_MS` 1 s (`cdr_burn`, `quick`). Run `20261219-092712` PASS 9/9.
+- warm_hands: `way_out` also tries rings 1 m and 2 m further and logs why the first ring failed; `cdr_warm.ask` logs once per fire why nobody could be called (`cdr_bodies.free_why`). Runs `-093237` (a bystander stood where the fire would burn: not lit, by design), `-093517` (guest 18 m away did not reach its place; dragger motion in 40 of 74 samples), `-093852` (the only other NPC is a guard: never called, by design) were setup variety of the test, not the mod (inference). The scenario now picks no guards (`no_guard`) and needs a motion in 30 samples (was 60). Runs after that: PASS 7/7 twice, UNCLEAR once (`team_helpers`: fewer than two non-guard idle stalkers).
+- Lua errors from cdr_* or the runner: none. Not covered by the autotest: smoke look, flashes, camp inside camps (real camps), FDDA skinning, debug-log crash, save/load.
+
+## Old flames back on the bodies (2026-12-19, Expand: "switch them")
+- `cdr_burn.FLAME` = `damage_fx\burn_creatures` (the group the walking NPC burns with; Particles Cinematic VFX redefines it, vanilla has `body_burn_02` + `body_smoke_01` + `body_glow`), up to 3 flames on a body, 1 on a small animal (ash `cdr_ash_tiny`); replayed by `flames_step` once per check. This replaces the 1.1.2 note above ("`cdr\cdr_body_fire` on up to 6 bones").
+- `cdr_body_fire.pg` and `body_fire()` in `tools\cdr_smoke_particle.py` are now unused; **not deleted** (deleting needs Expand's OK).
+- `cdr_burn.get_fire` returns the playing count as a fifth value. Autotest `burn_flames`, `burn_flames_rat` written, **not run**. Nothing seen in game.
+- Autotest run `20261219-100004` (profile `Claude Test`, save `claude_test`, Quark; first run `095720` was a test bug: wrong step return): `burn_flames` PASS 6/6 (3 flames, all playing; 68 of 69 samples all playing, fewest 2 once, at the group restart) and `burn_flames_rat` PASS 6/6 (1 flame, 69 of 69). No Lua error from the mod. Pictures not looked at: the look is still unseen.
+
+## Flames dip every loop (2026-12-19, Expand clips 10:11-10:13)
+- Cause (verified from the files, `Particles Cinematic VFX 3.5 1.1.2 BOTZ YAWM`, the only copy of `damage_fx\burn_creatures.pg`): group time limit 15 s, but its two flame effects (`campfire_flame_hd_blow_06/_00`) have a 4 s time limit and fade out; after that only `campfire_flame_hd_smoke_03` (4-14 s) plays. `playing()` stays true for 15 s, so the old "restart when not playing" showed 4 s of fire, 11 s of smoke only. Clip 10:12:34 (22 s): smoke only, no flame seen at all.
+- Fix (`cdr_burn.FLAME_REPLAY_MS` 2500, **fixed**): every flame is stopped and started anew every 2.5 s in `flames_step`, the flames of one body half a period apart. Unit test `flames: each one is started anew...`; the stale `flames` test was updated to `burn_creatures` and 3 flames. **Not tried in game, not built, no version bump yet.**
+- Open: the effect cut at 2.5 s may pop visibly; if so, two instances per flame, alternating. Unproven: the clip does not show why flames were missing for 22 s (inference: Expand's build ran an older script).

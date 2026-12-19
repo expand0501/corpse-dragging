@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.2
+
+Fixes to burning (not built yet).
+
+- Fix: crash "Cannot access planner evaluator for property id 88" on modded exes newer than 2026.11.27, when the debug log (MCM) was on and another action took an NPC away from its drag.
+- Fix: with burning on, a camp whose surroundings all lie inside other camps never had its bodies dragged out. Spots outside other camps still come first; when there are none, the others are used, and the body is burned there too.
+- The flames are the game's own burning-creature flames (the ones a burning NPC has), on up to 3 points of a body (1 on a small animal), one more each second; they follow the body and are started again when they end, until it turns to ash. If the body moves after it was lit, the whole fire goes with it.
+- Fix: a body that had just turned to ash could catch fire once more, so its ash pile vanished early and the fire burned on.
+- Fix: the smoke is a steady stream now, not bursts; it is lighter than before.
+- Fix: the fire no longer flashes white every second.
+- Stalkers plan their way round a burning body from about 8 m on (before, they noticed the fire only when they touched it).
+- All ash piles are 50% bigger.
+- A burning mutant is no longer removed while the skinning animation of FDDA Redone still uses it: it stays up to 10 s after you close its loot window.
+- A body that comes to lie beside a burning fire later (an NPC dies there, you drag it over) catches fire too: each fire looks again every 5 s.
+- Two NPCs walking home from the same fire both count as busy until they arrive (before, the first could be called while it could not answer).
+- NPCs warming their hands at a fire no longer block a body that lies farther than the fire radius + 0.1 m; a small body (tushkano, rat) whose carrier is interrupted before the fling is offered to the fire; a burning mutant stays held until 10 s after its skinning window closed; a body the player drags past a fire is not lit beside him (twelfth to fourteenth review).
+
 ## 1.1.1
 
 Readme only, no code changes: the readme describes burning, throwing, hand-warming and what to do before removing the mod (fires and ash piles are saved in the save file).

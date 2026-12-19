@@ -215,3 +215,14 @@ Coded ahead, offline tests pass, not run in game:
   Plants (`PLANT_WORDS`) are no roof: the material names are a guess, debug logs them ("over drop point").
 Fire zone + damage + smoke + ash stages (debug spawn) -> charred swap (2-3 mutants, 1 stalker) -> pour and light ->
 spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest of the art.
+
+## Animation (moved from CLAUDE.md 2026-12-19)
+
+- `.omf` in `meshes\actors\modded_stalker_animations\` is added to models that use `stalker_animation.omf`
+  (engine `SkeletonAnimated.cpp`). A script animation takes the whole body (only the head layer stays engine-driven);
+  it does not path-find.
+- Blender rebuilds allowed within Expand's limits (torso <= 90 deg from feet, head <= 90 from torso, arm <= 15 deg
+  behind the side plane); keep them reversible: versioned motion names + a short description each.
+- Tools (git-ignored): `F:\Claude Code\external\` = portable Blender 5.3 + blender-xray 2.47.0, unpacked actor meshes.
+  Round trip verified 2026-12-09: import with `import_bone_parts=True`; before export give every action the same slot
+  name, or all frames export as one static pose.
