@@ -1,0 +1,158 @@
+-- Corpse Dragging by Expand - jerry can in the hand of the NPC that pours fuel on a body, and the stream from it (1.1.0 draft,
+-- MVP step 3). cdr_scheme plays the motion cdr_pour_0 and calls start / stop; nothing here touches the job.
+-- The can is an attachment of the NPC (only a picture: no item, nothing saved, the engine removes it with the NPC).
+-- Per frame only while somebody pours (Expand's OK 2026-12-18): the stream's start point follows the spout.
+
+local CAN = "cdr_can"
+local CAN_MODEL = "dynamics\\balon\\kanistra.ogf" -- vanilla
+local HAND = "bip01_r_hand"
+-- Printed by tools\cdr_build_fire.py (lines CAN and SPOUT): offset on the hand bone, degrees, the spout in the can's axes.
+local CAN_SCALE = 0.75
+local CAN_POS = { 0.1319, -0.0172, 0.4575 }
+local CAN_ROT = { 63.85, 83.42, -69.48 }
+local SPOUT_X, SPOUT_Y, SPOUT_Z = 0.03, 0.4125, -0.12
+-- ms after the motion's start (its frames CAN_ON, STREAM_ON, STREAM_OFF, CAN_OFF at 30 per second)
+local CAN_ON, STREAM_ON, STREAM_OFF, CAN_OFF = 467, 1000, 3800, 5333
+-- Put away (motion frames 124-160): the right hand takes the can to the hip and behind it; the can shrinks while it passes behind the
+-- body (like the guitar going to the back), instead of vanishing in the open.
+local SHRINK_MS, SHRINK_MIN = 300, 0.05
+local STREAM = "cdr\\cdr_pour" -- own particle: particles\cdr\cdr_pour.pe
+local STREAM_SPEED = 0.9       -- m/s out of the spout when no body is given: along the can's level axis
+local FALL_MIN = 0.3            -- m: least height used for the fall time to the body
+local SPEED_MIN, SPEED_MAX = 0.2, 4.0 -- m/s: limits of the aimed stream (4 m/s x 0.46 s of life = 1.8 m)
+local GRAVITY = 9.8            -- the particle's own (particles\cdr\cdr_pour.pe, action Gravity)
+
+local pouring = {} -- NPC id -> { t0, can = attached, stream = particles_object, over = the stream has ended }
+local ticking = false
+local has_stream           -- the particle file is there (the engine stops the game on an unknown particle name)
+local pos, vel = vector(), vector() -- scratch, used at once
+
+local tick -- forward
+
+local function set_ticking(on)
+	if on == ticking then return end
+	ticking = on
+	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
+end
+
+local function stop_stream(p)
+	if p.stream then
+		p.stream:stop_deffered() -- the drops in the air still fall
+		p.stream = nil
+	end
+	p.over = true
+end
+
+local function show_can(npc, p)
+	p.can = true
+	local att = npc:add_attachment(CAN, CAN_MODEL)
+	if not att then return end
+	att:set_parent_bone(cdr_settings.bone_id(npc, HAND))
+	att:set_scale(CAN_SCALE)
+	att:set_position(CAN_POS[1], CAN_POS[2], CAN_POS[3])
+	att:set_rotation(CAN_ROT[1], CAN_ROT[2], CAN_ROT[3])
+end
+
+local function hide_can(npc, p)
+	if p.can and npc then npc:remove_attachment(CAN) end
+	p.can = nil
+end
+
+-- The stream starts at the spout. With a body it is aimed so that it falls on the body's chest (the can's axis points about 30 deg
+-- off it on average); without one it leaves in the direction the can points (level part only).
+local function move_stream(npc, p)
+	local att = npc:get_attachment(CAN)
+	if not att then return stop_stream(p) end
+	local m = att:get_transform()
+	local c, i, j, k = m.c, m.i, m.j, m.k -- axes carry the can's scale, the spout point is given scaled: divide it out
+	local x, y, z = SPOUT_X / CAN_SCALE, SPOUT_Y / CAN_SCALE, SPOUT_Z / CAN_SCALE
+	pos:set(c.x + i.x * x + j.x * y + k.x * z, c.y + i.y * x + j.y * y + k.y * z, c.z + i.z * x + j.z * y + k.z * z)
+	local body = p.body_id and level.object_by_id(p.body_id)
+	local tp = body and cdr_burn.fire_point(body)
+	local dx, dz = 0, 0
+	if tp then dx, dz = tp.x - pos.x, tp.z - pos.z end
+	local d = math.sqrt(dx * dx + dz * dz)
+	if d > 0.05 then
+		local fall = math.sqrt(2 * math.max(pos.y - tp.y, FALL_MIN) / GRAVITY)
+		local v = math.min(math.max(d / fall, SPEED_MIN), SPEED_MAX)
+		local s = v / d
+		vel:set(dx * s, 0, dz * s)
+		if not p.aimed then
+			p.aimed = true
+			cdr_settings.log("fuel: stream aimed at body %d: %.2f m away, %.2f m up, %.2f m/s (wanted %.2f)", p.body_id, d, pos.y - tp.y, v, d / fall)
+		end
+	else
+		local len = math.sqrt(j.x * j.x + j.z * j.z)
+		local s = len > 0.01 and STREAM_SPEED / len or 0
+		vel:set(j.x * s, 0, j.z * s)
+	end
+	if not p.stream then
+		p.stream = particles_object(STREAM)
+		p.stream:play_at_pos(pos)
+	end
+	p.stream:move_to(pos, vel)
+end
+
+-- k 0..1: the can's scale goes from full to almost nothing (smooth start and end).
+local function shrink_can(npc, k)
+	local att = npc:get_attachment(CAN)
+	if not att then return end
+	if k > 1 then k = 1 end
+	att:set_scale(CAN_SCALE * (1 - (1 - SHRINK_MIN) * k * k * (3 - 2 * k)))
+end
+
+tick = function()
+	local now = time_global()
+	for id, p in pairs(pouring) do
+		local npc = level.object_by_id(id)
+		local t = now - p.t0
+		if not npc or not npc:alive() or t >= CAN_OFF then
+			stop(id)
+		elseif not p.can then
+			if t >= CAN_ON then show_can(npc, p) end
+		elseif t >= STREAM_OFF then
+			if not p.over then stop_stream(p) end
+			if t >= CAN_OFF - SHRINK_MS then shrink_can(npc, (t - CAN_OFF + SHRINK_MS) / SHRINK_MS) end
+		elseif t >= STREAM_ON and has_stream and not p.over then
+			move_stream(npc, p)
+		end
+	end
+end
+
+-- The NPC's pour motion starts now; body_id: the body the stream is aimed at (nil: along the can).
+function start(npc, body_id)
+	local id = npc:id()
+	stop(id)
+	if not cdr_settings.bone_id(npc, HAND) then return end
+	if has_stream == nil then
+		has_stream = getFS():exist("$game_particles$", "cdr\\cdr_pour.pe") ~= nil
+		if not has_stream then cdr_settings.warn("fuel: no particle %s, pouring without a stream", STREAM) end
+	end
+	pouring[id] = { t0 = time_global(), body_id = body_id }
+	set_ticking(true)
+end
+
+-- Motion over or interrupted, at any moment; does nothing for an NPC that does not pour.
+function stop(id)
+	local p = pouring[id]
+	if not p then return end
+	pouring[id] = nil
+	stop_stream(p)
+	hide_can(level.object_by_id(id), p)
+	if not next(pouring) then set_ticking(false) end
+end
+
+-- Tests: is the can in this NPC's hand, does the fuel run.
+function state(id)
+	local p = pouring[id]
+	return p and p.can or false, p and p.stream ~= nil or false
+end
+
+local function on_net_destroy()
+	for id in pairs(pouring) do stop(id) end
+end
+
+function on_game_start()
+	pouring = {}
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+end

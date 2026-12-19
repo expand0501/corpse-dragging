@@ -18,6 +18,10 @@ local DROP_APART = 4.0             -- m: a drop point nearer than this to the on
 -- really uses are logged once each with debug on ([CDR] ground material) so this list can be corrected.
 local ROAD_WORDS = { "asphalt", "concrete", "road", "pavement", "tile", "beton" }
 local PROBE_UP, PROBE_DIST = 1.0, 3.0
+-- Roof over a drop point (bodies are burned in the open): one ray up this far per point, its result kept (the level geometry does
+-- not change; ray OK'd by Expand 2026-12-18, only at the choice of drop points, only with burning on). Plants are no roof.
+local ROOF_DIST = 20
+local PLANT_WORDS = { "bush", "tree", "leaf", "grass" }
 
 local cos, sin, pi = math.cos, math.sin, math.pi
 
@@ -37,21 +41,24 @@ local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that
 local TEAM_JOIN_MS = 6000
 local GIANT = clsid.gigant_s
 local dead_since, skip_until, claim_npc, claim_until, no_way, teams
+local tosses -- body id -> the two-man toss of a heavy body onto a fire: { leader, helper, limit, taken, ready, refused } (step 6)
 local called -- bodies whose claim is only a call (ASSIGN_MS): the chosen helper has not started yet
 local delivered -- bodies dropped outside a camp: done until the next load, also when that spot lies in another camp
 local jobs -- running drags and carries: body id -> when its NPC last reported
 local drop_at -- body id -> the drop point (level vertex) its drag is on the way to
 local known_ms -- next read of the game's list of dead bodies
 local seen_materials = {}
+local roofs -- level vertex -> is there a roof over it
 local open_id, open_ms, open_shown   -- the body whose loot window the player has open
 local mutant_id                      -- the dead mutant the player used last (is_mutant_open)
 
 local function reset_state()
 	dead_since, skip_until, claim_npc, claim_until, no_way, teams = {}, {}, {}, {}, {}, {}
 	called = {}
+	tosses = {}
 	jobs, drop_at = {}, {}
 	open_id, open_ms, open_shown, mutant_id = nil, nil, nil, nil
-	delivered = {}
+	delivered, roofs = {}, {}
 	known_ms = 0
 end
 reset_state()
@@ -311,6 +318,22 @@ function take_loot_flag(body_id, npc_id)
 	bs.corpse_already_selected = npc_id
 end
 
+-- A burning body is nobody's to loot: vanilla xr_corpse_detection skips a body that has a looter selected, and a looter walks into
+-- the fire zone and burns. The flag holds a value that is no object's id; a looter already on the way is dropped (take_loot_flag).
+local FIRE_HOLD = 65535
+function hold_burning(body_id)
+	local bs = db.storage[body_id]
+	if bs and bs.corpse_already_selected ~= FIRE_HOLD then take_loot_flag(body_id, FIRE_HOLD) end
+end
+
+-- May a fire spread to this dead body? Not to story, task-target and quest-item bodies, nor to one being dragged now.
+function may_burn(body, now)
+	local id = body:id()
+	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return false end
+	if jobs[id] and now - jobs[id] < STALE_JOB_MS then return false end
+	return not (get_object_story_id(id) or is_task_target(id) or utils_item.has_quest_item(body))
+end
+
 -- Can this NPC drag this body now? Returns the level vertex to walk to, or nil.
 function check_body(npc, smart, body, now)
 	if not body then return end
@@ -417,6 +440,71 @@ local function nearest_helpers(smart, body, vertex)
 	return best, second
 end
 
+-- The nearest free NPC of this NPC's camp within radius m of p for which skip(id) is not true: its id, or nil (cdr_warm: who else comes
+-- to a fire). Guards stay at their posts (Expand 2026-12-19): the camp's guard jobs have "_guard_" in their name (gulag_general).
+function free_near(npc, p, radius, skip_npc, now)
+	local smart = camp_of(npc)
+	local best, best_d = nil, radius * radius
+	local self_id = npc:id()
+	for id in pairs(smart and smart.npc_info or {}) do
+		local n = id ~= self_id and not skip_npc(id) and level.object_by_id(id)
+		if n and IsStalker(n) and is_idle_helper(n) and not engaged(id, nil, now) then
+			local st = db.storage[id]
+			local busy_toss = false
+			for _, t in pairs(tosses) do busy_toss = busy_toss or t.helper == id end
+			local d = n:position():distance_to_sqr(p)
+			if d <= best_d and not busy_toss and not tostring(st and st.section_logic):find("_guard_", 1, true) then best, best_d = id, d end
+		end
+	end
+	return best
+end
+
+-- Two-man toss (step 6) ---------------------------------------------------------------------------------------------
+
+-- The dragger of a heavy body at a fire calls the nearest free NPC of its camp within radius m of the body. Returns its id, or
+-- nil (nobody: the body is lit as usual). limit = when the dragger stops waiting.
+function toss_call(npc, body, radius, wait_ms, now)
+	local smart = camp_of(npc)
+	if not smart then return end
+	local best, best_d, seen = nil, nil, {}
+	local bpos, npc_id, body_id = body:position(), npc:id(), body:id()
+	for id in pairs(smart.npc_info or {}) do
+		local n = id ~= npc_id and level.object_by_id(id)
+		if n and IsStalker(n) and n:alive() and not (is_idle_helper(n) and not engaged(id, body_id, now)) then
+			seen[#seen + 1] = string.format("%d busy %.0f m", id, n:position():distance_to(bpos)) -- why nobody came (run 20261219-002340)
+		end
+		if n and IsStalker(n) and n:alive() and is_idle_helper(n) and not engaged(id, body_id, now) then
+			local busy_with_toss = false
+			for _, t in pairs(tosses) do
+				if t.helper == id then busy_with_toss = true end
+			end
+			local d = n:position():distance_to(bpos)
+			if not busy_with_toss and d <= radius and (not best_d or d < best_d) then best, best_d = id, d end
+			if busy_with_toss or d > radius then seen[#seen + 1] = string.format("%d idle %.0f m%s", id, d, busy_with_toss and ", at another toss" or "") end
+		end
+	end
+	if best then tosses[body_id] = { leader = npc_id, helper = best, limit = now + wait_ms } end
+	return best, #seen > 0 and table.concat(seen, ", ") or "no other NPC in the camp list"
+end
+
+-- The body this NPC is called to for a toss (once), or nil.
+function toss_for(npc_id)
+	for body_id, t in pairs(tosses) do
+		if t.helper == npc_id and not t.taken then
+			t.taken = true
+			return body_id
+		end
+	end
+end
+
+function toss_get(body_id)
+	return tosses[body_id]
+end
+
+function toss_end(body_id)
+	tosses[body_id] = nil
+end
+
 -- Is a team called or at work on another body? One team at a time (cdr_route holds one search).
 local function other_team(body_id, now)
 	for id in pairs(teams) do
@@ -444,13 +532,17 @@ end
 -- Bodies that died before the last load: no death callback names them, and vanilla sends no npc_on_net_spawn for a dead
 -- stalker. Its release_body_manager lists every body that died or came online dead (no story or quest-item bodies): a few
 -- dozen ids at most, read every KNOWN_MS. Their waiting time starts now.
+function each_known(f)
+	local manager = release_body_manager and release_body_manager.get_release_body_manager()
+	for id in pairs(manager and manager.release_objects_table or {}) do f(id) end
+end
+
 local function note_known_bodies(now)
 	if now < known_ms then return end
 	known_ms = now + KNOWN_MS
-	local manager = release_body_manager and release_body_manager.get_release_body_manager()
-	for id in pairs(manager and manager.release_objects_table or {}) do
+	each_known(function(id)
 		if not dead_since[id] and not delivered[id] then dead_since[id] = now end
-	end
+	end)
 end
 
 -- Next body this NPC should drag: any tracked dead body of its camp, if this NPC is the nearest idle helper.
@@ -498,6 +590,37 @@ local function is_road(vp)
 	return false
 end
 
+-- Is there a roof over this AI map cell?
+function is_roofed(vertex)
+	local known = roofs[vertex]
+	if known ~= nil then return known end
+	local pick = level.pick_material
+	if not pick then return false end
+	local vp = level.vertex_position(vertex)
+	local name = pick(vector():set(vp.x, vp.y + PROBE_UP, vp.z), vector():set(0, 1, 0), ROOF_DIST, nil)
+	local roofed = type(name) == "string" and name ~= "$null"
+	if roofed then
+		name = name:lower()
+		for i = 1, #PLANT_WORDS do
+			if name:find(PLANT_WORDS[i], 1, true) then roofed = false end
+		end
+		cdr_settings.log("over drop point %d: %s, %s", vertex, name, roofed and "a roof" or "no roof")
+	end
+	roofs[vertex] = roofed
+	return roofed
+end
+
+-- The drop points in the open, or the same list when there are none (or burning is off). For a team: it picks its point by the
+-- feet and the wide way (cdr_scheme, cdr_route), not by the order of the list.
+function open_drops(drops)
+	if not cdr_settings.get().burning then return drops end
+	local open = {}
+	for i = 1, #drops do
+		if not is_roofed(drops[i]) then open[#open + 1] = drops[i] end
+	end
+	return open[1] and open or drops
+end
+
 -- Walkable points on a ring outside the camp, nearest to the body first. Points other drags are on the way to are left out,
 -- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
 -- second helper of a team: only points both may go to.
@@ -507,7 +630,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 	local ring = radius + cdr_settings.get().drop_distance
 	local point = vector()
 	local found, n = {}, 0
-	local off_road = cdr_settings.get().off_road
+	local off_road, burning = cdr_settings.get().off_road, cdr_settings.get().burning
 	for k = 0, RING_POINTS - 1 do
 		local angle = k * 2 * pi / RING_POINTS
 		point:set(sp.x + ring * cos(angle), sp.y, sp.z + ring * sin(angle))
@@ -519,12 +642,14 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex)
 				and (not mate or mate:accessible(vertex)) then
 				n = n + 1
-				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false }
+				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
+					roof = burning and is_roofed(vertex) or false }
 			end
 		end
 	end
-	-- Soft ground first (when the option is on), nearest to the body first within each group.
+	-- In the open first (with burning on), then soft ground (when the option is on), nearest to the body first within each group.
 	table.sort(found, function(a, b)
+		if a.roof ~= b.roof then return b.roof end
 		if a.road ~= b.road then return b.road end
 		return a.dist < b.dist
 	end)

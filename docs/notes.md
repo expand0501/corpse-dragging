@@ -141,7 +141,7 @@ Tags: **MCM** = player setting, **fixed** = script constant (named file).
   `SWIVEL_MAX`) until no part reaches more than `REACH` toward the carrier. Debug line: `swivel`. All **fixed**, `cdr_carry`.
 - Unknown: the hand bone going stale off screen.
 
-## Corpse burning (design draft for 1.1.0, Expand 2026-12-18; no code yet)
+## Corpse burning (design for 1.1.0, Expand 2026-12-18; steps 1-7 coded, state: `docs\history.md`)
 
 Feature inside Corpse Dragging (not a separate add-on). Earlier plan with campfire objects and fixed pyres everywhere
 is void (handoff 2026-12-17/18). Settled below = Expand's answers (first and second round, 2026-12-18); still open:
@@ -157,7 +157,7 @@ the list of exclusion zones and bases with fixed burn spots (Expand sends it lat
    "light to throw" per body type (**MCM**), default light = dogs, cats, rat, tushkano; every other type heavy,
    stalkers included (Expand 2026-12-18). Light = the dragger throws alone. Heavy = two NPCs toss it, dragger at the
    collar end, helper at the feet end. Helper: a free NPC nearby, same filters as draggers; search radius **MCM**
-   (default 25 m), wait **MCM** (default 20 s). No helper = no toss: the body stays where it was dragged (inside the
+   (default 25 m), wait **MCM** (default 40 s). No helper = no toss: the body stays where it was dragged (inside the
    merge radius the fire spreads to it, else the dragger pours and lights its own fire).
    Never tossed (**fixed**, script): pseudogiant, boar, flesh, chimera, kikimora; handled like "no helper". Kikimora = lurker
    (clsid `lurker_s`; MVP order note).
@@ -178,7 +178,8 @@ the list of exclusion zones and bases with fixed burn spots (Expand sends it lat
 9. Hand-warming (new motion): the burner stays at the fire a random 20-90 s (**fixed**), never longer than the fire
    lasts, and may leave earlier (Expand 2026-12-18);
    plus up to N idle base NPCs within ~20 m (switch and N 0-3 **MCM**; radius **fixed**), never combat/guards/traders/
-   story/draggers. Any call (drag, job, combat) ends it.
+   story/draggers. Any call (drag, job, combat) ends it. Final rule (Expand 2026-12-19): switch off = the burner walks home at once and nobody joins;
+   on (default) = the burner stays, up to N (0-3, default 2) join. Coded: `cdr_warm.script`.
 
 ### New motions
 Pour from fuel can, light, one-man throw (light body), two-man toss (collar end + feet end), hand-warming.
@@ -192,5 +193,25 @@ Pour from fuel can, light, one-man throw (light body), two-man toss (collar end 
 
 ### MVP order
 Step 1 coded 2026-12-18, not run in game: `cdr_burn.script` (zone `cdr_fire` in `configs\mod_system_cdr_fire.ltx`, radius set at spawn, smoke `explosions\expl_car_smoke_big`, game-time stages, saved in m_data; `cdr_bodies.check_body` skips a burning body), MCM `burning`, `fire_radius`, `burn_time`, `ash_time`, `fire_shadow`; offline `tests\unit\burn_test.lua` (8 pass), autotest `burn`. Expand 2026-12-18: defaults fire radius 1.5 m (0.5-3), burning 3 min (1-15), ash 10 min (1-60) kept; shadows **on**; light size (`fire_light_range`, 1-8 m, default 3) and brightness (`fire_light_brightness`, 0.1-2.0, default 1.0 = campfire) **MCM**, live on Apply; the light is a `script_light` (`docs\history.md` "Burning: Expand's answers"). Ash pile: own model built 2026-12-18 (`cdr_ash`, tools `cdr_ash_texture.py` + `cdr_build_ash.py`; `docs\history.md` "Ash pile model"), not seen in game yet. Kikimora = the lurker (Russian name "Кикимора", e.g. UDE_RUS `st_dyn_news_lurker_7`, ZCP MCM label; class SM_CHIMS like the chimera): sections `m_lurker_e`, `lurker_1/2/3_weak/normal/strong`; match by clsid `lurker_s` (already in `BODY_TYPES`). Inference from text, gamma-locator 2026-12-18.
+**Out of order (2026-12-18):** the logic of steps 3 and 4 below (who lights, spreading/merge + cap) was coded before step 2 (charred swap)
+and before the pour and light motions. Expand had answered only single points of the proposal (loot window OK, roof ray OK, "the NPC pours gasoline, then
+lights the body") and had planned this for later; he said it need not be removed. Still to do, in the planned order: step 2 charred swap, step 3
+pour and light motions, step 5 onward. Everything below not marked "Expand OK" is Claude's proposal, not confirmed.
+**Step 2 coded 2026-12-18** (Expand: "Do it"), offline tests pass, not run in game: details `docs\history.md` "Charred skins".
+**Step 3 coded 2026-12-18** (Expand: "code next part"), offline tests pass, not run in game: details `docs\history.md` "Pour and light motions".
+Coded ahead, offline tests pass, not run in game:
+- The dragger lights the body after the drop (`cdr_scheme` `dropped`, `burn_step`, phase `burn`); a fire never starts by itself.
+  Final version (Expand 2026-12-18): he pours gasoline, then lights it. Now only the places for both motions exist: he walks out of the fire radius
+  (+1 m), turns to the body for 1 s, lights it. Pouring belongs before the walk out, lighting into `BURN.look_ms`. Not clear in 10 s,
+  combat or the player opening the body: it stays unburned. Values **fixed** (`BURN`).
+- `merge_radius` **MCM** 1-6 m, default 3: inside it nobody lights, the body catches fire after 5 s (`SPREAD_MS`, **fixed**); bodies already
+  lying there too (one look at the game's list of dead bodies per fire), never story, task-target, quest-item or just dragged ones.
+- `max_fires` **MCM** 1-10, default 4, counts bodies burning on the player's level. At the limit a body stays unburned; next to a fire it waits for
+  a free slot while that fire burns.
+- A drag that meets a fire within 6 m of its drop point ends at the fire's edge (**fixed**).
+- Loot window open at the end of the burning time: the body burns on until it closes (Expand OK).
+- Roof: one 20 m ray up per drop point, kept per AI cell, only with burning on (Expand OK). Roofed points go last; a team does not get them at all
+  while an open one exists (its point is chosen by the feet and the wide way, not by the order). All roofed = dropped, not burned.
+  Plants (`PLANT_WORDS`) are no roof: the material names are a guess, debug logs them ("over drop point").
 Fire zone + damage + smoke + ash stages (debug spawn) -> charred swap (2-3 mutants, 1 stalker) -> pour and light ->
 spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest of the art.

@@ -20,18 +20,17 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Pull strength | default 1.0, slider, global for all body types | **MCM** |
 | Drag animation | `cdr_drag_pull_0` on (default); off = engine backward walk facing the body | **MCM** |
 | Drag speed (Expand 2026-12-10) | crouch walk slower than calm walk (Expand's build): light = crouch run (`sneak_run_no_wpn`), heavy = crouch walk (`sneak_no_wpn`), animation on or off. Otherwise (base GAMMA): animation on: light = crouch walk, heavy = calm walk `walk_noweap` with the crouched drag motion; animation off: every body crouch walk. Speeds from the dragger's `movement_speeds` section (read only, cached); no per-NPC speed control exists (verified) | class per type **MCM** (checkbox "heavy", `cdr_settings.BODY_TYPES`; no checkbox = light); speeds **fixed** (movement state) |
+| Throw onto a fire (`docs\notes.md` "Corpse burning") | a body whose usual drop point lies within `throw_radius` of a burning fire goes onto it. Light types: one NPC, `cdr_heave_r_0`/`_l_0` (beside the body, scruff and rump, swung sideways); tushkano and rat: flung from the hand, `cdr_fling_0` (Expand 2026-12-19). Other types: two NPCs, `cdr_toss_r_0`/`_l_0` (helper at the feet). Never: pseudogiant, boar, flesh, chimera, kikimora. No place, motion or helper: thrown without the motion (light) or lit as usual | `throw_radius` (15, 0 = off), `toss_radius` (25), `toss_wait` (40 s), per-type "light" checkbox (dog, pseudodog, cat) **MCM**; motions, servo **fixed** (`cdr_toss.script`, `cdr_scheme` `HEAVE_MS`, `FLING`) |
+| Warm hands at the fire (Expand 2026-12-19) | on: the NPC that lit the body stays 20-90 s, up to N idle NPCs of its camp within 20 m join, never guards, traders, story NPCs, companions, draggers; a drag, combat or the fire's end stops it; no drag slot. Off: it walks home at once, nobody joins | `warm_hands` (on), `warm_guests` (2, 0-3) **MCM**; rest **fixed** (`cdr_warm.script`) |
 | Per-mutant pull settings | one fixed table by class id, if tests show a type needs it | **fixed** (script) |
 
 "Heavy" defaults (Expand 2026-12-10): heavy = boar, chimera, pseudogiant only; every other type is light; a mutant class without a checkbox is light.
 Reference weights (`ph_mass`, info only): dog 40, cat 50, stalker 80, bloodsucker 150, flesh 200, chimera 220,
 boar 250, giant 1000 (Expand: not 5000).
 
-- Per-frame ragdoll pull approved, only while a drag or carry is running, for up to 5 bodies at once (Expand 2026-12-13).
-- Clipping (Expand 2026-12-10): avoid all overlap by default; overlap between NPC and body at the grab is allowed by
-  some margin (better than sliding the body to the NPC). A small, occasional overlap between the dragger's hand
-  and the body part it holds (collar/neck, the attachment point) is acceptable only as a last resort, when it is not
-  easy to prevent; the rest of the body must stay out of the NPC. The probe "part-frames inside 0.3 m" counts every
-  part, the held one included.
+- Per-frame ragdoll pull approved, only while a drag or carry is running, for up to 5 bodies at once (Expand 2026-12-13); also while a toss (2026-12-18) or a one-NPC throw (2026-12-19) runs.
+- Clipping (Expand 2026-12-10): no overlap of NPC and body, except some margin at the grab (better than sliding the body to the NPC)
+  and, as a last resort, a small occasional one between the hand and the part it holds. The probe "part-frames inside 0.3 m" counts every part.
 - No custom engine: the engine's NPC capture has no script export, so the drag is forces on the ragdoll.
 - Bodies found through death callbacks, not scans.
 - NPC walk speed: one fixed value per movement state from the `movement_speeds` ltx section, read once per section;
@@ -57,9 +56,7 @@ Values and reasons: `docs\notes.md` "State detail".
   `cdr_scheme` (`team_*`, `pose_step`, `lift_step`, `plan_turn`, `turn_step`, `follower_send`), `cdr_route` (wide way search before
   the grab, cost OK'd by Expand 2026-12-12), `cdr_pull` (draggers `DR`, row `TEAM_LEGS`, `foot_feed`). Left-hand motions
   `cdr_dragl*.omf` (`cdr_build_drag.py -- left`). Autotest: `team_gigant*`; `mutant_gigant` = switch off.
-  Known issues: contact at the first step 0.45-0.75 m (wanted 0.4); in long turns the positive way the giant can roll onto
-  its back, one foot in the air out of reach; no room to turn with the way back over the body = the pair drifts apart; an
-  object the AI map does not show can stop the giant (dropped after 5 s).
+  Known issues: `docs\notes.md` "State detail", end of "Two-NPC giant drag".
 - Giant `BREAK_DIST` 5 m via the row's `break_dist`, drop distance 30, heavy = boar/chimera/giant, RU lurker
   label "Снорки" = the snork row's (Expand 2026-12-10).
 
@@ -92,7 +89,7 @@ A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: c
 
 ## Open items
 
-- Burning (1.1.0): MVP step 1 proven in game, look checked; script light (MCM size/brightness/shadows) and ash pile model `cdr_ash` not run yet: `docs\notes.md` "Corpse burning".
+- Burning (1.1.0, uncommitted): steps 1-7 coded. Open: hand-warming (`docs\history.md` "Step 7") and the tilt of the ash piles not seen in game; charred-skin and put-away look not accepted; flames on the dragger after its way home not checked; arms of the two-man toss sometimes dangle (`docs\history.md` "Step 6"); no mutant toss seen; side-on limit `AXIS_COS`. Not coded: fixed burn spots. Ash: 10 piles by body type, not seen in game (`docs\history.md` "Ash piles by body type"; build: `tools\cdr_ash_texture.py dds`, `cdr_ash_parts_texture.py dds`, then `cdr_build_ash.py -- export`).
 - Several drags at once: proven up to three moving and five claimed (runs and costs: `docs\history.md` "Session 35", run `20261214-152627`);
   never 5 moving together (place, inference). A stalker really looting keeps the body (proven).
   Snags on `claude_test` about 30 m out at one place (inference: level geometry).
@@ -101,12 +98,8 @@ A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: c
 - Single-NPC grab/drag tuning closed (Expand 2026-12-10). Every mutant type passes in the autotest. Open: an
   intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
   (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
-- Bloodsucker snag ~1 in 13 grabs at one test spot (inference: limb in level geometry; debug `cdr_pull.debug_snag`).
-- Small mutants carried in the hand: look accepted by Expand 2026-12-13; all autotests pass. Once the second giant
-  helper did not join within 6 s (run `20261213-083802`, cause unknown). Rules and code: `docs\notes.md` "Small
-  mutants in the hand".
+- Small mutants carried in the hand: accepted by Expand 2026-12-13. Rules and code: `docs\notes.md` "Small mutants in the hand".
 - Reviews (`docs\reviews\`): first to third coded and proven in game as far as `docs\history.md` says ("Session 28", "Session 29", end). Fourth to seventh review: proven in game (`docs\history.md`, 2026-12-17); eighth: offline only; offline tests: `tests\unit` (`tools\lua-test.ps1`); a body the player is dragging is not protected (readme only, Expand 2026-12-17). Seen in the third review's runs, cause unknown: a free helper answering a call late or not at all (7-13 s).
-- 50 m camps not proven: `camp50_boar` snagged twice ~34 m out at one place (by a wrecked bus); an old dog body snagged once (cause unknown).
-- First drag of a launch: dragger may stand ~15 s after the grab, no drag motion (3 of 7 launches, old code too; cause unknown).
+- Rare, cause unknown (`docs\history.md` "Moved from CLAUDE.md (2026-12-19)"): snags (bloodsucker, 50 m camps), 15 s stand at the first drag of a launch, a giant helper that came late.
 - Untested by hand: real camp (`props.base`/campfire), fully paved camp, combat interruption, the use-key dialog with a
   dragger; other models that do not use `stalker_animation.omf`; `ROAD_WORDS` vs logged ground materials.

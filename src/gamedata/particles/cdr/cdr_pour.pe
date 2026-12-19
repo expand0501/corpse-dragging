@@ -1,0 +1,75 @@
+; Corpse Dragging by Expand - fuel stream (tools\cdr_pour_particle.py)
+[_effect]
+version = 1
+max_particles = 101
+flags = 1
+action_count = 4
+
+[sprite]
+shader = particles\blend
+texture = cdr\cdr_pour
+
+[action_0000]
+action_type = 21
+version = 1
+action_name = Source
+flags = 1
+flt_0000 = 0.02
+flt_0001 = 0.55
+flt_0002 = 1
+flt_0003 = 170
+flt_0004 = 0
+bool_0000 = off
+bool_0001 = on
+
+[domain_action_0000_0000]
+type = 0
+v0 = 0.42, 0.36, 0.22
+v1 = 0, 0, 0
+v2 = 0, 0, 0
+
+[domain_action_0000_0001]
+type = 5
+v0 = 0, 0, 0
+v1 = 0.006, 0, 0
+v2 = 0, 0, 0
+
+[domain_action_0000_0002]
+type = 0
+v0 = 0, 0, 0
+v1 = 0, 0, 0
+v2 = 0, 0, 0
+
+[domain_action_0000_0003]
+type = 0
+v0 = 0.028, 0.028, 0.028
+v1 = 0, 0, 0
+v2 = 0, 0, 0
+
+[domain_action_0000_0004]
+type = 5
+v0 = 0, 0, 0
+v1 = 0.06, 0, 0
+v2 = 0, 0, 0
+
+[action_0001]
+action_type = 10
+version = 1
+action_name = KillOld
+flags = 1
+flt_0000 = 0.46
+bool_0000 = off
+
+[action_0002]
+action_type = 8
+version = 1
+action_name = Gravity
+flags = 1
+vec_0000 = 0, -9.8, 0
+bool_0000 = off
+
+[action_0003]
+action_type = 12
+version = 1
+action_name = Move
+flags = 1

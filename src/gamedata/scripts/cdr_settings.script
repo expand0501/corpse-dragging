@@ -14,39 +14,47 @@ defaults = {
 	team_giant = true,     -- two NPCs drag a pseudogiant (both must be free at once); off: one NPC
 	burning = true,        -- bodies are burned (cdr_burn); off: as 1.0.0
 	fire_radius = 1.5,     -- m: radius of the fire zone that burns anyone standing in it
+	merge_radius = 3,      -- m: a body this near a fire catches fire from it, nobody lights it
+	max_fires = 4,         -- bodies burning at the same time
 	burn_time = 3,         -- real minutes a body burns before it turns to ash
 	ash_time = 10,         -- real minutes the ash pile stays
 	fire_shadow = true,    -- the fire's light casts shadows (costs performance; Expand 2026-12-18: on)
 	fire_light_range = 3,  -- m: how far the fire's light reaches
 	fire_light_brightness = 1.0, -- fire light brightness, 1.0 = a campfire's light
+	warm_hands = true,     -- the NPC that lit a body warms its hands at the fire for a while, idle NPCs of its camp join; off: it walks home at once
+	warm_guests = 2,       -- how many others join it at one fire
+	throw_radius = 15,     -- m: a fire this near the usual drop point gets the body thrown on it (0 = never); per type: throw_<key>
+	toss_radius = 25,      -- m: a free helper this near the body is called to toss a heavy body onto the fire with the dragger (0 = no toss)
+	toss_wait = 40,        -- s: the dragger waits this long for the helper, then lights the body as usual
 	debug = false,        -- extra log lines
 }
 
 -- Corpse types for the MCM "heavy" checkboxes (unchecked = light): the dragger is faster with a light body (cdr_scheme).
 -- `cls` = clsid names, looked up at load (a name this engine lacks is skipped). Stalkers (zombified included) are
 -- matched by IsStalker; a mutant class in no row is light. Poltergeist: never; tushkano, rat: carried (cdr_bodies).
--- Order = MCM order. Weights (ph_mass) for reference: dog 40, cat 50, stalker 80, bloodsucker 150, boar 250, giant 1000.
+-- `ash` = section of the ash pile it burns to (none: cdr_burn chooses). Order = MCM order. Weights (ph_mass) for reference: dog 40, cat 50, stalker 80, bloodsucker 150, boar 250, giant 1000.
 BODY_TYPES = {
 	{ key = "stalker",     heavy = false },
 	{ key = "zombie",      heavy = false, cls = { "zombie_s" } },
-	{ key = "dog",         heavy = false, cls = { "dog_s" } },
-	{ key = "pseudodog",   heavy = false, cls = { "pseudodog_s", "psy_dog_s" } },
-	{ key = "cat",         heavy = false, cls = { "cat_s" } },
+	{ key = "dog",         heavy = false, light = true, cls = { "dog_s" }, ash = "cdr_ash_dog" },
+	{ key = "pseudodog",   heavy = false, light = true, cls = { "pseudodog_s", "psy_dog_s" }, ash = "cdr_ash_dog" },
+	{ key = "cat",         heavy = false, light = true, cls = { "cat_s" }, ash = "cdr_ash_dog" },
 	{ key = "snork",       heavy = false, cls = { "snork_s" } },
 	{ key = "burer",       heavy = false, cls = { "burer_s" } },
 	{ key = "controller",  heavy = false, cls = { "controller_s" } },
-	{ key = "bloodsucker", heavy = false, cls = { "bloodsucker_s" } },
-	{ key = "psysucker",   heavy = false, cls = { "psysucker_s" } },
-	{ key = "flesh",       heavy = false, cls = { "flesh_s" } },
-	{ key = "boar",        heavy = true,  cls = { "boar_s" } },
+	{ key = "bloodsucker", heavy = false, cls = { "bloodsucker_s" }, ash = "cdr_ash_sucker" },
+	{ key = "psysucker",   heavy = false, cls = { "psysucker_s" }, ash = "cdr_ash_sucker" },
+	{ key = "flesh",       heavy = false, never = true, cls = { "flesh_s" }, ash = "cdr_ash_hoof" },
+	{ key = "boar",        heavy = true, never = true,  cls = { "boar_s" }, ash = "cdr_ash_hoof" },
 	{ key = "fracture",    heavy = false, cls = { "fracture_s" } },
-	{ key = "lurker",      heavy = false, cls = { "lurker_s" } },
-	{ key = "chimera",     heavy = true,  cls = { "chimera_s" } },
-	{ key = "gigant",      heavy = true,  cls = { "gigant_s" } },
+	{ key = "lurker",      heavy = false, never = true, cls = { "lurker_s" }, ash = "cdr_ash_dog" },
+	{ key = "chimera",     heavy = true, never = true,  cls = { "chimera_s" }, ash = "cdr_ash_chimera" },
+	{ key = "gigant",      heavy = true, never = true,  cls = { "gigant_s" }, ash = "cdr_ash_gigant" },
 }
 for i = 1, #BODY_TYPES do
 	local t = BODY_TYPES[i]
 	defaults["heavy_" .. t.key] = t.heavy
+	if not t.never then defaults["throw_" .. t.key] = t.light == true end -- light = one NPC throws it; never = no checkbox
 end
 
 local values
@@ -74,11 +82,21 @@ local function load_values()
 		team_giant = read("team_giant") == true,
 		burning = read("burning") == true,
 		fire_radius = math.min(3, math.max(0.5, number("fire_radius"))),
+		merge_radius = math.min(6, math.max(1, number("merge_radius"))),
+		max_fires = math.min(10, math.max(1, math.floor(number("max_fires") + 0.5))),
 		burn_s = math.max(1, number("burn_time")) * 60,
 		ash_s = math.max(1, number("ash_time")) * 60,
 		fire_shadow = read("fire_shadow") == true,
 		fire_light_range = math.min(8, math.max(1, number("fire_light_range"))),
 		fire_light_brightness = math.min(2, math.max(0.1, number("fire_light_brightness"))),
+		warm_hands = read("warm_hands") == true,
+		warm_guests = math.min(3, math.max(0, math.floor(number("warm_guests") + 0.5))),
+		throw_radius = math.min(40, math.max(0, number("throw_radius"))),
+		throw_stalker = read("throw_stalker") == true,
+		toss_radius = math.min(50, math.max(0, number("toss_radius"))),
+		toss_wait_ms = math.min(60, math.max(5, number("toss_wait"))) * 1000,
+		toss_by_clsid = {},
+		throw_by_clsid = {},
 		debug = read("debug") == true,
 		heavy_stalker = read("heavy_stalker") == true,
 		heavy_by_clsid = {},
@@ -89,6 +107,14 @@ local function load_values()
 		for j = 1, t.cls and #t.cls or 0 do
 			local c = clsid[t.cls[j]]
 			if c then values.heavy_by_clsid[c] = heavy end
+		end
+		local throw = not t.never and read("throw_" .. t.key) == true
+		for j = 1, t.cls and #t.cls or 0 do
+			local c = clsid[t.cls[j]]
+			if c then
+				values.throw_by_clsid[c] = throw
+				values.toss_by_clsid[c] = not t.never and not throw
+			end
 		end
 	end
 end
@@ -107,6 +133,26 @@ function is_heavy(body)
 	local v = get()
 	if IsStalker(body) then return v.heavy_stalker end
 	return v.heavy_by_clsid[body:clsid()] == true
+end
+
+-- true when one NPC may throw this body onto a fire: switch (throw_radius > 0), burning on; tushkano and rats always; stalkers
+-- and mutants by their checkbox; a type without a checkbox or class in no row never (pseudogiant, boar, flesh, chimera, kikimora).
+function can_throw(body)
+	local v = get()
+	if v.throw_radius <= 0 or not v.burning then return false end
+	if cdr_bodies.is_tiny(body) then return true end
+	if IsStalker(body) then return v.throw_stalker end
+	return v.throw_by_clsid[body:clsid()] == true
+end
+
+-- true when two NPCs may toss this body onto a fire (step 6): a body that is not light (not tiny, no throw checkbox ticked) and not
+-- of a never-thrown type; needs a throw distance, a helper search distance and burning on.
+function can_toss(body)
+	local v = get()
+	if v.throw_radius <= 0 or v.toss_radius <= 0 or not v.burning then return false end
+	if cdr_bodies.is_tiny(body) then return false end
+	if IsStalker(body) then return not v.throw_stalker end
+	return v.toss_by_clsid[body:clsid()] == true
 end
 
 function get()

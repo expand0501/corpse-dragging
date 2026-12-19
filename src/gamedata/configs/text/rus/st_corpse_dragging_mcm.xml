@@ -83,6 +83,18 @@
 	<string id="ui_mcm_corpse_dragging_fire_radius_desc">
 		<text>На каком расстоянии от горящего тела огонь обжигает всех, кто в нём стоит, включая NPC и вас. Действует на костры, зажжённые после изменения.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_merge_radius">
+		<text>Расстояние распространения огня (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_merge_radius_desc">
+		<text>Мёртвое тело так близко к огню через несколько секунд загорается от него, и NPC не поджигают его отдельно. Тело, брошенное дальше, поджигают отдельно.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_max_fires">
+		<text>Сколько тел горит одновременно</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_max_fires_desc">
+		<text>Когда горит столько тел, NPC новых не поджигают: брошенное тело остаётся несожжённым, если только огонь рядом позже не перекинется на него. Чем больше огней, тем ниже производительность.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burn_time">
 		<text>Время горения (мин)</text>
 	</string>
@@ -94,6 +106,18 @@
 	</string>
 	<string id="ui_mcm_corpse_dragging_ash_time_desc">
 		<text>Сколько реальных минут кучка пепла лежит, прежде чем исчезнуть.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_hands">
+		<text>Греть руки у огня</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_hands_desc">
+		<text>NPC, который поджёг тело, остаётся у огня на 20-90 секунд и греет руки, а потом возвращается. Бой, опасность или новое тело прерывают это раньше. Выкл.: он уходит сразу после поджога, и к огню никто не подходит.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_guests">
+		<text>Сколько NPC подходит к огню</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_guests_desc">
+		<text>Столько свободных NPC лагеря не дальше 20 м от огня могут подойти и тоже погреть руки, каждый по 20-90 секунд. Охранники, торговцы и напарники не подходят. 0 = только тот, кто поджёг тело.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_light_range">
 		<text>Размер света огня (м)</text>
@@ -223,5 +247,95 @@
 	</string>
 	<string id="ui_mcm_corpse_dragging_debug_desc">
 		<text>Пишет в лог игры с тегом [CDR], кто какое тело тащит и почему перестал. Включайте только при поиске проблем.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_title">
+		<text>Бросок тел в огонь</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_desc">
+		<text>Если рядом с местом, куда обычно относят тело, уже горит костёр, NPC тащит тело к огню и бросает его туда. Галочка = лёгкое тело, NPC бросает его один. Без галочки = тяжёлое: тащивший ждёт у огня свободного помощника, и вдвоём они забрасывают тело (нет помощника вовремя: тело поджигается как обычно). Псевдогигантов, кабанов, плотей, химер и кикимор не бросают; тушкано и крыс бросают всегда. Действует со следующего переноса.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_radius">
+		<text>Дальность броска (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_radius_desc">
+		<text>Огонь на таком расстоянии от обычного места сброса притягивает тело к себе. 0 = тела не бросают.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_radius">
+		<text>Дальность поиска помощника для заброса (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_radius_desc">
+		<text>Свободный NPC лагеря на таком расстоянии от тела вызывается, чтобы вместе с тащившим забросить тяжёлое тело в огонь. 0 = тяжёлые тела не забрасывают.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_wait">
+		<text>Ожидание помощника (с)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_wait_desc">
+		<text>Сколько тащивший ждёт помощника у огня. Потом тело остаётся лежать и поджигается как обычно.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_stalker">
+		<text>Сталкеры и зомбированные</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_stalker_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_zombie">
+		<text>Зомби (мутанты)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_zombie_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_dog">
+		<text>Слепые псы</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_dog_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_pseudodog">
+		<text>Псевдособаки и пси-собаки</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_pseudodog_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_cat">
+		<text>Коты</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_cat_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_snork">
+		<text>Снорки</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_snork_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_burer">
+		<text>Бюреры</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_burer_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_controller">
+		<text>Контролёры</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_controller_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_bloodsucker">
+		<text>Кровососы</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_bloodsucker_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_psysucker">
+		<text>Пси-кровососы</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_psysucker_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_fracture">
+		<text>Изломы</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_fracture_desc">
+		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
 	</string>
 </string_table>

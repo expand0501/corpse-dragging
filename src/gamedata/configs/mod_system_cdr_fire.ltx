@@ -11,8 +11,9 @@ idle_light              = false
 light_range             = 3.0
 light_height            = 0.5
 
-; Ash pile left by a burned body (cdr_burn.script). Own model: tools\cdr_build_ash.py (one bone `link`, thin box
-; shape), texture textures\cdr\cdr_ash.dds (tools\cdr_ash_texture.py). Fixed in place: it never falls or slides.
+; Ash piles left by burned bodies (cdr_burn.script). Own models: tools\cdr_build_ash.py (one bone `link`, thin box
+; shape); all share the textures textures\cdr\cdr_ash, cdr_ash_parts. Fixed in place: they never fall or slide.
+; cdr_ash = human-like mutants and every type without its own pile; which type gets which: cdr_settings.BODY_TYPES.
 [cdr_ash]
 GroupControlSection     = spawn_group
 $spawn                  = "physics\cdr_ash"
@@ -21,3 +22,44 @@ visual                  = dynamics\cdr\cdr_ash
 fixed_bones             = link
 ; read by the engine for every physics object (vanilla physic_object: 60); nothing else uses it here
 remove_time             = 60
+
+; stalkers: one of three at random (helmet, armour plate / gas mask, flask / rifle)
+[cdr_ash_st1]:cdr_ash
+$spawn                  = "physics\cdr_ash_st1"
+visual                  = dynamics\cdr\cdr_ash_st1
+
+[cdr_ash_st2]:cdr_ash
+$spawn                  = "physics\cdr_ash_st2"
+visual                  = dynamics\cdr\cdr_ash_st2
+
+[cdr_ash_st3]:cdr_ash
+$spawn                  = "physics\cdr_ash_st3"
+visual                  = dynamics\cdr\cdr_ash_st3
+
+; rat, tushkano
+[cdr_ash_tiny]:cdr_ash
+$spawn                  = "physics\cdr_ash_tiny"
+visual                  = dynamics\cdr\cdr_ash_tiny
+
+; dogs, cat, lurker
+[cdr_ash_dog]:cdr_ash
+$spawn                  = "physics\cdr_ash_dog"
+visual                  = dynamics\cdr\cdr_ash_dog
+
+; boar, flesh
+[cdr_ash_hoof]:cdr_ash
+$spawn                  = "physics\cdr_ash_hoof"
+visual                  = dynamics\cdr\cdr_ash_hoof
+
+; bloodsucker, psysucker
+[cdr_ash_sucker]:cdr_ash
+$spawn                  = "physics\cdr_ash_sucker"
+visual                  = dynamics\cdr\cdr_ash_sucker
+
+[cdr_ash_chimera]:cdr_ash
+$spawn                  = "physics\cdr_ash_chimera"
+visual                  = dynamics\cdr\cdr_ash_chimera
+
+[cdr_ash_gigant]:cdr_ash
+$spawn                  = "physics\cdr_ash_gigant"
+visual                  = dynamics\cdr\cdr_ash_gigant

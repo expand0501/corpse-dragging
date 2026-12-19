@@ -1423,3 +1423,140 @@ Expand 2026-12-18: "make it" (one flat mesh, static, walked over). Built, not se
 - Cause (inference): the engine reads remove_time for physics objects; vanilla [physic_object] has remove_time = 60. Fix: `remove_time = 60` in [cdr_ash]. Not re-run yet; ash orientation, light and shadows still unchecked by eye.
 
 - Re-run 20261218-143828 (same setup, burn only): PASS 13 checks, no crash. ash_pile: online, 0.00 m from the fire, 0.13 m below the fire point (AI-map height), yaw 1.47; ash_ended: pile released. Shots `reports\shots-cdr-burn-1` (camera ~10 m out): fire with smoke and a small flame visible; the ash pile is only a few pixels, so its orientation, scorch edge and light size/brightness are NOT judged yet (needs a closer camera). Not yet run: basics with the new fix (unchanged), save/load.
+
+## Charred skins (MVP step 2, 2026-12-18; not run in game)
+- `cdr_burn` `char_step` / `char_body`: 10 s (game time, **fixed**) after the fire starts every model part gets `models\model` + a charred
+  texture, once; again after the body was offline or a load (script state only, nothing new saved). No MCM option, nothing per frame.
+- Fur, aref, transparent, pautina and lightplanes parts get `cdr_char_none` (burned away), unless the model has no other part.
+- Textures from `tools\cdr_char_textures.py` (reads model geometry with `tools\cdr_ogf.py`, no third-party pixels): `cdr_char` (generic,
+  tileable), `cdr_char_dog`, `_boar`, `_bloodsucker` (1024, BC1), `cdr_char_none`. One skin covers all colour variants of a model (table
+  `SKINS` by texture name), drawn on the KynesPeace remodels of base GAMMA. Previews: `reports\cdr-char\preview.png`.
+- The trial stalker uses the generic texture, no own skin: the installed stalker models have up to ~17 parts with shared textures
+  (KVMA HD in profile Claude Test), and other model packs differ.
+- Engine (verified, baseline source): the swap is per object; `CModelPool::DeleteInternal` resets visible parts when a model goes back to the
+  pool, but not parts hidden at that moment (`children_invisible`). Inference: such a part could show charred on the next object using that model.
+- No bump map: the cracks are painted only.
+- Offline: 36 tests pass. Autotest: `burn` has the check `charred_skin`, new scenarios `burn_dog`, `burn_boar`, `burn_bloodsucker`.
+
+## Pour and light motions (MVP step 3, 2026-12-18; first game run `20261218-170021`)
+- Order after the drop (`cdr_scheme` phase `burn`, values **fixed** in `BURN`): turn to the body 0.8 s, `cdr_pour_0` 4.6 s, walk out of the coming fire
+  (10 s limit, as before), turn 1 s, `cdr_light_0` 2.73 s; the fire starts 2.3 s into it. No new MCM option. A model without the motions lights the body standing.
+- Motions: `cdr_fire.omf` from `tools\cdr_build_fire.py` (key poses, two-bone arms; previews `external\out\fire\*.png`; pour pose redone, see "Pour pose v2"). Legs stand still. To install: copy
+  `external\out\fire\stalker_bandit1a.omf` to `cdr_fire.omf`.
+- `cdr_fuel.script`: the can (vanilla `dynamics\balon\kanistra.ogf`, scale 0.75) is an NPC attachment on `bip01_r_hand`; offset from the builder's
+  `CAN` lines, checked against the engine's bind pose of the hand (verified offline). It appears at 0.47 s and is gone at 4.13 s: it pops in and out.
+- Fuel stream: own particle `particles\cdr\cdr_pour.pe` + sprite, from `tools\cdr_pour_particle.py`. The baseline engine reads loose text `.pe` files
+  (verified, PSLibrary.cpp); an unknown particle name stops the game (R_ASSERT3, r4.cpp), so the file is checked first. `actor_on_update` runs only
+  while somebody pours (Expand's OK).
+- Pour pose v2 (2026-12-18, Expand: nozzle on top, hands through the can): the spout of `kanistra.ogf` is on the can's **-z** side (the builder had +z) and
+  0.04 m beside the middle. The can now lies level across the front, spout side down, top pointing forward and right; right fist on the handle from outside,
+  thumb up; left palm under the lower side at the bottom end. The left hand follows the can as the right arm really reached it. The builder prints `INSIDE` lines
+  (skin vertices inside the can, per bone): hands 1.4 cm at most (left fingertips), sleeve 0.4 cm, torso and legs none. New offsets and spout in `cdr_fuel`.
+- Game run `20261218-170021` (1.0.0 + uncommitted burning code, live link; profile `Claude Test`, save `claude_test`, Quark): `drag_burn`, `basics`, `burn`,
+  `burn_dog`, `burn_boar`, `burn_bloodsucker` all PASS (75 checks, 0 failed, 0 unclear). Pictures `reports\corpse-dragging-shots\20261218-170021-*.jpg`.
+  Seen (verified by eye): can in both hands, nozzle down, stream from the nozzle; throw and fire; skins and fur swap on all four bodies.
+  Open (seen): the stream lands on the ground beside the body, not on it (dragger only 0.58 m from the body's position, the stream falls farther ahead and to
+  the right); in `burn*` the flames stand up to about 2 m from the body (inference: lit right after the kill, before the body has come to rest; in
+  `drag_burn` they start at the pelvis); charred skins look grey rather than black.
+- Stream aim fix (2026-12-18, offline only, not run in game): `cdr_fuel.start(npc, body_id)`; each tick the stream's velocity is level, from the spout to the body's
+  `cdr_burn.fire_point` (spine), speed = distance / fall time from the spout's height (g 9.8, particle age 0.46 s), limited to 0.2-2.0 m/s; no body or
+  within 5 cm: the can's own direction as before. Cause of the miss: the can points ~30 deg right of the chest's front. Dragger distance and the
+  builder's `AIM` unchanged. Inference: the particle's speed is m/s (a 0.9 m/s stream fell about 0.4 m ahead in the pictures); check in game that it lands on the body. 42 offline tests pass.
+- Stream aim, game runs `20261218-172252` and `20261218-172613` (drag_burn, 9 checks PASS each): log `fuel: stream aimed at body 21255: 0.24 m away, 1.01 m up, 0.53 m/s`. The pictures did not show the stream (camera behind a barrel / in front of the dragger), so the landing on the body is NOT seen by eye. `SPEED_MAX` raised 2 -> 4 m/s (a far body at 1.4-1.6 m "dragger to body" needs more); one log line per pour.
+- Looting a burning body (Expand's report 2026-12-18: an NPC tried to loot a burning corpse and caught fire; cause = inference, not in a log): the dragger's loot flag (`corpse_already_selected`) is cleared when its job ends, then vanilla `xr_corpse_detection` may pick the burning body (it skips only bodies with a flag). Fix: `cdr_bodies.hold_burning` sets the flag to 65535 (no object) when the fire starts and at every 1 s check while it burns (also after a load); a looter already on the way is dropped. Offline test added; not run in game.
+- Put-away redone (Expand 2026-12-18, reference: xAGNA guitar clips `guitar_0_sit_1_0` / `_1` of `stalker_scripts_animation.omf`, read with `external\inspect_guitar.py`: the right hand takes the instrument back to the body, head and shoulders follow, the other hand lets go first, the object goes out of sight behind the body). `cdr_pour_0` now 180 frames (6.0 s, `BURN.pour_ms` 6000): can levelled (124), left hand lets go (138), right hand carries the can to the hip, torso and head turn after it (152-160), fist opens, arm back to rest (168-180). `cdr_fuel`: the can shrinks over 0.3 s before it is removed at 5.33 s (frame 160), no pop. Builder `INSIDE`: can in the right thigh up to 6 cm at frame 154 and wrist bend 100 deg there (hidden/shrinking moment). Previews `external\out\fire\cdr_pour_0.png`. Not run in game. The take-out (frame 14) still shows the can appearing in both hands; not changed (not asked).
+- Not shown: the match itself, wet ground. No pouring or striking sound.
+- Check in game: can position on other stalker models, stream direction and look, whether it hits the body, turning, motion blend, a giant (feet end).
+- Offline: 41 tests pass. Autotest `drag_burn`: new checks `dragger_pours`, `can_and_stream`; `lit_in_time` now 21 s.
+
+### Burning: walk after the light and features that ran offline only (2026-12-18)
+Run `20261218-220407` (profile `Claude Test`, save `claude_test`, Quark, live link, `-Isolated`): drag_burn FAIL (1 check), burn_spread PASS 5, burn_limit PASS 4, burn_rules UNCLEAR (9 pass, `roofed_cell_found` skipped: no roofed AI cell within 20 m of the test spot), burn_looter PASS 7. No Lua errors from the mod.
+- Verified: the dragger (scheme `walker`) walks back **through the fire zone** after lighting: 2.12 m from the fire centre at the light, 1.13 m 2.5 s later (radius 1.5), then away (13 m). Health stayed 1.000 over 25 s, yet the pictures show flames on its back (`shots-cdr-burn-more`). Nothing in the mod keeps a dragger's path out of the fire (`at_edge` is used only for drop points). Cause of the flames on a healthy NPC: unknown.
+- Verified: the looter safeguard acts in game: a looter on its way is dropped when the fire starts, the body flag stays 65535 for 25 s, no NPC selected the body (burn_looter, drag_burn: 0 of 42 samples each).
+- Verified: spreading (2 m body catches fire after 5.2 s, 8 m body does not), the limit of fires blocks it, `on_drop` decisions and `at_edge` with real settings, the roof ray gives "no roof" in the open.
+- Not tested: a body under a real roof (no roofed cell near the test spot), hold flag after a save/load, put-away on other models.
+
+## Burning: other NPCs and the fire (2026-12-18)
+
+Another NPC ran over a fire and burned. Idea from N.D.A. (`zz_priler_nda_main.script`, `update_npc_restrictions`): it uses `add_restrictions` (dense fields) or the engine flag `set_enable_anomalies_pathfinding` (sparse fields). With the flag off the engine ignores zones in a stalker's touch handling (`ai_stalker_feel.cpp:78`); N.D.A. turns it off for NPCs near zones outside its cache, which includes our `cdr_fire` (inference). Expand OK: flag only, no restrictions. `cdr_burn`: `guard_scan` (every check, per burning fire on the player's level, `level.iterate_nearest` radius fire + 8 m) sets the flag for living stalkers whose flag was off; `guard_release` gives it back beyond 11 m from the edge or when the fire is ash; flag already on = untouched. Offline tests in `burn_test.lua` (2 added). Not run in game yet: next an autotest with a second NPC walking past a fire.
+
+## Step 5: one-man throw (2026-12-18, coded, offline tests only)
+
+Expand: "code what we planned for next step". Design: `docs\notes.md` "Corpse burning" flow point 3 (one NPC, light bodies; the two-NPC toss for heavy ones is step 6, not coded).
+- `cdr_settings`: `throw_radius` (MCM track 0-40, default 15, 0 = off), `throw_<key>` checkboxes for 11 types (`BODY_TYPES` `light = true` for dog, pseudodog, cat; `never = true` = no checkbox: flesh, boar, lurker, chimera, gigant), `can_throw(body)`; tiny bodies (tushkano, rat) always. English and Russian strings `ui_mcm_corpse_dragging_throw_*`.
+- `cdr_scheme.throw_site`: at job start, a throwable body whose first drop point lies within `throw_radius` of a burning fire (`cdr_burn.fire_near`) gets a new first drop point 1 m outside the fire on the body's side (tries +-0.5 and +-1 rad; none reachable = normal drop). `dropped` (job.throw): stops the pull, `cdr_burn.throw_body` (one impulse per physics element, mass x speed / 0.01 s, flight 0.6 s, speed cap 11 m/s), `cdr_burn.thrown` queues the body to catch fire 5 s later like a spread; the dragger does not light it. A fire gone by then, or a body without physics: the normal path (lit by the dragger).
+- NOT done / unverified: a throwing motion for the NPC (the NPC puts the body down and the body hops), the aim and the landing in game, whether the 5 s spread finds the body inside the merge radius (a throw that falls short = body stays unburned), the kneel before the put-down (tiny bodies) delaying the throw. Next: autotest scenario (dog body, burning fire 10 m from the drop point), then look at the throw.
+
+## Moved from CLAUDE.md (2026-12-19)
+
+- Bloodsucker snag ~1 in 13 grabs at one test spot (inference: limb in level geometry; debug `cdr_pull.debug_snag`).
+- 50 m camps not proven: `camp50_boar` snagged twice ~34 m out at one place (by a wrecked bus); an old dog body snagged once (cause unknown).
+- Once the second giant helper did not join within 6 s (run `20261213-083802`, cause unknown).
+- First drag of a launch: dragger may stand ~15 s after the grab, no drag motion (3 of 7 launches, old code too; cause unknown).
+
+## One-NPC throw motions and the second ash pile (2026-12-19)
+
+Expand: "Ash looks terrible, like white flat blob", "create custom animation for 1 NPC tossing light corpse"; OK for moving the body every frame
+during a one-NPC throw and for up to 5 launches (3 used). Profile Claude Test, save claude_test, Quark, live link, `-Isolated`.
+- `cdr_heave_r_0` / `_l_0` (dog, pseudodog, cat; 108 frames, release at 67) and `cdr_fling_0` (tushkano, rat; 64 frames, release at 27) in
+  `cdr_toss.omf`, builder `tools\cdr_build_toss.py`. Code: `cdr_toss` `one_spot`, `start_one`, `one_frame`; `cdr_scheme` `heave_begin`, `heave_step`,
+  `fling_begin`, `fling_step`, `throw_now`, `arrive_dist` (a body to be thrown is dragged to 0.8 m from its point, not 2.5 m).
+- Ash: new texture with alpha edge, bump (`cdr_ash_bump`, `cdr_ash_bump#`, `cdr_ash.thm`), shader `models\model_aref`, charcoal and bones as geometry.
+- Run `20261219-020626`: burn 14/14, throw_dog 7/7 (spine 0.04 m off the hands on average, thrown 10.4 m/s from too far), throw_tushkano 6/6.
+  Ash at 0.37 still whitish in the sun.
+- Run `20261219-021225` (after `arrive_dist`, darker ash): 14/14, 7/7 (7.8 m/s, lands 0.54 m from the fire centre), 6/6 (6.5 m/s, 0.75 m). By eye both
+  throws look right (`reports\shots-cdr-heave2`). Ash at 0.20 vanished on the ground.
+- Run `20261219-021750` (ash 0.27, pile 3 cm higher): burn 14/14; reads as grey ash with charcoal, but on sloping ground one side is buried (the
+  pile lies level). Expand has not judged it yet. Pseudodog, cat and rat throws, and models without the motions: not run in game.
+- Offline tests: 29 + 26 + 4 pass (3 new: heave, its interruptions, fling).
+
+## Ash piles by body type (2026-12-19)
+
+Expand: ash of run `20261219-021750` "is good"; wants a variation per mutant type (similar ones share), a couple for stalkers, with bones and equipment.
+- 10 models, 2 shared texture sets: `cdr_ash` (the accepted ash, its painted bones removed) and new `cdr_ash_parts` (8 tiles of burnt bone, metal,
+  rubber). Heap size, height and mirroring differ per pile. `tools\cdr_ash_parts.py` (shapes), `PILES` in `tools\cdr_build_ash.py` (contents),
+  `tools\cdr_ash_parts_texture.py`. 9,500-18,700 triangles and 0.6-1.2 MB per model.
+- `cdr_ash` human bones (zombie, snork, burer, controller, fracture, karlik, unknown types); `_st1` helmet, armour plate, magazines, knife; `_st2` gas mask,
+  hose, filter, flask, PDA; `_st3` rifle, magazine, cartridges; `_tiny` rat, tushkano; `_dog` dog, pseudodog, psy dog, cat, lurker; `_hoof` boar, flesh; `_sucker`
+  bloodsucker, psysucker; `_chimera` (two skulls); `_gigant`.
+- Code: `cdr_burn.ash_section` at the start of the fire, saved as `ash_sec`; type -> pile in `cdr_settings.BODY_TYPES` (`ash`); stalkers one of three at random.
+- First render had whole standing rib cages: a skeleton, not ash. Now half the ribs, sunk to half height, skulls about a third deep.
+- Offline tests pass (new: pile by type). Autotest: new scenario `ash_piles`; `ash_pile` in the `burn*` scenarios expects the right section.
+  NOT run in game: a game Expand had started was running. Seen only in Blender renders (`reports\cdr-ash\ash_kinds_*.png`).
+- Blender crashed three times in `embree4.dll` while rendering or with several Blenders at once (one trace read); `-- export` therefore renders nothing.
+
+## Step 7: hand-warming, and ash piles tilted along the ground (2026-12-19, coded, offline tests only)
+
+Expand approved both rules (hand-warming per switch state: `docs\notes.md` "Corpse burning" flow point 9; tilt: a few rays once per pile).
+- `cdr_warm.script`, job phase `warm` (`cdr_scheme` `warm_check`, `warm_step`, `find_work` = the old second half of the evaluator). After the match the host stays if it is
+  1 m outside the radius, else it takes a place on the ring 1.4 m outside it. It asks for guests every 5 s (`cdr_bodies.free_near`): the nearest free NPC of its
+  camp within 20 m of the fire, no `_guard_` job, each once per fire, N per fire in all, 1.1 m apart. 20-90 s each, counted from the arrival.
+- Ends: time up (walk round the fire as before; a guest with a free way just goes), fire out, switch off, own job changed, a neighbouring body caught fire beside it,
+  combat and the like. It holds no claim and no drag slot: once a second it looks for a toss or a drag, which goes first.
+- `cdr_warm_0` (300 frames, one cycle) in `cdr_fire.omf`, `tools\cdr_build_fire.py` `WARM_KEYS`: palms to the fire, rubs the hands, palms lower. Seen only in Blender
+  (`external\out\fire\cdr_warm_0.png`). A model without it stands there. MCM `warm_hands` (on), `warm_guests` (0-3, default 2).
+- Inference, not seen: with the default drop distance (30 m beyond the camp) few NPCs are within 20 m of a fire, so guests may be rare. Not handled: warming NPCs stand
+  where a thrown or tossed body comes in; the vanilla greeting of the player yields to the warming as to a drag.
+- Tilt: `cdr_burn.lie_of`, five static rays (middle, two ends, two sides of the pile's own size) when the fire starts, because the ash may come while the player is on
+  another level; ground height, pitch, roll saved with the fire. A wall or hole on one side is left out, 31 deg at most. Fires of older test saves: level.
+- Offline: burn 29, fuel 4, helpers 34 pass (7 new); mod-check 0 errors. Autotest: new scenario `warm_hands`, not run.
+
+## Step 6: two-man toss runs (2026-12-18/19)
+
+toss_stalker PASS 9/9: `20261219-003343`, `20261219-005309`, `20261219-005758`; FAIL `20261219-010134` (no free helper within 25 m, setup). Wrists and ankles off the
+fists: arms 0.45 / 0.40 m in `005309` (body face down, forearms dangling), 0.21 / 0.16 in `005758`. Idea not coded: turn the forearms to the fists with
+`apply_torque`. The saved MCM value `toss_wait` = 20 overrides the default 40 on Expand's PC.
+
+## Toss arm torque trial (2026-12-19) - rejected
+Idea: `apply_torque` on each body forearm / upper arm to point it at the NPC's fist (`aim` in `cdr_toss.script`). Profile `Claude Test`, save `claude_test`, Quark, live link.
+Wrist bones off the fists (avg, m), arms r / l: run 20261219-052116 (gain 12) 0.68 / 0.69; run 20261219-052838 (gain 4, two tosses) 0.67 / 0.55 and 0.49 / 0.66.
+Before the trial: 0.45 / 0.40 (005309) and 0.21 / 0.16 (005758). Legs unchanged (0.20-0.31). Worse, so the code was removed again.
+Pictures: `reports\shots-cdr-toss-aim2` (the second toss hid behind a fence). Cause of the arm miss still unknown (joint limits are the guess).
+
+## Toss: dragger stands at the wrists (2026-12-19)
+Expand: the body seemed to levitate up to the dragger's hands. Profile `Claude Test`, save `claude_test`, Quark, live link; `toss_stalker`, one toss per launch (two in one launch: setup failure, run 20261219-054350).
+Debug line `toss grip` (fist minus wrist / ankle at the pull start, `cdr_toss.script`). Run 20261219-055650: arm fists 0.62-0.64 m short of the wrists ("ahead"), 0.05-0.12 m above them; legs 0.08-0.20 short.
+Cause (inference): `spots()` assumed arms stretched past the head; a lying body's arms lie at its sides. Change: the dragger stands at the real wrists, at most `CUT_MAX` 0.45 m nearer, and `start()` shortens the hand-to-hand line by the same cut (arms bent). Animation unchanged.
+Result, run 20261219-060051 (PASS 9/9): wrist bones off the fists arm r 0.13 / l 0.16 (before, 055650: 0.45 / 0.38; 055307: 0.24 / 0.28), legs 0.20 / 0.30 (unchanged). Pictures `reports\shots-cdr-toss-cut`: crouch, lift, bent arms; judged by eye only, one toss, another place than the baseline.
+Runs 054902 / 055307 / 055650 are the baselines (`shots-cdr-toss-base2..4`). The test camera of the runner now stands on the fire side (the outer side was behind a fence).
+Not done: the legs' side offset (0.3 m), a bend change in the motion `cdr_toss_*_0`. The earlier arm torque trial: section above (rejected).

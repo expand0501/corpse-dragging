@@ -1,0 +1,188 @@
+-- Corpse Dragging by Expand - warming hands at a burning body (1.1.0, step 7; rule: Expand 2026-12-19).
+-- The NPC that lit the body (host) stays at the fire; up to warm_guests (MCM) idle NPCs of its camp within RANGE m come too. Each stays
+-- STAY_MIN..STAY_MAX, never longer than the fire burns. cdr_scheme runs it as phase "warm" of its job (warm_check, warm_step): such an
+-- NPC holds no drag slot and no body, so it can be called to a drag or a toss. Nothing is saved: after a load nobody warms its hands.
+
+local MOTION = "cdr_warm_0"  -- one 10 s cycle, started again when it ends (tools\cdr_build_fire.py); a model without it just stands there
+local RANGE = 20             -- m from the fire: guests come from here
+local STAY_MIN, STAY_MAX = 20000, 90000
+local RING = 1.4             -- m outside the fire's radius: the places
+local NEAR = 1.0             -- m outside the fire's radius: the host stays where it stands from here on
+local APART = 1.1            -- m between two NPCs
+local EDGE = 0.1             -- m: nearer to the edge of any fire (a body beside this one caught fire) = it leaves
+local ASK_MS = 5000          -- the host looks for guests this often
+local CALL_MS = 6000         -- a called guest has this long to take the call (its next idle check, about 1 s)
+local WALK_MS = 30000        -- time to reach the place
+local TURN_MS = 1000         -- turns to the fire this long before the motion
+local CHECK_MS = 250
+local TURNS = { 0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.25, -2.25, 2.7, -2.7, 3.14 } -- rad off its own side of the fire
+
+local places -- body id -> { NPC id -> where it stands or goes to }
+local visits -- body id -> { n = guests so far, seen = { NPC id -> true } }
+local called -- NPC id -> { body = body id, limit = ms }
+
+local function reset_state()
+	places, visits, called = {}, {}, {}
+end
+reset_state()
+
+local function section_of(id)
+	local st = db.storage[id]
+	return st and st.active_section
+end
+
+-- A free cell round fire f for this NPC, from its own side on: vertex and position, or nil.
+local function place_for(npc, f, body_id)
+	local npos, p = npc:position(), vector()
+	local a = math.atan2(npos.z - f.z, npos.x - f.x)
+	for i = 1, #TURNS do
+		local v = cdr_scheme.ring_vertex(npc, p, f, a + TURNS[i], f.r + RING, f.r)
+		local vp = v and level.vertex_position(v)
+		if vp and not cdr_burn.at_edge(vp, NEAR) then
+			local free = true
+			for _, o in pairs(places[body_id] or {}) do
+				if (o.x - vp.x) ^ 2 + (o.z - vp.z) ^ 2 < APART * APART then free = false end
+			end
+			if free then return v, vp end
+		end
+	end
+end
+
+local function enter(npc, job, vertex, pos, tg)
+	local at = places[job.body_id]
+	if not at then at = {} places[job.body_id] = at end
+	at[npc:id()] = vector():set(pos)
+	job.phase, job.vertex, job.place = "warm", vertex, at[npc:id()]
+	job.section = section_of(npc:id())
+	job.next_send, job.next_warm, job.walk_until = 0, 0, tg + WALK_MS
+	job.deadline = tg + WALK_MS + STAY_MAX + 10000
+end
+
+-- The NPC has lit the body: it stays. False: switched off, the fire is gone already, or no place at it.
+function begin(npc, job, tg)
+	if not cdr_settings.get().warm_hands then return false end
+	local f = cdr_burn.fire_of(job.body_id)
+	if not f then return false end
+	places[job.body_id], visits[job.body_id] = nil, { n = 0, seen = {} } -- an id may be used again
+	local npos = npc:position()
+	local v, vp = npc:level_vertex_id(), npos
+	local near = f.r + NEAR
+	if (npos.x - f.x) ^ 2 + (npos.z - f.z) ^ 2 < near * near or cdr_burn.at_edge(npos, EDGE) then v, vp = place_for(npc, f, job.body_id) end
+	if not v then return false end
+	enter(npc, job, v, vp, tg)
+	job.host, job.next_ask = true, tg
+	cdr_bodies.release(job.body_id, npc:id()) -- it may be called to another body
+	return true
+end
+
+local function taken(id)
+	if called[id] then return true end
+	for _, at in pairs(places) do
+		if at[id] then return true end
+	end
+	return false
+end
+
+-- The host looks for guests: each NPC once per fire, a call nobody took is given to another one.
+local function ask(npc, job, f, tg)
+	local visit = visits[job.body_id]
+	for id, c in pairs(called) do
+		if tg > c.limit then
+			called[id] = nil
+			local of = visits[c.body]
+			if of then of.n = of.n - 1 end
+		end
+	end
+	local fp = vector():set(f.x, f.y, f.z)
+	local function skip(id) return visit.seen[id] or taken(id) end
+	while visit.n < cdr_settings.get().warm_guests do
+		local id = cdr_bodies.free_near(npc, fp, RANGE, skip, tg)
+		if not id then return end
+		visit.n, visit.seen[id] = visit.n + 1, true
+		called[id] = { body = job.body_id, limit = tg + CALL_MS }
+		cdr_settings.log("%s (%d) is called to the fire of body %d", tostring(level.object_by_id(id):name()), id, job.body_id)
+	end
+end
+
+-- The job of an idle NPC that was called to a fire, or nil.
+function guest_job(npc, tg)
+	local id = npc:id()
+	local c = called[id]
+	if not c or tg > c.limit then return end -- a late one: ask() takes the call back
+	called[id] = nil
+	local f = cdr_settings.get().warm_hands and cdr_burn.fire_of(c.body)
+	if not f then return end
+	local v, vp = place_for(npc, f, c.body)
+	if not v then
+		cdr_settings.log("no place for %s (%d) at the fire of body %d", npc:name(), id, c.body)
+		return
+	end
+	local job = { body_id = c.body, guest = true }
+	enter(npc, job, v, vp, tg)
+	return job
+end
+
+-- Gives its place free (also for a job that never was at a fire).
+function leave(body_id, npc_id)
+	local at = places[body_id]
+	if not at then return end
+	at[npc_id] = nil
+	if not next(at) then places[body_id] = nil end
+end
+
+-- Walks to the place. Returns true once it stands there.
+local function arrive(npc, job, tg)
+	local npos, pl = npc:position(), job.place
+	local d2 = (npos.x - pl.x) ^ 2 + (npos.z - pl.z) ^ 2
+	if d2 <= 0.25 or d2 <= 1 and npc:movement_type() == 2 then return true end -- 2: it stands
+	if tg >= job.next_send then
+		job.next_send = tg + 1000
+		state_mgr.set_state(npc, "walk_noweap")
+		cdr_scheme.send_to(npc, job.vertex)
+	end
+	return false
+end
+
+-- Called while the NPC's action runs. Returns true and why when it is over: "home" = it stayed its time.
+function step(npc, job, tg)
+	if job.warm_at and tg >= job.warm_at and not job.no_motion and npc:animation_count() == 0 then
+		npc:add_animation(MOTION, true, false)
+		if npc:animation_count() == 0 then
+			job.no_motion = true
+			cdr_settings.log("%s (%d) has no motion %s (model %s)", npc:name(), npc:id(), MOTION, npc:get_visual_name())
+		else
+			job.motion = MOTION
+		end
+	end
+	if tg < job.next_warm then return false end
+	job.next_warm = tg + CHECK_MS
+	local f = cdr_burn.fire_of(job.body_id)
+	if not f then return true, "the fire is out" end
+	if not cdr_settings.get().warm_hands then return true, "switched off" end
+	if section_of(npc:id()) ~= job.section then return true, "its own job changed" end
+	if not job.warm_at then
+		if not arrive(npc, job, tg) then
+			if tg > job.walk_until then return true, "it did not reach its place" end
+			return false
+		end
+		job.warm_at, job.warm_until = tg + TURN_MS, tg + math.random(STAY_MIN, STAY_MAX)
+		cdr_scheme.face_body(npc, vector():set(f.x, f.y, f.z))
+		cdr_settings.log("%s (%d) warms its hands at the fire of body %d for %d s", npc:name(), npc:id(), job.body_id, (job.warm_until - tg) / 1000)
+	end
+	if cdr_burn.at_edge(npc:position(), EDGE) then return true, "too near to a fire" end
+	if tg >= job.warm_until then return true, "home" end
+	if job.host and tg >= job.next_ask then
+		job.next_ask = tg + ASK_MS
+		ask(npc, job, f, tg)
+	end
+	return false
+end
+
+-- Tests: the NPC ids at the fire of this body (standing or on their way).
+function at_fire(body_id)
+	return places[body_id] or {}
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_first_update", reset_state)
+end

@@ -83,6 +83,18 @@
 	<string id="ui_mcm_corpse_dragging_fire_radius_desc">
 		<text>How far from the burning body the fire hurts anyone who stands in it, NPCs and you included. Applies to fires lit after the change.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_merge_radius">
+		<text>Fire spreading distance (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_merge_radius_desc">
+		<text>A dead body this close to a fire catches fire from it after a few seconds, so NPCs do not light it separately. A body dropped farther away gets its own fire.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_max_fires">
+		<text>Most bodies burning at once</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_max_fires_desc">
+		<text>At this number NPCs light no more bodies: a body dropped then stays unburned, unless a fire next to it spreads to it later. More fires cost performance.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burn_time">
 		<text>Burning time (min)</text>
 	</string>
@@ -94,6 +106,18 @@
 	</string>
 	<string id="ui_mcm_corpse_dragging_ash_time_desc">
 		<text>Real minutes the ash pile stays before it disappears.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_hands">
+		<text>Warm hands at the fire</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_hands_desc">
+		<text>The NPC that lit a body stays at the fire for 20-90 seconds and warms its hands before it goes back. Combat, danger or another body to drag ends it early. Off: it walks back right after lighting the body and nobody joins.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_guests">
+		<text>NPCs who join at the fire</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_warm_guests_desc">
+		<text>Up to this many idle NPCs of the camp within 20 m of the fire come and warm their hands too, each for 20-90 seconds. Guards, traders and companions never come. 0 = only the NPC that lit the body.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_light_range">
 		<text>Fire light size (m)</text>
@@ -223,5 +247,95 @@
 	</string>
 	<string id="ui_mcm_corpse_dragging_debug_desc">
 		<text>Writes who drags which body, and why a drag stopped, to the game log with the tag [CDR]. Leave it off unless you are looking for a problem.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_title">
+		<text>Throwing bodies onto a fire</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_desc">
+		<text>When a fire already burns near the place where a body would be dropped, the NPC drags the body to the fire and throws it on. Checked = light, one NPC throws it alone. Unchecked = heavy: the dragger waits at the fire for a free helper, and the two toss it on (no helper in time: the body is lit as usual). Pseudogiants, boars, flesh, chimeras and kikimoras are never thrown; tushkano and rats always are. Applies to the next drag.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_radius">
+		<text>Throwing distance (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_radius_desc">
+		<text>A fire this close to the usual drop point pulls the body to it. 0 = bodies are never thrown.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_radius">
+		<text>Helper search distance for a toss (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_radius_desc">
+		<text>A free NPC of the camp this close to the body is called to toss a heavy body onto the fire together with the dragger. 0 = heavy bodies are not tossed.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_wait">
+		<text>Wait for the helper (s)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_toss_wait_desc">
+		<text>How long the dragger waits at the fire for the helper. After that the body stays and is lit as usual.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_stalker">
+		<text>Stalkers and zombified</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_stalker_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_zombie">
+		<text>Zombies (mutants)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_zombie_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_dog">
+		<text>Blind dogs</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_dog_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_pseudodog">
+		<text>Pseudodogs and psy-dogs</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_pseudodog_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_cat">
+		<text>Cats</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_cat_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_snork">
+		<text>Snorks</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_snork_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_burer">
+		<text>Burers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_burer_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_controller">
+		<text>Controllers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_controller_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_bloodsucker">
+		<text>Bloodsuckers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_bloodsucker_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_psysucker">
+		<text>Psysuckers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_psysucker_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_fracture">
+		<text>Fractures</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_throw_fracture_desc">
+		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
 	</string>
 </string_table>

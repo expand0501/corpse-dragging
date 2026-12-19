@@ -33,7 +33,15 @@ local function world()
 		o.accessible = function(_, v) return not o.limit or w.verts[v]:distance_to(vec()) <= o.limit end
 		o.get_physics_shell = function() return {} end
 		o.iterate_inventory = function(_, f) if o.loot then f() end end
-		o.clear_animations = function() end
+		o.clear_animations = function() o.anim = nil end
+		o.add_animation = function(_, name) if w.motions then o.anim = name end end
+		o.animation_count = function() return o.anim and 1 or 0 end
+		o.path_type = function() return 1 end
+		o.set_dest_level_vertex_id = function(_, v) o.dest = v end
+		o.movement_type = function() return 2 end
+		o.set_desired_position = function(_, p) o.spot = p end
+		o.direction = function() return o.dir or vec(1) end
+		o.bone_position = function(_, n) return o.bones and o.bones[n] end
 		o.get_visual_name = function() return "actors\\stalker_without_motion" end
 		w.objects[id], storage[id] = o, { active_scheme = o.scheme }
 		return o
@@ -62,19 +70,39 @@ local function world()
 		se_load_var = function() return true end, axr_task_manager = {}, ui_mutant_loot = {},
 		xr_gulag = { get_npc_smart = function() return smart end },
 		release_body_manager = { get_release_body_manager = function() return { release_objects_table = {} } end },
-		RegisterScriptCallback = function(n, f) w.cb[n] = f end,
-		cdr_settings = { get = function() return w.settings end, log = function() end, warn = function() end },
+		RegisterScriptCallback = function(n, f) w.cb[n] = f end, UnregisterScriptCallback = function(n) w.cb[n] = nil end,
+		cdr_settings = { get = function() return w.settings end, log = function() end, warn = function() end, can_throw = function() return w.can_throw or false end, can_toss = function() return w.can_toss or false end,
+			bone_id = function(o, n) return o.bones and o.bones[n] and 1 or nil end },
 		ini_sys = { r_string_ex = function() end },
 		cdr_pull = { stop = function() end, feet_of = function() end, collar_of = function(b) return b:position() end },
+		cdr_fuel = { start = function(n) w.pours = n:id() end, stop = function() w.pours = nil end },
 		cdr_carry = { stop = function() end }, cdr_route = { cancel = function() end },
-		cdr_burn = { is_burning = function() return false end },
+		cdr_burn = {
+			is_burning = function() return false end,
+			on_drop = function(_, roofed) if w.no_light or roofed then return false, "no" end return true end,
+			start = function(b) w.lit = b:id() return 1 end,
+			fire_point = function(b) return b:position() end,
+			fire_near = function() return w.fire_rec end,
+			throw_body = function(b) if w.no_physics then return false, "no physics" end w.threw = b:id() return true, 5 end,
+			thrown = function(b) w.thrown = b:id() end,
+			fire_of = function(id) if w.lit == id and not w.fire_out then return { x = 1, y = 0, z = 0, r = 1.5 } end end,
+			at_edge = function(p) return w.fire ~= nil and p:distance_to(w.fire) < 2 end,
+		},
+		state_mgr = { set_state = function(_, name) w.state = name end },
+		game_object = { level_path = 1 },
 	}
+	w.level = s.level
 	w.bodies = T.load_script("cdr_bodies", s)
 	w.bodies.on_game_start()
 	s.cdr_bodies = w.bodies
 	s.class = function(name) s[name] = {} return function() end end
 	s.state_lib = { states = {} }
+	w.toss = T.load_script("cdr_toss", s)
+	s.cdr_toss = w.toss
+	w.warm = T.load_script("cdr_warm", s)
+	s.cdr_warm = w.warm
 	w.scheme = T.load_script("cdr_scheme", s)
+	s.cdr_scheme = w.scheme
 	-- one check of this NPC's evaluator
 	function w.check(npc)
 		npc.st = npc.st or { next_check = 0 }
@@ -228,6 +256,672 @@ T.test("giant: a member whose model lacks the drag motion ends the team and is k
 	local lone = { job = { body_id = 11, motion = "cdr_drag_pull_0" } }
 	T.eq(w.scheme.no_motion(b, lone, lone.job), false)
 	T.ok(lone.job and lone.job.motion == nil, "backward walk")
+end)
+
+-- an NPC that has just dropped body 10 at x = 1, the NPC at x = 0
+local function drop(w, o)
+	local npc = w.helper(1, 0, o)
+	local body = w.body(10, 1)
+	w.settings.burning, w.settings.fire_radius = true, 1.5
+	local st = { job = { body_id = 10, phase = "drag", drops = { w.vertex(vec(0)) }, drop_i = 1 } }
+	npc.st = st
+	w.scheme.dropped(npc, st, st.job, "dropped", w.now)
+	if not w.motions then w.now = w.now + 800 end -- turned to the body; no pour motion: goes on at once
+	return npc, st, body
+end
+
+T.test("lighting: the dragger walks out of the fire, turns to the body, then lights it", function()
+	local w = world()
+	local npc, st = drop(w)
+	T.eq(st.job.phase, "burn")
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	T.ok(npc.dest and w.verts[npc.dest]:distance_to(vec(1)) >= 2)
+	T.eq(w.lit, nil)
+	npc.pos = w.verts[npc.dest]
+	w.now = w.now + 3000
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	T.eq(w.lit, nil)
+	w.scheme.burn_step(npc, st, st.job, w.now + 1000)
+	T.eq(w.lit, 10)
+	-- the camp lies across the fire: the dragger walks an arc round it, then its job ends
+	local n = 0
+	while st.job and n < 20 do
+		n = n + 1
+		w.now = w.now + 1000
+		w.scheme.burn_step(npc, st, st.job, w.now)
+		if st.job and npc.dest then
+			local d = w.verts[npc.dest]
+			T.ok(math.sqrt((d.x - 1) ^ 2 + d.z ^ 2) >= 4.0, "every point of the way keeps out of the fire")
+			npc.pos = d
+		end
+	end
+	T.eq(st.job, nil)
+end)
+
+-- run 20261218-220407: after the match the dragger walked its own route through the fire; now it walks round it
+T.test("lighting: with the camp in the open it walks home, not round", function()
+	local w = world()
+	w.smart.position = vec(-12)
+	local npc, st = drop(w)
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	npc.pos = w.verts[npc.dest]
+	w.now = w.now + 3000
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	w.scheme.burn_step(npc, st, st.job, w.now + 1000)
+	T.eq(w.lit, 10)
+	w.scheme.burn_step(npc, st, st.job, w.now + 1000)
+	T.ok(st.job and st.job.route and st.job.route.home, "straight home")
+	T.ok(w.verts[npc.dest]:distance_to(vec(-12)) < 0.5, "to the camp point")
+	npc.pos = vec(-9)
+	w.scheme.burn_step(npc, st, st.job, w.now + 2000)
+	T.eq(st.job, nil)
+end)
+
+T.test("lighting: not clear in 10 s, no way out, the player opens the body: not lit", function()
+	local w = world()
+	local npc, st = drop(w)
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	w.scheme.burn_step(npc, st, st.job, w.now + 10001)
+	T.eq(st.job, nil)
+	w = world()
+	npc, st = drop(w, { limit = 0.5 })
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	T.eq(st.job, nil)
+	w = world()
+	local body
+	npc, st, body = drop(w)
+	w.cb.npc_on_use(body, w.objects[0])
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	T.eq(st.job, nil)
+	T.eq(w.lit, nil)
+end)
+
+T.test("pouring: turns, pours 6 s, walks out, throws the match, the fire starts 2.3 s into that motion", function()
+	local w = world()
+	w.motions = true
+	local npc, st = drop(w)
+	local function step(ms) w.now = w.now + ms if st.job then w.scheme.burn_step(npc, st, st.job, w.now) end end
+	step(700)
+	T.eq(npc.anim, nil)
+	step(100)
+	T.eq(npc.anim, "cdr_pour_0")
+	T.eq(w.pours, 1)
+	step(5900)
+	T.eq(npc.anim, "cdr_pour_0")
+	step(100)
+	T.eq(npc.anim, nil)
+	T.eq(w.pours, nil)
+	T.eq(w.state, "walk_noweap")
+	npc.pos = w.verts[npc.dest]
+	step(3000)
+	step(1000)
+	T.eq(npc.anim, "cdr_light_0")
+	step(2200)
+	T.eq(w.lit, nil)
+	step(100)
+	T.eq(w.lit, 10)
+	T.ok(st.job, "the motion plays to its end")
+	step(430)
+	T.ok(st.job and st.job.lit, "then it walks round the fire")
+	for _ = 1, 20 do
+		if st.job and npc.dest then npc.pos = w.verts[npc.dest] end
+		step(1000)
+	end
+	T.eq(st.job, nil)
+end)
+
+T.test("pouring: the player opens the body: can away, motion off, not lit", function()
+	local w = world()
+	w.motions = true
+	local npc, st, body = drop(w)
+	w.scheme.burn_step(npc, st, st.job, w.now + 800)
+	T.eq(w.pours, 1)
+	w.cb.npc_on_use(body, w.objects[0])
+	w.scheme.burn_step(npc, st, st.job, w.now + 900)
+	T.eq(st.job, nil)
+	T.eq(w.pours, nil)
+	T.eq(npc.anim, nil)
+	T.eq(w.lit, nil)
+end)
+
+T.test("a drop that needs no lighting ends the job; switch off too", function()
+	local w = world()
+	w.no_light = true
+	local _, st = drop(w)
+	T.eq(st.job, nil)
+	w = world()
+	local npc = w.helper(1, 0)
+	w.body(10, 1)
+	st = { job = { body_id = 10, phase = "drag", drops = { w.vertex(vec(0)) }, drop_i = 1 } }
+	w.scheme.dropped(npc, st, st.job, "dropped", w.now)
+	T.eq(st.job, nil)
+end)
+
+T.test("lighting a giant: waits for the other helper to leave the fire", function()
+	local w = world()
+	local npc, st = drop(w)
+	local mate = w.helper(2, 1.5)
+	st.job.mate = 2
+	npc.pos = vec(-3)
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	w.scheme.burn_step(npc, st, st.job, w.now + 2000)
+	T.eq(w.lit, nil)
+	mate.pos = vec(9)
+	w.scheme.burn_step(npc, st, st.job, w.now + 3000)
+	T.eq(w.lit, 10)
+end)
+
+T.test("a fire near the drop point ends the drag at its edge, one far from it does not", function()
+	local w = world()
+	w.fire = vec(10)
+	T.eq(w.scheme.at_fire(vec(9), w.vertex(vec(12))), true)
+	T.eq(w.scheme.at_fire(vec(9), w.vertex(vec(60))), false)
+	T.eq(w.scheme.at_fire(vec(5), w.vertex(vec(8))), false)
+end)
+
+T.test("drop points: roofed ones last, a tree is no roof, one ray per point, none with burning off", function()
+	local w = world()
+	local rays = 0
+	w.level.pick_material = function(p)
+		rays = rays + 1
+		return p.x > 10 and "materials\\concrete" or p.x < -10 and "materials\\tree_trunk" or "$null"
+	end
+	-- one vertex id per place, as in the game
+	local ids, new = {}, w.level.vertex_id
+	w.level.vertex_id = function(p)
+		local key = math.floor(p.x + 0.5) .. ":" .. math.floor(p.z + 0.5)
+		ids[key] = ids[key] or new(p)
+		return ids[key]
+	end
+	local a = w.helper(1, 5)
+	w.bodies.drop_vertices(a, w.smart, vec(40), 10)
+	T.eq(rays, 0)
+	w.settings.burning = true
+	local list = w.bodies.drop_vertices(a, w.smart, vec(40), 10)
+	T.eq(#list, 16)
+	T.ok(w.verts[list[1]].x < 10 and w.verts[list[16]].x > 10)
+	T.eq(rays, 16)
+	w.bodies.drop_vertices(a, w.smart, vec(40), 10)
+	T.eq(rays, 16)
+	T.eq(#w.bodies.open_drops(list), 9)
+	T.eq(rays, 16)
+end)
+
+local function thrower(w)
+	local npc = w.helper(1, 5)
+	w.body(10, 0)
+	w.settings.burning, w.settings.throw_radius, w.settings.fire_radius = true, 15, 1.5
+	w.can_throw, w.fire_rec = true, { x = 82, y = 0, z = 0, r = 1.5 }
+	w.now = w.now + 10000
+	T.eq(w.check(npc), true)
+	return npc, npc.st.job
+end
+
+T.test("throwing: a light body is dragged to the edge of a fire near its drop point, then thrown, nobody lights it", function()
+	local w = world()
+	local npc, job = thrower(w)
+	T.eq(job.throw, true)
+	T.ok(w.scheme.arrive_dist(job) < 1, "dragged right to the edge, not 2.5 m short of it (run 20261219-020626)")
+	T.eq(w.scheme.arrive_dist({ drop_i = 1 }), 2.5)
+	local p = w.verts[job.drops[1]]
+	local d = math.sqrt((p.x - 82) ^ 2 + p.z ^ 2)
+	T.ok(d > 2.1 and d < 3.5, "the point lies just outside the fire, on the body's side")
+	T.ok(p.x < 82)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(w.threw, 10)
+	T.eq(w.thrown, 10)
+	T.eq(w.lit, nil)
+	T.eq(npc.st.job, nil)
+end)
+
+T.test("throwing: no fire near, a body that may not be thrown: the drop point stays; the fire gone at the drop: lit as usual", function()
+	local w = world()
+	local npc = w.helper(1, 5)
+	w.body(10, 0)
+	w.settings.burning, w.settings.throw_radius = true, 15
+	w.now = w.now + 10000
+	w.can_throw = false
+	w.fire_rec = { x = 82, y = 0, z = 0, r = 1.5 }
+	T.eq(w.check(npc), true)
+	T.eq(npc.st.job.throw, nil) -- heavy body or switch off
+	local w2 = world()
+	local npc2, job2 = thrower(w2)
+	w2.fire_rec = nil -- burnt out meanwhile
+	w2.scheme.dropped(npc2, npc2.st, job2, "dropped", w2.now)
+	T.eq(w2.threw, nil)
+	T.eq(npc2.st.job.phase, "burn")
+	local w3 = world()
+	local npc3, job3 = thrower(w3)
+	w3.no_physics = true
+	w3.scheme.dropped(npc3, npc3.st, job3, "dropped", w3.now)
+	T.eq(w3.thrown, nil)
+	T.eq(npc3.st.job.phase, "burn")
+end)
+
+-- One NPC throws a light body with a motion (2026-12-19). The fire is at x = 82; the dog lies along x, head toward the fire.
+local function lay_dog(b, x)
+	local function at(s, y) return vec(x + s, y or 0.12, 0) end
+	b.bones = { bip01_pelvis = at(-0.35), bip01_spine = at(-0.26), bip01_spine1 = at(-0.08), bip01_spine2 = at(0.11), bip01_head = at(0.35) }
+	local parts = {}
+	for n, p in pairs(b.bones) do
+		local e = { n = n, p = p, v = vec(), f = vec() }
+		e.global_transform = function() return { c = e.p } end
+		e.get_mass = function() return 5 end
+		e.get_linear_vel = function(_, o) o:set(e.v) end
+		e.apply_force = function(_, fx, fy, fz) e.f:set(fx, fy, fz) end
+		parts[#parts + 1] = e
+	end
+	b.parts = parts
+	b.get_physics_shell = function() return { get_elements_number = function() return #parts end, get_element_by_order = function(_, i) return parts[i + 1] end } end
+end
+
+local function heaver(w)
+	local npc, job = thrower(w)
+	w.motions = true
+	npc.pos = vec(79.8)
+	lay_dog(w.objects[10], 79)
+	w.objects[10].pos = vec(79)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(job.phase, "heave")
+	return npc, job
+end
+
+T.test("throwing: the NPC stands beside the light body, takes it in both hands, throws it at 2.2 s, nothing runs afterwards", function()
+	local w = world()
+	local npc, job = heaver(w)
+	T.eq(w.threw, nil)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.ok(npc.spot and math.abs(npc.spot.z) > 0.4 and math.abs(npc.spot.x - 78.88) < 0.05, "beside the middle of the back")
+	npc.pos, npc.dir = vec(npc.spot.x, 0, npc.spot.z), vec(1)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.eq(npc.anim, nil, "not before it faces the body")
+	npc.dir = vec(0, 0, npc.spot.z > 0 and -1 or 1)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.eq(npc.anim, npc.dir.z > 0 and "cdr_heave_r_0" or "cdr_heave_l_0")
+	local b = w.objects[10]
+	local function run(ms)
+		for _ = 1, ms / 10 do
+			w.now = w.now + 10
+			if w.cb.actor_on_update then w.cb.actor_on_update() end
+			for _, e in ipairs(b.parts) do
+				e.v:set(e.v.x + e.f.x * 0.01 / 5, e.v.y + e.f.y * 0.01 / 5 - 0.1962, e.v.z + e.f.z * 0.01 / 5)
+				e.p:set(e.p.x + e.v.x * 0.01, e.p.y + e.v.y * 0.01, e.p.z + e.v.z * 0.01)
+				if e.p.y < 0.1 then e.p.y, e.v.y = 0.1, 0 end
+				e.f:set(0, 0, 0)
+			end
+		end
+	end
+	run(1900)
+	local at = {}
+	for _, e in ipairs(b.parts) do at[e.n] = e.p end
+	for _, n in ipairs({ "bip01_pelvis", "bip01_spine1", "bip01_spine2" }) do T.ok(at[n].y > 0.6 and at[n].y < 0.85, n .. " at " .. at[n].y) end
+	T.ok(at.bip01_spine2.x - at.bip01_pelvis.x > 0.4, "the head still points to the fire")
+	T.eq(w.threw, nil)
+	run(400)
+	T.eq(w.threw, 10)
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.eq(w.thrown, 10)
+	T.eq(w.cb.actor_on_update, nil)
+	T.ok(npc.anim, "the arms follow through")
+	w.now = w.now + 1400
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.eq(npc.st.job, nil) T.eq(npc.anim, nil) T.eq(npc.spot, nil) T.eq(w.lit, nil)
+end)
+
+T.test("throwing: place not reached = thrown without the motion; interrupted or opened in mid-throw = let go", function()
+	local w = world()
+	local npc, job = heaver(w)
+	w.now = w.now + 12100
+	w.scheme.heave_step(npc, npc.st, job, w.now)
+	T.eq(w.threw, 10) T.eq(npc.st.job, nil) T.eq(npc.anim, nil)
+	for _, opened in ipairs({ false, true }) do
+		local w2 = world()
+		local n2, j2 = heaver(w2)
+		n2.pos, n2.dir = vec(j2.spot.x, 0, j2.spot.z), vec(j2.spot.fx, 0, j2.spot.fz)
+		w2.scheme.heave_step(n2, n2.st, j2, w2.now)
+		T.ok(n2.anim) T.ok(w2.cb.actor_on_update)
+		if opened then
+			w2.cb.npc_on_use(w2.objects[10], w2.objects[0])
+			w2.scheme.heave_step(n2, n2.st, j2, w2.now)
+		else
+			n2.best_enemy = function() return {} end
+			w2.check(n2)
+		end
+		T.eq(n2.st.job, nil) T.eq(n2.anim, nil) T.eq(w2.threw, nil)
+		T.eq(w2.cb.actor_on_update, nil)
+	end
+end)
+
+T.test("throwing: a small body is flung out of the hand, facing the fire; a model without the motion puts it down", function()
+	local w = world()
+	local npc, job = thrower(w)
+	w.motions, job.tiny, job.phase = true, true, "carry"
+	npc.pos, npc.dir = vec(79.6), vec(-1)
+	local body = w.objects[10]
+	body.pos = vec(79.6)
+	T.eq(w.scheme.fling_begin(npc, job, body, w.now), true)
+	T.eq(job.phase, "fling")
+	w.scheme.fling_step(npc, npc.st, job, body, npc.pos, w.now)
+	T.eq(npc.anim, nil)
+	npc.dir = vec(1)
+	w.scheme.fling_step(npc, npc.st, job, body, npc.pos, w.now)
+	T.eq(npc.anim, "cdr_fling_0")
+	w.now = w.now + 500
+	w.scheme.fling_step(npc, npc.st, job, body, npc.pos, w.now)
+	T.eq(w.threw, nil)
+	w.now = w.now + 450
+	w.scheme.fling_step(npc, npc.st, job, body, npc.pos, w.now)
+	T.eq(w.threw, 10) T.eq(w.thrown, 10) T.ok(job.flung > w.now)
+	local w2 = world()
+	local n2, j2 = thrower(w2)
+	j2.tiny, j2.phase = true, "carry"
+	n2.pos, n2.dir = vec(79.6), vec(1)
+	w2.scheme.fling_begin(n2, j2, w2.objects[10], w2.now)
+	w2.scheme.fling_step(n2, n2.st, j2, w2.objects[10], n2.pos, w2.now)
+	T.eq(j2.phase, "carry")
+	T.eq(w2.scheme.fling_begin(n2, j2, w2.objects[10], w2.now), false)
+end)
+
+-- Step 6: a heavy body is tossed by two NPCs. The fire is at x = 82; the body lies side-on to it (along z), head toward +z.
+local LIMBS = { upperarm = { 0.17, 0.5 }, forearm = { 0.3, 0.3 }, hand = { 0.3, 0.05 }, thigh = { 0.1, 0 }, calf = { 0.1, -0.45 }, foot = { 0.1, -0.9 } }
+local function lay(b, x, turn)
+	local c, sn = math.cos(turn or 0), math.sin(turn or 0)
+	local function at(sx, z) return vec(x + sx * c + z * sn, 0.1, z * c - sx * sn) end
+	b.bones = { bip01_pelvis = at(0, 0), bip01_spine = at(0, 0.1), bip01_spine1 = at(0, 0.25), bip01_spine2 = at(0, 0.38), bip01_neck = at(0, 0.55), bip01_head = at(0, 0.65) }
+	for n, p in pairs(LIMBS) do
+		b.bones["bip01_l_" .. n], b.bones["bip01_r_" .. n] = at(-p[1], p[2]), at(p[1], p[2])
+	end
+	local parts = {}
+	for n, p in pairs(b.bones) do
+		local e = { n = n, p = p, v = vec(), f = vec() }
+		e.global_transform = function() return { c = e.p } end
+		e.get_mass = function() return 5 end
+		e.get_linear_vel = function(_, o) o:set(e.v) end
+		e.apply_force = function(_, fx, fy, fz) e.f:set(fx, fy, fz) end
+		parts[#parts + 1] = e
+	end
+	b.parts = parts
+	b.get_physics_shell = function() return { get_elements_number = function() return #parts end, get_element_by_order = function(_, i) return parts[i + 1] end } end
+end
+
+local function tosser(w, with_helper, turn)
+	local npc = w.helper(1, 5)
+	w.body(10, 0)
+	w.now = w.now + 10000
+	w.motions, w.settings.burning, w.settings.throw_radius = true, true, 15
+	w.settings.toss_radius, w.settings.toss_wait_ms = 25, 20000
+	w.can_throw, w.can_toss, w.fire_rec = false, true, { x = 82, y = 0, z = 0, r = 1.5 }
+	lay(w.objects[10], 0)
+	T.eq(w.check(npc), true)
+	local job = npc.st.job
+	T.eq(job.throw, true)
+	T.ok(job.toss.from and job.toss.to, "a last leg beside the fire")
+	T.eq(job.drops[1], job.toss.to)
+	w.objects[10].pos = vec(79.4)
+	lay(w.objects[10], 79.4, turn)
+	npc.pos = vec(79.4, 0, 1)
+	local mate
+	if with_helper then mate = w.helper(2, 75) end
+	return npc, job, mate
+end
+
+-- frames of 10 ms without joints: gravity and the forces of cdr_toss
+local function play(w, ms)
+	local b = w.objects[10]
+	for _ = 1, ms / 10 do
+		w.now = w.now + 10
+		if w.cb.actor_on_update then w.cb.actor_on_update() end
+		for _, e in ipairs(b.parts) do
+			e.v:set(e.v.x + e.f.x * 0.01 / 5, e.v.y + e.f.y * 0.01 / 5 - 0.1962, e.v.z + e.f.z * 0.01 / 5)
+			e.p:set(e.p.x + e.v.x * 0.01, e.p.y + e.v.y * 0.01, e.p.z + e.v.z * 0.01)
+			if e.p.y < 0.1 then e.p.y, e.v.y = 0.1, 0 end
+			e.f:set(0, 0, 0)
+		end
+	end
+end
+
+T.test("tossing: the last leg of the drag runs beside the fire, outside it, and lays the body side-on", function()
+	local w = world()
+	local _, job = tosser(w, false)
+	local a, b = w.level.vertex_position(job.toss.from), w.level.vertex_position(job.toss.to)
+	local l = a:distance_to(b)
+	local near = math.abs((b.x - a.x) * (a.z - 0) - (a.x - 82) * (b.z - a.z)) / l
+	T.ok(l > 2.5 and near > 2.4 and near < 2.8, "leg " .. l .. " m, " .. near .. " m from the fire")
+	local goal, done = w.scheme.toss_leg(job, vec(60))
+	T.eq(goal, job.toss.from) T.eq(done, nil)
+	goal = w.scheme.toss_leg(job, a)
+	T.eq(goal, job.toss.to)
+	local _, there = w.scheme.toss_leg(job, b)
+	T.eq(there, true)
+end)
+
+T.test("tossing: both walk to their ends, play mirrored motions together, the body hangs in the hands and is thrown at 5 s", function()
+	local w = world()
+	local npc, job, mate = tosser(w, true)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(job.phase, "toss")
+	T.eq(w.check(mate), true)
+	local mj = mate.st.job
+	T.eq(mj.phase, "toss_help")
+	w.scheme.help_step(mate, mate.st, mj, w.now)
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	-- the dragger stands up to CUT_MAX (0.45 m) nearer: this body's wrists lie at its sides, not stretched past its head
+	T.ok(npc.spot.z > 0.85 and mate.spot.z < -1.1, "dragger beyond the head (arms bent), helper beyond the feet")
+	npc.pos, mate.pos = vec(npc.spot.x, 0, npc.spot.z), vec(mate.spot.x, 0, mate.spot.z)
+	npc.dir, mate.dir = vec(0, 0, -1), vec(0, 0, -1)
+	w.scheme.help_step(mate, mate.st, mj, w.now)
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	T.eq(npc.anim, nil, "not before the helper faces the body")
+	mate.dir = vec(0, 0, 1)
+	w.scheme.help_step(mate, mate.st, mj, w.now)
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	w.scheme.help_step(mate, mate.st, mj, w.now)
+	T.eq(npc.anim, "cdr_toss_l_0", "facing -z, the fire at +x is on the left")
+	T.eq(mate.anim, "cdr_toss_r_0")
+	play(w, 3000)
+	for _, e in ipairs(w.objects[10].parts) do
+		if e.n ~= "bip01_head" then T.ok(e.p.y > 0.55 and e.p.y < 0.95, e.n .. " at " .. e.p.y) end
+	end
+	T.eq(w.threw, nil)
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	play(w, 2100)
+	T.eq(w.threw, 10)
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	w.scheme.help_step(mate, mate.st, mj, w.now)
+	T.eq(w.thrown, 10)
+	T.eq(w.cb.actor_on_update, nil, "nothing runs per frame after the throw")
+	T.ok(npc.anim and mate.anim, "the arms follow through")
+	w.now = w.now + 1300
+	w.scheme.toss_step(npc, npc.st, job, w.now)
+	w.scheme.help_step(mate, mate.st, mj, w.now)
+	T.eq(npc.st.job, nil) T.eq(mate.st.job, nil)
+	T.eq(npc.anim, nil) T.eq(mate.anim, nil)
+	T.eq(npc.spot, nil) T.eq(mate.spot, nil)
+	T.eq(w.lit, nil)
+end)
+
+T.test("tossing: the helper is called away in mid-swing, or the player opens the body: let go and lit, or left alone", function()
+	for _, opened in ipairs({ false, true }) do
+		local w = world()
+		local npc, job, mate = tosser(w, true)
+		w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+		w.check(mate)
+		local t = w.bodies.toss_get(10)
+		npc.pos, mate.pos = vec(t.a.x, 0, t.a.z), vec(t.b.x, 0, t.b.z)
+		npc.dir, mate.dir = vec(0, 0, -1), vec(0, 0, 1)
+		w.scheme.help_step(mate, mate.st, mate.st.job, w.now)
+		w.scheme.toss_step(npc, npc.st, job, w.now)
+		w.scheme.help_step(mate, mate.st, mate.st.job, w.now)
+		play(w, 2000)
+		if opened then w.cb.npc_on_use(w.objects[10], w.objects[0]) else mate.best_enemy = function() return {} end w.check(mate) end
+		w.scheme.toss_step(npc, npc.st, job, w.now)
+		T.eq(w.cb.actor_on_update, nil, "the body is let go")
+		if opened then T.eq(npc.st.job, nil) else T.eq(job.phase, "burn") T.eq(mate.anim, nil) end
+		if opened then w.scheme.help_step(mate, mate.st, mate.st.job, w.now) T.eq(mate.st.job, nil) T.eq(mate.anim, nil) end
+		T.eq(w.threw, nil)
+	end
+end)
+
+T.test("tossing: no helper, none in time, or a body that points at the fire: lit as usual", function()
+	local w = world()
+	local npc, job = tosser(w, false)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(job.phase, "burn")
+	local w2 = world()
+	local npc2, job2 = tosser(w2, true)
+	w2.scheme.dropped(npc2, npc2.st, job2, "dropped", w2.now)
+	T.eq(job2.phase, "toss")
+	w2.now = w2.now + 21000
+	w2.scheme.toss_step(npc2, npc2.st, job2, w2.now)
+	T.eq(job2.phase, "burn")
+	T.eq(w2.threw, nil)
+	local w3 = world()
+	local npc3, job3 = tosser(w3, true, math.pi / 2)
+	w3.scheme.dropped(npc3, npc3.st, job3, "dropped", w3.now)
+	T.eq(job3.phase, "burn")
+	T.eq(w3.bodies.toss_get(10), nil)
+end)
+
+-- Warming hands (step 7) ---------------------------------------------------------------------------------------------
+
+-- NPC 1 has lit body 10 (fire at x = 1, radius 1.5); st.job is in the phase that follows the match
+local function lighter(w, guests)
+	w.settings.warm_hands, w.settings.warm_guests = true, guests
+	w.motions = true
+	local npc, st = drop(w)
+	w.storage[1].active_section = "walker@a"
+	local function step(ms) w.now = w.now + ms if st.job then w.scheme.burn_step(npc, st, st.job, w.now) end end
+	step(800)
+	step(6000)
+	npc.pos = w.verts[npc.dest]
+	step(3000)
+	step(1000)
+	step(2300)
+	T.eq(w.lit, 10)
+	step(430)
+	return npc, st
+end
+
+local function warm(w, npc, ms) w.now = w.now + ms if npc.st.job and npc.st.job.phase == "warm" then w.scheme.warm_step(npc, npc.st, npc.st.job, w.now) end end
+
+T.test("warming: the NPC that lit the body stays 20-90 s with the motion, then walks round the fire", function()
+	local w = world()
+	local npc, st = lighter(w, 0)
+	T.eq(st.job.phase, "warm")
+	warm(w, npc, 10)
+	T.eq(npc.anim, nil)
+	local job = st.job
+	T.ok(job.warm_until - w.now >= 20000 and job.warm_until - w.now <= 90000)
+	warm(w, npc, 1000)
+	T.eq(npc.anim, "cdr_warm_0")
+	npc.anim = nil -- the cycle is over: it starts again
+	warm(w, npc, 10)
+	T.eq(npc.anim, "cdr_warm_0")
+	w.now = job.warm_until
+	warm(w, npc, 300)
+	T.eq(npc.anim, nil)
+	T.eq(st.job.phase, "burn")
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	T.ok(st.job.route, "walks round, does not warm its hands again")
+	T.eq(next(w.warm.at_fire(10)), nil)
+end)
+
+T.test("warming: switch off = straight home; switched off, the fire out or another job of its own = it ends", function()
+	local w = world()
+	w.settings.warm_hands = false
+	local npc, st = drop(w)
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	npc.pos = w.verts[npc.dest]
+	w.now = w.now + 3000
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	w.scheme.burn_step(npc, st, st.job, w.now + 1000)
+	w.scheme.burn_step(npc, st, st.job, w.now + 1001)
+	T.ok(st.job.phase == "burn" and st.job.route)
+	for _, change in ipairs({ function(x) x.settings.warm_hands = false end, function(x) x.fire_out = true end,
+		function(x) x.storage[1].active_section = "walker@b" end, function(x) x.fire = x.objects[1].pos end }) do
+		w = world()
+		npc, st = lighter(w, 0)
+		warm(w, npc, 10)
+		warm(w, npc, 1000)
+		T.eq(npc.anim, "cdr_warm_0")
+		change(w)
+		warm(w, npc, 300)
+		T.eq(st.job, nil)
+		T.eq(npc.anim, nil)
+	end
+end)
+
+T.test("warming: guests: the nearest free ones within 20 m, at most N, no guard, each at its own place, each once", function()
+	local w = world()
+	local far, guard = w.helper(5, 40), w.helper(6, 3)
+	w.storage[6].section_logic = "logic@camp_guard_1_walk"
+	local a, b, c = w.helper(2, 8), w.helper(3, 9), w.helper(4, 15)
+	local npc, st = lighter(w, 2)
+	warm(w, npc, 10)
+	for _, n in ipairs({ a, b, c, far, guard }) do w.check(n) end
+	T.ok(a.st.job and a.st.job.phase == "warm" and b.st.job and b.st.job.phase == "warm")
+	T.eq(c.st.job, nil)
+	T.eq(far.st.job, nil)
+	T.eq(guard.st.job, nil)
+	local at = w.warm.at_fire(10)
+	T.ok(at[2]:distance_to(at[3]) >= 1.1 and at[1]:distance_to(at[2]) >= 1.1 and at[1]:distance_to(at[3]) >= 1.1)
+	T.ok(at[2]:distance_to(vec(1)) >= 2.7)
+	warm(w, a, 10)
+	T.eq(a.st.job.warm_at, nil)
+	T.ok(w.verts[a.dest]:distance_to(at[2]) < 0.01)
+	a.pos = vec(at[2].x, 0, at[2].z)
+	warm(w, a, 300)
+	T.ok(a.st.job.warm_at)
+	w.now = a.st.job.warm_until
+	warm(w, a, 300)
+	if a.st.job then w.scheme.burn_step(a, a.st, a.st.job, w.now) end
+	a.st.job = nil
+	warm(w, npc, 5000)
+	w.check(a)
+	w.check(c)
+	T.eq(a.st.job, nil, "comes once")
+	T.eq(c.st.job, nil, "two guests were there already")
+	T.eq(st.job.phase, "warm")
+end)
+
+T.test("warming: a call nobody takes goes to the next one; a place not reached in 30 s is given up", function()
+	local w = world()
+	local a, b = w.helper(2, 8), w.helper(3, 9)
+	local npc = lighter(w, 1)
+	warm(w, npc, 10)
+	w.now = w.now + 6100
+	w.check(a)
+	T.eq(a.st.job, nil)
+	warm(w, npc, 10)
+	w.check(b)
+	T.eq(b.st.job.phase, "warm")
+	warm(w, b, 30100)
+	T.eq(b.st.job, nil)
+end)
+
+T.test("warming: it holds no drag slot; a body to drag takes it away from the fire; combat ends it", function()
+	local w = world()
+	w.settings.max_drags, w.settings.delay_ms = 1, 0
+	local npc, st = lighter(w, 0)
+	warm(w, npc, 10)
+	warm(w, npc, 1000)
+	T.eq(w.check(npc), true)
+	T.eq(st.job.phase, "warm")
+	w.body(11, 6)
+	w.now = w.now + 6000
+	st.job.warm_until = w.now + 20000
+	T.eq(w.check(npc), true)
+	T.eq(st.job.body_id, 11)
+	T.eq(st.job.phase, "approach")
+	T.eq(npc.anim, nil)
+	T.eq(next(w.warm.at_fire(10)), nil)
+	w = world()
+	npc, st = lighter(w, 0)
+	warm(w, npc, 10)
+	npc.best_enemy = function() return {} end
+	T.eq(w.check(npc), false)
+	T.eq(st.job, nil)
+	T.eq(next(w.warm.at_fire(10)), nil)
 end)
 
 return T.run()
