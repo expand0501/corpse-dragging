@@ -8,6 +8,7 @@ local FAIL_COOLOFF_MS = 120000     -- a failed body is left alone for this long
 local SHELL_MISSING_MS = 30000     -- re-check a body without physics, or a story, task or quest item body, after this long
 local SETTLE_MS = 5000             -- a body is never dragged sooner than this after death
 local OPEN_GRACE_MS = 3000         -- the player used a body but the loot window may not have shown yet
+local MUTANT_HOLD_MS = 10000        -- a burning mutant stays this long after its skinning window was last open (FDDA Redone knife animation)
 local OPEN_LATE_MS = 25000         -- a window shown later than this after the use key is a stash or trunk (FDDA Redone search: 20 s at most)
 local CLAIM_MS = 150000             -- a started drag keeps its body this long after its last report (touch)
 local KNOWN_MS = 5000              -- how often the game's own list of dead bodies is read (note_known_bodies)
@@ -44,21 +45,23 @@ local GIANT = clsid.gigant_s
 local dead_since, skip_until, claim_npc, claim_until, no_way, teams
 local tosses -- body id -> the two-man toss of a heavy body onto a fire: { leader, helper, limit, taken, ready, refused } (step 6)
 local called -- bodies whose claim is only a call (ASSIGN_MS): the chosen helper has not started yet
-local delivered -- bodies dropped outside a camp: done until the next load (with burning on that spot is not in another camp: drop_vertices)
+local delivered -- bodies dropped outside a camp: done until the next load (that spot may lie in another camp: drop_vertices)
 local jobs -- running drags and carries: body id -> when its NPC last reported
 local drop_at -- body id -> the drop point (level vertex) its drag is on the way to
 local known_ms -- next read of the game's list of dead bodies
 local seen_materials = {}
 local roofs -- level vertex -> is there a roof over it
 local open_id, open_ms, open_shown   -- the body whose loot window the player has open
-local mutant_id                      -- the dead mutant the player used last (is_mutant_open)
+local mutant_id, mutant_ms            -- the dead mutant the player used last (is_mutant_open); mutant_ms = when its window was last seen open or used
+local homing = {}                     -- NPCs on their way home from a fire (cdr_scheme warm_step): not free for a call, no body claim
 
 local function reset_state()
 	dead_since, skip_until, claim_npc, claim_until, no_way, teams = {}, {}, {}, {}, {}, {}
 	called = {}
 	tosses = {}
 	jobs, drop_at = {}, {}
-	open_id, open_ms, open_shown, mutant_id = nil, nil, nil, nil
+	open_id, open_ms, open_shown, mutant_id, mutant_ms = nil, nil, nil, nil, nil
+	homing = {}
 	delivered, roofs = {}, {}
 	known_ms = 0
 end
@@ -205,6 +208,11 @@ local function call_helper(body_id, npc_id)
 	claim_npc[body_id], claim_until[body_id], called[body_id] = npc_id, time_global() + ASSIGN_MS, true
 end
 
+-- An NPC walks home from a fire: the body's claim holds one NPC only, so a second one leaving the same fire would replace the first.
+function set_homing(npc_id, on)
+	homing[npc_id] = on or nil
+end
+
 function release(body_id, npc_id)
 	if claim_npc[body_id] == npc_id then claim_npc[body_id], claim_until[body_id], called[body_id] = nil, nil, nil end
 end
@@ -261,6 +269,7 @@ end
 -- True while the player has this body's loot window open (or has just used the body and it is about to show).
 function is_open(id, now)
 	if is_mutant_open(id) then
+		mutant_ms = now
 		if dead_since[id] then dead_since[id] = now end -- the settle time starts when the window closes
 		return true
 	end
@@ -270,6 +279,13 @@ function is_open(id, now)
 	-- (on_mode_changed); after OPEN_LATE_MS no window follows that use
 	if now - open_ms >= OPEN_LATE_MS then open_id = nil end
 	return false
+end
+
+-- The player used the body and no window has shown yet (FDDA Redone holds the body object during its search animation, up to
+-- OPEN_LATE_MS): it must not be released meanwhile. Only the burning asks; a drag keeps its OPEN_GRACE_MS.
+function search_pending(id, now)
+	if mutant_id == id and mutant_ms and now - mutant_ms < MUTANT_HOLD_MS then return true end -- FDDA's skinning animation keeps the mutant after its window closes
+	return open_id == id and not open_shown and now - open_ms < OPEN_LATE_MS
 end
 
 local loot_found
@@ -415,6 +431,7 @@ end
 
 -- Is this NPC dragging, or called for, a body other than this one?
 local function engaged(npc_id, body_id, now)
+	if homing[npc_id] then return true end
 	for id, owner in pairs(claim_npc) do
 		if owner == npc_id and id ~= body_id and now < claim_until[id] then return true end
 	end
@@ -465,6 +482,23 @@ function free_near(npc, p, radius, skip_npc, now)
 		end
 	end
 	return best
+end
+
+-- Why free_near found nobody: one short word per NPC of the camp list (log only, once per fire; run 20261219-092712).
+function free_why(npc, p, radius, skip_npc, now)
+	local smart = camp_of(npc)
+	local out = {}
+	for id in pairs(smart and smart.npc_info or {}) do
+		local n = id ~= npc:id() and level.object_by_id(id)
+		if n and IsStalker(n) then
+			local st = db.storage[id]
+			local why = skip_npc(id) and "skipped" or not n:alive() and "dead" or not is_idle_helper(n) and ("not idle: " .. tostring(st and st.active_scheme))
+				or engaged(id, nil, now) and "engaged" or tostring(st and st.section_logic):find("_guard_", 1, true) and "guard"
+				or n:position():distance_to(p) > radius and "too far" or "ok"
+			out[#out + 1] = string.format("%d %s %.0f m", id, why, n:position():distance_to(p))
+		end
+	end
+	return #out > 0 and table.concat(out, ", ") or "no other NPC in the camp list"
 end
 
 -- Two-man toss (step 6) ---------------------------------------------------------------------------------------------
@@ -625,8 +659,8 @@ function open_drops(drops)
 	return open[1] and open or drops
 end
 
--- The other camps of the level as circles (their radius + the fire's radius): with burning on a body is not left inside one, a fire there
--- would light on NPCs that sit, sleep or trade (Expand 2026-12-19). One walk over the smart terrains per drag start, no per-frame work.
+-- The other camps of the level as circles (their radius + the fire's radius): with burning on a body is left inside one only when there is no
+-- other point: a fire there lights near NPCs that sit, sleep or trade (Expand 2026-12-19). One walk over the smart terrains per drag start, no per-frame work.
 local function other_camps(smart)
 	local list = {}
 	local board = sim_board and sim_board.get_sim_board and sim_board.get_sim_board()
@@ -652,13 +686,14 @@ end
 
 -- Walkable points on a ring outside the camp, nearest to the body first. Points other drags are on the way to are left out,
 -- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
--- second helper of a team: only points both may go to. With burning on, none in another camp (all of them there: empty, the body stays).
+-- second helper of a team: only points both may go to. With burning on, points in another camp count only when
+-- all of them lie in one (camps stand close together: else nobody drags there at all; Expand 2026-12-19).
 function drop_vertices(npc, smart, body_pos, body_id, mate)
 	local sp = smart.position
 	local radius = camp_radius(smart)
 	local ring = radius + cdr_settings.get().drop_distance
 	local point = vector()
-	local found, n = {}, 0
+	local found, inside = {}, {} -- points in another camp
 	local off_road, burning = cdr_settings.get().off_road, cdr_settings.get().burning
 	local others = burning and other_camps(smart)
 	for k = 0, RING_POINTS - 1 do
@@ -670,12 +705,16 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 			local ex, ez = vp.x - point.x, vp.z - point.z
 			local cx, cz = vp.x - sp.x, vp.z - sp.z
 			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex)
-				and (not mate or mate:accessible(vertex)) and not (others and in_camps(others, vp)) then
-				n = n + 1
-				found[n] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
+				and (not mate or mate:accessible(vertex)) then
+				local list = others and in_camps(others, vp) and inside or found
+				list[#list + 1] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
 					roof = burning and is_roofed(vertex) or false }
 			end
 		end
+	end
+	if not found[1] and inside[1] then
+		cdr_settings.log("body %d: every drop point lies in another camp, they are used", body_id)
+		found = inside
 	end
 	-- In the open first (with burning on), then soft ground (when the option is on), nearest to the body first within each group.
 	table.sort(found, function(a, b)
@@ -684,7 +723,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 		return a.dist < b.dist
 	end)
 	local vertices, taken = {}, {}
-	for i = 1, n do
+	for i = 1, #found do
 		local v = found[i].vertex
 		local list = drop_taken(body_id, v) and taken or vertices
 		list[#list + 1] = v
@@ -721,7 +760,7 @@ end
 local function on_mutant_use(monster, who)
 	if not monster or not who or not db.actor or who:id() ~= db.actor:id() or monster:alive() then return end
 	local id = monster:id()
-	mutant_id = id
+	mutant_id, mutant_ms = id, time_global()
 	if dead_since[id] then dead_since[id] = time_global() end -- nil: delivered or not tracked
 end
 
@@ -761,6 +800,7 @@ local function on_npc_offline(npc)
 		if owner == id then free(body_id) end
 	end
 	end_tosses_of(id)
+	homing[id] = nil
 	cdr_warm.forget(id)
 end
 
@@ -774,7 +814,7 @@ local function on_unregister(se_obj)
 	end
 	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id], delivered[id] = nil, nil, nil, nil, nil, nil
 	called[id] = nil
-	if mutant_id == id then mutant_id = nil end
+	if mutant_id == id then mutant_id, mutant_ms = nil, nil end
 	if open_id == id then open_id, open_shown = nil, nil end
 end
 

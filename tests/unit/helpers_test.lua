@@ -1071,4 +1071,63 @@ T.test("review 11-5: with burning on no drop point lies in another camp; off: al
 	T.eq(#w.bodies.drop_vertices(a, w.smart, vec(), 10), 16)
 end)
 
+-- test notes 2026-12-19, no. 6: such a body was never dragged
+T.test("every drop point in another camp: they are used all the same, with burning on too", function()
+	local w = world()
+	local a = w.helper(1, 5)
+	w.settings.burning, w.settings.fire_radius = true, 1.5
+	w.smarts = { [7] = { smrt = { id = 7, position = vec(0), arrive_dist = 200, props = { base = 1 }, name = function() return "other" end } } }
+	T.eq(#w.bodies.drop_vertices(a, w.smart, vec(), 10), 16)
+end)
+
+T.test("review 12-3: a small body whose carrier is interrupted before the fling is offered to the fire; after the release not", function()
+	local w = world()
+	local npc, job = thrower(w)
+	w.motions, job.tiny, job.phase = true, true, "carry"
+	npc.pos, npc.dir = vec(79.6), vec(-1)
+	w.objects[10].pos = vec(79.6)
+	T.eq(w.scheme.fling_begin(npc, job, w.objects[10], w.now), true)
+	w.on_drop_of = nil
+	npc.best_enemy = function() return {} end
+	w.check(npc)
+	T.eq(w.on_drop_of, 10)
+	local w2 = world()
+	local n2, j2 = thrower(w2)
+	w2.motions, j2.tiny, j2.phase = true, true, "carry"
+	n2.pos, n2.dir = vec(79.6), vec(1)
+	w2.objects[10].pos = vec(79.6)
+	w2.scheme.fling_begin(n2, j2, w2.objects[10], w2.now)
+	w2.scheme.fling_step(n2, n2.st, j2, w2.objects[10], n2.pos, w2.now)
+	w2.now = w2.now + 950
+	w2.scheme.fling_step(n2, n2.st, j2, w2.objects[10], n2.pos, w2.now)
+	w2.on_drop_of = nil
+	n2.best_enemy = function() return {} end
+	w2.check(n2)
+	T.eq(w2.on_drop_of, nil)
+end)
+
+T.test("review 13-1: a mutant stays held 10 s after its skinning window was last used (search_pending); other bodies are not held", function()
+	local w = world()
+	w.body(10, 0)
+	w.body(11, 0)
+	w.cb.monster_on_actor_use_callback(w.objects[10], w.objects[0])
+	T.eq(w.bodies.search_pending(10, w.now + 9000), true)
+	T.eq(w.bodies.search_pending(10, w.now + 11000), false)
+	T.eq(w.bodies.search_pending(11, w.now), false)
+end)
+
+T.test("review 13-3: two NPCs on their way home from one fire are both kept off bodies and tosses until the job ends", function()
+	local w = world()
+	local a, b, other = w.helper(1, 70), w.helper(2, 71), w.helper(3, 72)
+	local none = function() return false end
+	w.bodies.set_homing(1, true)
+	w.bodies.set_homing(2, true)
+	T.eq(w.bodies.free_near(other, vec(70), 30, function(id) return id == 3 end, w.now), nil, "both walking home")
+	w.bodies.set_homing(1, false)
+	T.eq(w.bodies.free_near(other, vec(70), 30, none, w.now), 1, "the first is free again, the second is not")
+	w.cb.npc_on_net_destroy(b) -- goes offline on its way
+	w.bodies.set_homing(1, true)
+	T.eq(w.bodies.free_near(other, vec(70), 30, none, w.now), 2, "offline clears the mark")
+end)
+
 return T.run()

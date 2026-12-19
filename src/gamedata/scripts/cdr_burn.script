@@ -20,13 +20,26 @@ local ASH_SEC = "cdr_ash"
 local ASH_TINY = "cdr_ash_tiny"
 local ASH_STALKER = { "cdr_ash_st1", "cdr_ash_st2", "cdr_ash_st3" } -- bones with burnt equipment, one at random
 local HALF_PI = math.pi / 2
--- Half the length and width (m) of each pile (tools\cdr_build_ash.py, 1.5 x 0.95 m x its scale): where the ground is measured.
-local ASH_HALF = { [ASH_SEC] = { 0.75, 0.48 }, [ASH_TINY] = { 0.25, 0.16 }, cdr_ash_dog = { 0.6, 0.38 }, cdr_ash_hoof = { 0.86, 0.57 },
-	cdr_ash_sucker = { 0.86, 0.52 }, cdr_ash_chimera = { 0.97, 0.62 }, cdr_ash_gigant = { 1.2, 0.81 } }
+-- Half the length and width (m) of each pile (tools\cdr_build_ash.py, 2.25 x 1.43 m x its scale): where the ground is measured.
+local ASH_HALF = { cdr_ash = { 1.12, 0.71 }, cdr_ash_st1 = { 1.12, 0.71 }, cdr_ash_st2 = { 1.12, 0.71 }, cdr_ash_st3 = { 1.12, 0.71 },
+	cdr_ash_tiny = { 0.38, 0.24 }, cdr_ash_dog = { 0.9, 0.57 }, cdr_ash_hoof = { 1.29, 0.86 },
+	cdr_ash_sucker = { 1.29, 0.78 }, cdr_ash_chimera = { 1.46, 0.93 }, cdr_ash_gigant = { 1.8, 1.21 } }
 local SLOPE_MAX = 0.6 -- rise per m (31 deg): a pile never tilts more
 local sqrt, cos, sin, atan, abs, max, min = math.sqrt, math.cos, math.sin, math.atan, math.abs, math.max, math.min
-local SMOKE = "explosions\\expl_car_smoke_big" -- vanilla vehicle damage smoke (veh_baggi.ltx); restarted by the check when it ends
+local SMOKE = "cdr\\cdr_smoke" -- own steady plume (tools\cdr_smoke_particle.py); the vanilla car smoke emits in bursts: 22 particles at most
+-- The flames lie on the body itself and follow it: the first one at the fire point, then one more per check, each on the next bone of
+-- this list the model has, at least FLAME_GAP m from the others, up to FLAME_MAX.
+local FLAME = "damage_fx\\burn_creatures" -- the engine's burning-creature group (the one the walking NPC burns with, whatever mod ships it), replayed by flames_step until the ash
+local FLAME_GAP = 0.3
+local FLAME_REPLAY_MS = 2500 -- the group's two flame effects live 4 s (fading at the end) and only its smoke goes on to 15 s: each flame is started anew every 2.5 s, the flames of one body half a period apart (fixed)
+local FLAME_MAX = 3      -- on a man or a big mutant (fixed)
+local FLAME_MAX_TINY = 1 -- on a small animal, whose ash is ASH_TINY (fixed)
+local FLAME_BONES = { "bip01_spine2", "bip01_pelvis", "bip01_l_calf", "bip01_r_calf", "bip01_head", "bip01_l_forearm", "bip01_r_forearm",
+	"hip", "left_leg", "right_leg" } -- the last three: burer
+local MOVED = 0.5   -- m: the body lies this far from its fire (lit while it still fell, an explosion): the fire zone is placed anew
+local AT_REST = 0.05 -- m between two checks
 local TICK_MS = 1000
+local QUICK_MS  = 1000     -- a thrown body that has a bystander (its tossers walk off) is looked at again this soon
 local SPREAD_MS = 5000     -- a body within the merge radius catches fire this long after it was dropped, or after the fire started
 -- Charred skin (textures\cdr\cdr_char*.dds, tools\cdr_char_textures.py): every part of the model gets it once, this long
 -- after the fire started (game time, like the stages). Own skins are drawn for the models of GAMMA's remodels; a model
@@ -56,11 +69,15 @@ local STAGE_BURN, STAGE_ASH = 1, 2
 local fires      -- saved: fire number -> { body, zone, ash, ash_sec, stage, t0 (CTime table), burn_s, ash_s (game s), x, y, z, r (radius), gy (ground y), yaw, pitch, roll }
 local by_body    -- body id -> fire number, while it burns
 local live       -- fire number -> { t0 = CTime, here = on the player's level, smoke = particles_object, light = script_light,
+                 -- flames = { { p = particles_object, bone = name or nil (fire point), x, y, z } }, bone_i = last bone tried,
+                 -- zname = the zone's name for the restrictions, bx, by, bz = where the body lay at the last check,
                  -- scan_ms = when it looks for bodies to spread to, held = the player has its body open past the burning time,
                  -- charred = its body wears the charred skin } (not saved)
-local guarded    -- NPC id -> true: stalkers near a fire whose anomaly-avoidance flag this file switched on (not saved: the flag is runtime only)
+local guarded    -- NPC id -> { zone name -> fire number }: stalkers kept out of a fire zone (not saved: the restriction lives on the online NPC only)
+local burnt      -- body id -> true: turned to ash, its object is still there for a moment; never lit again
 local waiting    -- body id -> when it catches fire from a fire within the merge radius (not saved: every fire looks again after a load)
 local ended      -- places where a fire has just turned to ash: bodies waiting near one take over its slot (spread)
+local quick      -- body id -> true: a thrown body that found somebody standing at it (the tossers): looks again in QUICK_MS, not SPREAD_MS
 local flown      -- body id -> true: thrown onto a fire; where it lies decides (spread), not where it was let go (not saved)
 local heirs      -- body id -> true: it waited for a slot next to a fire that ended; it may still catch fire without a fire near (not saved)
 local next_n
@@ -68,7 +85,7 @@ local tick_ms
 local ticking
 
 local function reset_state()
-	fires, by_body, live, waiting, guarded, ended, heirs, flown = {}, {}, {}, {}, {}, {}, {}, {}
+	fires, by_body, live, waiting, guarded, ended, heirs, flown, burnt, quick = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	next_n, tick_ms, ticking = 1, 0, false
 end
 reset_state()
@@ -78,7 +95,7 @@ local tick -- forward
 local function set_ticking(on)
 	if on == ticking then return end
 	ticking = on
-	if not on then waiting, ended, heirs, flown = {}, {}, {}, {} end
+	if not on then waiting, ended, heirs, flown, burnt = {}, {}, {}, {}, {} end
 	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
 end
 
@@ -135,9 +152,33 @@ local function start_light(n, f)
 	l.light = lt
 end
 
+local function stop_flames(n)
+	local l = live[n]
+	for _, fl in ipairs(l and l.flames or {}) do
+		if fl.p:playing() then fl.p:stop() end
+	end
+	if l then l.flames, l.bone_i = nil, nil end
+end
+
+local function add_flame(l, x, y, z, bone)
+	local p = particles_object(FLAME)
+	if not p then return end
+	p:play_at_pos(vector():set(x, y, z))
+	local now = time_global()
+	l.flames[#l.flames + 1] = { p = p, bone = bone, x = x, y = y, z = z, t = now - (#l.flames % 2) * FLAME_REPLAY_MS / 2 }
+end
+
+local function start_flames(n, f)
+	local l = live[n]
+	if not l or not l.here or l.flames or f.stage ~= STAGE_BURN then return end
+	l.flames, l.bone_i = {}, 0
+	add_flame(l, f.x, f.y, f.z)
+end
+
 local function stop_visuals(n)
 	stop_smoke(n)
 	stop_light(n)
+	stop_flames(n)
 end
 
 -- Saved positions are level coordinates: smoke and light only for fires on the player's level.
@@ -154,6 +195,7 @@ local function make_live(n, f)
 		scan_ms = here and f.stage == STAGE_BURN and time_global() + SPREAD_MS or nil }
 	start_smoke(n, f)
 	start_light(n, f)
+	start_flames(n, f)
 end
 
 -- Released by us or by another mod: true when this id still holds an object of that section.
@@ -189,6 +231,7 @@ local function to_ash(n, f)
 	-- the body may be gone already (another mod's corpse cleanup): the ash is left anyway
 	release(f.body, f.body_sec, true)
 	by_body[f.body] = nil
+	burnt[f.body] = true -- still an object until the release went through: the look for bodies in the same check must not light it again
 	-- on the ground under the body (AI map height; the model's rim sinks 4 cm), along the body (fixed_bones: it never moves)
 	local pos = vector():set(f.x, f.gy or f.y, f.z)
 	-- f.lv: level.vertex_id reads the coordinates on the player's level, which may be another one
@@ -257,41 +300,58 @@ function at_edge(p, margin)
 	return near_fire(p, nil, margin)
 end
 
--- Stalkers keep out of the fire: the engine's own anomaly avoidance (ai_stalker_feel.cpp: with the flag off a stalker does not
--- see zones at all) is switched on for each living stalker within GUARD_SCAN m of the fire's edge and put back when it is more
--- than GUARD_KEEP m away. Only the per-NPC runtime flag is touched (no restrictions, nothing saved). A flag that was already on
--- (N.D.A.) is left alone. One spatial query per fire per check.
+-- Stalkers keep out of the fire: each living stalker within GUARD_SCAN m of the fire's edge gets the fire zone as an in-restriction
+-- (the engine's "may not enter", as combat_restrictor and the engine's own anomaly avoidance use it), so its ways lead round the fire from
+-- the start. It is taken off when the NPC is more than GUARD_KEEP m away or the fire ends (Expand 2026-12-19). The engine's avoidance flag,
+-- used before, acts only once an NPC already touches the zone: it stuttered into the fire. The restriction is on the online NPC only, not in
+-- the save. An NPC that stands in the zone may walk out of it (restricted_object.cpp add_border). One spatial query per fire per check.
 local GUARD_SCAN = 8
 local GUARD_KEEP = 11
-local function guard_scan(f)
+local function kept_out(npc, zname)
+	return string.find("," .. (npc:in_restrictions() or "") .. ",", "," .. zname .. ",", 1, true) ~= nil
+end
+
+local function guard_scan(n, f, l)
+	if not l.zname then
+		local zone = level.object_by_id(f.zone) -- not online in the first moment
+		if not zone then return end
+		l.zname = zone:name()
+	end
+	local zname = l.zname
 	level.iterate_nearest(vector():set(f.x, f.y, f.z), f.r + GUARD_SCAN, function(o)
-		-- IsStalker also matches the actor, and the flag exists on CAI_Stalker only (the engine logs an error otherwise)
+		-- IsStalker also matches the actor
 		if o:clsid() == clsid.script_stalker and o:alive() then
 			local id = o:id()
-			-- a guarded stalker whose flag was switched off again (N.D.A. writes it once per NPC, on its first update) gets it back
-			if not o:get_enable_anomalies_pathfinding() then
-				guarded[id] = true
-				o:set_enable_anomalies_pathfinding(true)
-			end
+			if not kept_out(o, zname) then o:add_restrictions("", zname) end -- again when it was offline or another mod cleared it
+			guarded[id] = guarded[id] or {}
+			guarded[id][zname] = n
 		end
 		return false
 	end)
 end
 
--- Does this file hold the avoidance flag of that stalker on? (autotest)
+-- Does this file keep that stalker out of a fire? (autotest)
 function is_guarded(id)
-	return guarded[id] == true
+	return guarded[id] ~= nil
 end
 
--- Gives the flag back to every guarded stalker that left (or whose fire is gone); forgets the ones that are gone or dead.
+-- Lets go of every guarded stalker that left the fire, or whose fire is gone or was placed anew; forgets the ones that are gone or dead.
 local function guard_release()
-	for id in pairs(guarded) do
+	for id, zones in pairs(guarded) do
 		local o = level.object_by_id(id)
 		if not (o and o:alive()) then
 			guarded[id] = nil
-		elseif not near_fire(o:position(), nil, GUARD_KEEP) then
-			o:set_enable_anomalies_pathfinding(false)
-			guarded[id] = nil
+		else
+			local p = o:position()
+			for zname, n in pairs(zones) do
+				local f, l = fires[n], live[n]
+				if not (f and l and l.here and f.stage == STAGE_BURN and l.zname == zname
+					and (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= (f.r + GUARD_KEEP) ^ 2) then
+					o:remove_restrictions("", zname)
+					zones[zname] = nil
+				end
+			end
+			if not next(zones) then guarded[id] = nil end
 		end
 	end
 end
@@ -315,6 +375,10 @@ local THROW_S = 0.6     -- s of flight (gravity alone asks 5.9 m/s up at this ti
 local THROW_VMAX = 11   -- m/s: cap on the speed asked
 local THROW_STEP = 0.01 -- s: a force lasts one physics step (engine fixed_step)
 local GRAVITY = 19.62   -- m/s2: the engine's world gravity
+local THROW_ROLL = 5    -- rad/s: roll about the body's long axis at the release (fixed)
+local THROW_LAG = 0.25  -- share of the speed that parts THROW_FAR m from the centre of mass lag behind by (fixed)
+local THROW_FAR = 0.8   -- m
+local THROW_JITTER = 0.7 -- m/s: random push per part and axis, zero on average (fixed)
 local throw_vel = vector() -- scratch
 function throw_body(body, f)
 	local shell = body and f and body:get_physics_shell()
@@ -328,13 +392,53 @@ function throw_body(body, f)
 		vx, vy, vz = vx * k, vy * k, vz * k
 		speed = THROW_VMAX
 	end
+	-- A body is not one rigid piece: every part gets its own speed (Expand 2026-12-19, "flies like a log"). The centre of mass keeps
+	-- exactly the speed above (so the aim holds); around it the body rolls about its long axis and tumbles, the parts far from the
+	-- centre (hands, feet, head) lag behind and each part gets a small random push, so limbs flop in flight.
+	local ms, cs, n = {}, {}, 0
+	local mt, cx, cy, cz = 0, 0, 0, 0
 	for i = 0, count - 1 do
 		local e = shell:get_element_by_order(i)
 		if e then
-			local k = e:get_mass() / THROW_STEP
-			e:get_linear_vel(throw_vel) -- tossed out of a swing: it moves already
-			e:apply_force((vx - throw_vel.x) * k, (vy - throw_vel.y) * k, (vz - throw_vel.z) * k)
+			local m, c = e:get_mass(), e:global_transform().c
+			n = n + 1
+			ms[n], cs[n] = m, { e = e, x = c.x, y = c.y, z = c.z }
+			mt, cx, cy, cz = mt + m, cx + m * c.x, cy + m * c.y, cz + m * c.z
 		end
+	end
+	if n == 0 or mt <= 0 then return false, "no parts" end
+	cx, cy, cz = cx / mt, cy / mt, cz / mt
+	local hl = max(0.01, sqrt(vx * vx + vz * vz)) -- the throw's horizontal direction d
+	local dx, dz = vx / hl, vz / hl
+	-- long axis (pelvis to neck), else across the throw; the roll turns the top of the body toward the fire
+	local lx, ly, lz = dz, 0, -dx
+	local pb, nb = cdr_settings.bone_id(body, "bip01_pelvis") and body:bone_position("bip01_pelvis"), cdr_settings.bone_id(body, "bip01_neck") and body:bone_position("bip01_neck")
+	if pb and nb then
+		local ax, ay, az = nb.x - pb.x, nb.y - pb.y, nb.z - pb.z
+		local al = sqrt(ax * ax + ay * ay + az * az)
+		if al > 0.1 then
+			lx, ly, lz = ax / al, ay / al, az / al
+			if lx * dz - lz * dx < 0 then lx, ly, lz = -lx, -ly, -lz end -- (L x up) . d > 0
+		end
+	end
+	local wx, wy, wz = lx * THROW_ROLL, ly * THROW_ROLL, lz * THROW_ROLL
+	local sx, sy, sz = 0, 0, 0 -- mass-weighted mean of the extra speed, taken off again
+	for i = 1, n do
+		local p = cs[i]
+		local rx, ry, rz = p.x - cx, p.y - cy, p.z - cz
+		local d = sqrt(rx * rx + ry * ry + rz * rz)
+		local lag = 1 - THROW_LAG * min(1, d / THROW_FAR)
+		p.vx = vx * lag + (wy * rz - wz * ry) + (math.random() - 0.5) * 2 * THROW_JITTER
+		p.vy = vy * lag + (wz * rx - wx * rz) + (math.random() - 0.5) * 2 * THROW_JITTER
+		p.vz = vz * lag + (wx * ry - wy * rx) + (math.random() - 0.5) * 2 * THROW_JITTER
+		sx, sy, sz = sx + ms[i] * p.vx, sy + ms[i] * p.vy, sz + ms[i] * p.vz
+	end
+	sx, sy, sz = sx / mt - vx, sy / mt - vy, sz / mt - vz
+	for i = 1, n do
+		local p = cs[i]
+		local e, k = p.e, ms[i] / THROW_STEP
+		e:get_linear_vel(throw_vel) -- tossed out of a swing: it moves already
+		e:apply_force((p.vx - sx - throw_vel.x) * k, (p.vy - sy - throw_vel.y) * k, (p.vz - sz - throw_vel.z) * k)
 	end
 	return true, speed
 end
@@ -382,14 +486,21 @@ end
 
 -- Does a living stalker other than skip1 / skip2 stand where the fire of this body would burn (its radius + BYSTANDER_MARGIN)? Nobody
 -- that sits, sleeps or trades walks out of a zone that appears on it. One spatial query; the callers ask at most once a second, not per frame.
+-- luacheck: globals cdr_warm
 local BYSTANDER_MARGIN = 1
 function bystander(body, skip1, skip2)
 	local found = false
 	local p = fire_point(body)
-	level.iterate_nearest(vector():set(p.x, p.y, p.z), cdr_settings.get().fire_radius + BYSTANDER_MARGIN, function(o)
+	local fr = cdr_settings.get().fire_radius
+	local warm_r2 = (fr + cdr_warm.edge()) ^ 2
+	level.iterate_nearest(vector():set(p.x, p.y, p.z), fr + BYSTANDER_MARGIN, function(o)
 		if o:clsid() == clsid.script_stalker and o:alive() then
 			local id = o:id()
-			if id ~= skip1 and id ~= skip2 then found = true return true end
+			if id ~= skip1 and id ~= skip2 then
+				-- an NPC warming its hands stands outside the fire and leaves when a fire reaches its edge (cdr_warm EDGE): only inside counts
+				local op = o:position()
+				if not cdr_warm.warming(id) or (op.x - p.x) ^ 2 + (op.z - p.z) ^ 2 <= warm_r2 then found = true return true end
+			end
 		end
 		return false
 	end)
@@ -411,7 +522,7 @@ function let_go(body)
 	on_drop(body, false)
 end
 
--- Once per fire, SPREAD_MS after it started (or after a load), it looks at the game's list of dead bodies. A body in reach waits
+-- Every SPREAD_MS while a fire burns (first look SPREAD_MS after it started or after a load), it looks at the game's list of dead bodies. A body in reach waits
 -- here until a fire slot is free, as long as a fire burns within the merge radius.
 local function spread(now)
 	local v = cdr_settings.get()
@@ -419,10 +530,10 @@ local function spread(now)
 	for n, l in pairs(live) do
 		local f = fires[n]
 		if l.scan_ms and now >= l.scan_ms and f then
-			l.scan_ms = nil
+			l.scan_ms = f.stage == STAGE_BURN and now + SPREAD_MS or nil -- looks again every SPREAD_MS while it burns: a body that comes to lie there later (Expand 2026-12-19)
 			local r2 = max(v.merge_radius, f.r) ^ 2
 			cdr_bodies.each_known(function(id)
-				local body = not by_body[id] and not waiting[id] and level.object_by_id(id)
+				local body = not by_body[id] and not burnt[id] and not waiting[id] and level.object_by_id(id)
 				local p = body and fire_point(body)
 				if p and (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= r2 then waiting[id] = now end
 			end)
@@ -448,7 +559,7 @@ local function spread(now)
 			local body = level.object_by_id(id)
 			if body and flown[id] then
 				-- thrown: it lies where it landed. Lit although its fire turned to ash meanwhile (the record of the ash pile is still there)
-				flown[id] = nil
+				flown[id], quick[id] = nil, true
 				local p = fire_point(body)
 				for n, l in pairs(live) do
 					local f = fires[n]
@@ -456,18 +567,82 @@ local function spread(now)
 				end
 			end
 			if not body or by_body[id] or not cdr_bodies.may_burn(body, now) or not (heirs[id] or near_fire(fire_point(body), v.merge_radius)) then
-				waiting[id], heirs[id] = nil, nil
+				waiting[id], heirs[id], quick[id] = nil, nil, nil
 			elseif not cdr_bodies.is_open(id, now) and burning_here() < v.max_fires then
-				if bystander(body) then
-					waiting[id] = now + SPREAD_MS -- somebody stands there: it waits, and looks again in SPREAD_MS (shortcut: no give-up time)
+				-- The player counts like a bystander (14-2): a body he drags past a fire is not lit under his feet; it is looked at again later
+				local a = db.actor
+				local ap = a and a:position()
+				local bp = ap and fire_point(body)
+				local near_player = bp and (ap.x - bp.x) ^ 2 + (ap.y - bp.y) ^ 2 + (ap.z - bp.z) ^ 2 <= (v.fire_radius + BYSTANDER_MARGIN) ^ 2
+				if near_player or bystander(body) then
+					waiting[id] = now + (quick[id] and QUICK_MS or SPREAD_MS) -- somebody stands there: it waits, and looks again (shortcut: no give-up time); the tossers of a thrown body walk off within seconds
 				else
-					waiting[id], heirs[id] = nil, nil
+					waiting[id], heirs[id], quick[id] = nil, nil, nil
 					local fire, why = start(body)
 					cdr_settings.log("burn: fire spreads to body %d: %s", id, fire and ("fire " .. fire) or why)
 				end
 			end
 		end
 	end
+end
+
+local lie_of, spawn_zone -- below
+
+-- The body lies somewhere else than its fire: damage zone, smoke, light and the later ash pile go there. Not while somebody stands there.
+local function move_fire(n, f, l, body, p)
+	if bystander(body) then return end
+	local lv = level.vertex_id(p)
+	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
+	local gv = body:game_vertex_id()
+	local se_zone = spawn_zone(p, lv, gv, f.r)
+	if not se_zone then return end
+	release(f.zone, f.zone_sec)
+	f.zone, l.zname = se_zone.id, nil -- guard_release takes the old zone off the stalkers
+	f.x, f.y, f.z, f.lv, f.gv = p.x, p.y, p.z, lv, gv
+	f.gy, f.pitch, f.roll = lie_of(p.x, lv < NO_VERTEX and level.vertex_position(lv).y or p.y, p.z, f.yaw, f.ash_sec)
+	local pos = vector():set(p.x, p.y, p.z)
+	if l.smoke then l.smoke:move_to(pos, vector()) end
+	if l.light then
+		l.light:set_position(vector():set(p.x, p.y + LIGHT_HEIGHT, p.z))
+		l.light:update()
+	end
+	cdr_settings.log("burn %d: placed anew, body %d moved", n, f.body)
+end
+
+-- Once per check: one more flame while the body has room for it, the flames follow their bones, and the fire follows the body.
+local function flames_step(n, f, l)
+	local body = level.object_by_id(f.body)
+	if not l.flames or not body or body:alive() or body:section() ~= f.body_sec then return end
+	local p = fire_point(body)
+	local px, py, pz = p.x, p.y, p.z
+	local now = time_global()
+	for _, fl in ipairs(l.flames) do
+		local bp = fl.bone and body:bone_position(fl.bone) or p
+		if (bp.x - fl.x) ^ 2 + (bp.y - fl.y) ^ 2 + (bp.z - fl.z) ^ 2 > AT_REST * AT_REST then
+			fl.x, fl.y, fl.z = bp.x, bp.y, bp.z
+			fl.p:move_to(vector():set(fl.x, fl.y, fl.z), vector())
+		end
+		if now - fl.t >= FLAME_REPLAY_MS or not fl.p:playing() then
+			if fl.p:playing() then fl.p:stop() end
+			fl.p:play_at_pos(vector():set(fl.x, fl.y, fl.z))
+			fl.t = now
+		end
+	end
+	while #l.flames < (f.ash_sec == ASH_TINY and FLAME_MAX_TINY or FLAME_MAX) and l.bone_i < #FLAME_BONES do
+		l.bone_i = l.bone_i + 1
+		local bone = FLAME_BONES[l.bone_i]
+		local bp = cdr_settings.bone_id(body, bone) and body:bone_position(bone)
+		if bp then
+			local free = true
+			for _, fl in ipairs(l.flames) do
+				if (bp.x - fl.x) ^ 2 + (bp.y - fl.y) ^ 2 + (bp.z - fl.z) ^ 2 < FLAME_GAP * FLAME_GAP then free = false break end
+			end
+			if free then add_flame(l, bp.x, bp.y, bp.z, bone) break end
+		end
+	end
+	local rests = l.bx and (px - l.bx) ^ 2 + (py - l.by) ^ 2 + (pz - l.bz) ^ 2 < AT_REST * AT_REST
+	l.bx, l.by, l.bz = px, py, pz
+	if rests and (px - f.x) ^ 2 + (py - f.y) ^ 2 + (pz - f.z) ^ 2 > MOVED * MOVED then move_fire(n, f, l, body, vector():set(px, py, pz)) end
 end
 
 tick = function()
@@ -481,14 +656,16 @@ tick = function()
 		local elapsed = gt:diffSec(l.t0)
 		if f.stage == STAGE_BURN then
 			local over = elapsed >= f.burn_s or not is_ours(f.zone, f.zone_sec)
-			if over and not cdr_bodies.is_open(f.body, now) then
+			local open = cdr_bodies.is_open(f.body, now) -- asked on every check: it moves the 10 s hold of a skinned mutant on (14-1)
+			if over and not open and not cdr_bodies.search_pending(f.body, now) then
 				if l.held then f.burn_s = elapsed end -- the ash time counts from now
 				to_ash(n, f)
 			else
 				l.held = over -- the player has the body open: it burns on until the window closes (Expand 2026-12-18)
 				if l.here then
 					cdr_bodies.hold_burning(f.body) -- again after a load or when the body came online
-					guard_scan(f)
+					flames_step(n, f, l)
+					guard_scan(n, f, l)
 				end
 				local p = l.smoke
 				if p and not p:playing() then p:play_at_pos(vector():set(f.x, f.y, f.z)) end
@@ -500,6 +677,9 @@ tick = function()
 		end
 	end
 	if ticking then spread(now) end -- after the loop: it adds fires
+	for id in pairs(burnt) do
+		if not level.object_by_id(id) then burnt[id] = nil end
+	end
 	if next(guarded) then guard_release() end
 end
 
@@ -532,9 +712,9 @@ local function slope(a, b, mid, half)
 	return max(-SLOPE_MAX, min(SLOPE_MAX, s))
 end
 
--- How the ash pile will lie (Expand 2026-12-19: tilted along the ground): ground height, pitch and roll. Five rays, once per fire,
--- when it starts: the fire may turn to ash while the player is on another level.
-local function lie_of(x, gy, z, yaw, ash_sec)
+-- How the ash pile will lie (Expand 2026-12-19: tilted along the ground): ground height, pitch and roll. Five rays,
+-- when the fire starts or is placed anew: the fire may turn to ash while the player is on another level.
+lie_of = function(x, gy, z, yaw, ash_sec)
 	local half = ASH_HALF[ash_sec] or ASH_HALF[ASH_SEC]
 	local hx, hz = half[1], half[2]
 	local h = yaw + HALF_PI
@@ -547,10 +727,19 @@ local function lie_of(x, gy, z, yaw, ash_sec)
 	return mid, pitch, -atan(sx * cos(pitch))
 end
 
--- Tests and debug: the saved record of fire n (read only), whether its smoke plays now and its light is on.
+-- Tests and debug: the saved record of fire n (read only), whether its smoke plays now, its light is on, how many flames lie on the body.
+-- How many of the body's flames play now (the autotest reads it).
+local function flames_playing(l)
+	local k = 0
+	for _, fl in ipairs(l and l.flames or {}) do
+		if fl.p:playing() then k = k + 1 end
+	end
+	return k
+end
+
 function get_fire(n)
 	local l = live[n]
-	return fires[n], l and l.smoke and l.smoke:playing() or false, l and l.light and l.light.enabled or false
+	return fires[n], l and l.smoke and l.smoke:playing() or false, l and l.light and l.light.enabled or false, l and l.flames and #l.flames or 0, flames_playing(l)
 end
 
 function is_burning(body_id)
@@ -587,6 +776,15 @@ local function set_radius(se_zone, radius)
 	return true
 end
 
+spawn_zone = function(pos, lv, gv, radius)
+	local se_zone = alife_create(FIRE_SEC, pos, lv, gv)
+	if not se_zone then return end
+	if not set_radius(se_zone, radius) then
+		cdr_settings.warn("burn: could not set the radius of zone %d", se_zone.id)
+	end
+	return se_zone
+end
+
 -- Lights a fire on a dead, online body. Returns the fire number, or nil and why not.
 function start(body)
 	local v = cdr_settings.get()
@@ -594,18 +792,15 @@ function start(body)
 	if not body or body:alive() or not (IsStalker(body) or IsMonster(body)) then return nil, "not a dead body" end
 	local id = body:id()
 	if by_body[id] then return nil, "already burning" end
+	if burnt[id] then return nil, "already ash" end
 	local pos = fire_point(body)
 	local lv = level.vertex_id(pos)
 	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
 	local gv = body:game_vertex_id()
-	local zone_sec = FIRE_SEC
-	local se_zone = alife_create(zone_sec, pos, lv, gv)
+	local se_zone = spawn_zone(pos, lv, gv, v.fire_radius)
 	if not se_zone then
-		cdr_settings.warn("burn: could not spawn %s for body %d", zone_sec, id)
+		cdr_settings.warn("burn: could not spawn %s for body %d", FIRE_SEC, id)
 		return nil, "no zone"
-	end
-	if not set_radius(se_zone, v.fire_radius) then
-		cdr_settings.warn("burn: could not set the radius of zone %d", se_zone.id)
 	end
 	local tf = level.get_time_factor() or 1
 	local n = next_n
@@ -613,7 +808,7 @@ function start(body)
 	local yaw, ash_sec = body_yaw(body), ash_section(body)
 	local gy, pitch, roll = lie_of(pos.x, lv < NO_VERTEX and level.vertex_position(lv).y or pos.y, pos.z, yaw, ash_sec)
 	local f = {
-		body = id, body_sec = body:section(), ash_sec = ash_sec, zone = se_zone.id, zone_sec = zone_sec, stage = STAGE_BURN,
+		body = id, body_sec = body:section(), ash_sec = ash_sec, zone = se_zone.id, zone_sec = FIRE_SEC, stage = STAGE_BURN,
 		t0 = utils_data.CTime_to_table(game.get_game_time()),
 		burn_s = v.burn_s * tf, ash_s = v.ash_s * tf,
 		x = pos.x, y = pos.y, z = pos.z, r = v.fire_radius, lv = lv, gv = gv,
@@ -684,7 +879,7 @@ local function on_first_update()
 end
 
 local function on_net_destroy()
-	guarded = {} -- the stalkers go with the level; their flag starts off again
+	guarded = {} -- the stalkers go with the level, the restriction with them
 	for n in pairs(live) do stop_visuals(n) end
 	set_ticking(false)
 end

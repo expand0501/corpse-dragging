@@ -5,6 +5,7 @@ local T = require("harness")
 local V = {}
 V.__index = V
 function V:getH() return self.h or 0 end
+function V:sub(o) self.x, self.y, self.z = self.x - o.x, self.y - o.y, self.z - o.z return self end
 function V:set(x, y, z) if type(x) == "table" then x, y, z = x.x, x.y, x.z end self.x, self.y, self.z = x, y, z return self end
 local function vec(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
 
@@ -31,16 +32,18 @@ local function world(o)
 			get = function() return w.settings end,
 			log = function() end,
 			warn = function(fmt, ...) w.warned[#w.warned + 1] = string.format(fmt, ...) end,
-			bone_id = function() return nil end,
+			bone_id = function(b, name) return b.bones and b.bones[name] and 1 or nil end,
 			BODY_TYPES = { { key = "stalker" }, { key = "dog", cls = { "dog_s" }, ash = "cdr_ash_dog" }, { key = "burer", cls = { "burer_s" } } },
 		},
 		cdr_bodies = {
-			is_open = function(id) return w.open[id] or false end,
+			is_open = function(id) w.open_calls = (w.open_calls or 0) + 1 return w.open[id] or false end,
+			search_pending = function(id) return w.search and w.search[id] or false end,
 			is_tiny = function(b) return b:clsid() == 12 end,
 			may_burn = function(b) return not w.kept[b:id()] end,
 			each_known = function(f) for id in pairs(w.known) do f(id) end end,
 			hold_burning = function(id) w.hold[id] = (w.hold[id] or 0) + 1 end,
 		},
+		cdr_warm = { warming = function(id) return w.warming and w.warming[id] or false end, edge = function() return 0.1 end },
 		game = { get_game_time = function() return setmetatable({ s = w.gsec }, CT) end },
 		utils_data = {
 			CTime_to_table = function(ct) return { s = ct.s } end,
@@ -82,7 +85,8 @@ local function world(o)
 		},
 		particles_object = function(name)
 			local p = { name = name, on = false }
-			function p:play_at_pos() self.on = true end
+			function p:play_at_pos(at) self.on, self.at, self.plays = true, at, (self.plays or 0) + 1 end
+			function p:move_to(at) self.at = at end
 			function p:playing() return self.on end
 			function p:stop() self.on = false end
 			w.particles[#w.particles + 1] = p
@@ -96,7 +100,7 @@ local function world(o)
 			return lt
 		end,
 		-- game vertex 9 (bodies) is on level 1; the actor stands on w.actor_level
-		db = { actor = { game_vertex_id = function() return w.actor_level == 1 and 9 or 20 end } },
+		db = { actor = { game_vertex_id = function() return w.actor_level == 1 and 9 or 20 end, position = function() return w.actor_pos or vec(500, 2, 3) end } },
 		game_graph = function()
 			return {
 				valid_vertex_id = function() return true end,
@@ -119,7 +123,10 @@ local function body(w, monster, x)
 	function b:id() return se.id end
 	function b:alive() return not self.dead end
 	function b:section() return se.sec end
-	function b:position() return vec(x or 1, 2, 3) end
+	b.x = x or 1
+	function b:position() return vec(b.x, 2, 3) end
+	-- b.bones: bone name -> offset along x from the body
+	function b:bone_position(name) return vec(b.x + (b.bones and b.bones[name] or 0), 2, 3) end
 	w.online[se.id], w.known[se.id] = b, true
 	function b:level_vertex_id() return 5 end
 	function b:clsid() return b.cls or 10 end
@@ -418,6 +425,34 @@ T.test("the player has the body open: it burns on, ash when the window closes, t
 	T.eq(w.burn.get_fire(n), nil)
 end)
 
+T.test("review 14-1: the window is asked about on every check of a burning body, not only when its time is over", function()
+	local w = world()
+	w.burn.start(body(w))
+	w.open_calls = 0
+	for _ = 1, 3 do tick(w, 1) end
+	T.ok(w.open_calls >= 3, "asked every check")
+end)
+
+T.test("review 14-2: a body beside the player is not lit; lit after he is gone; a body carried out of reach is not lit", function()
+	local w = world()
+	local _, a = body(w, nil, 3)
+	w.actor_pos = vec(3.5, 2, 3)
+	w.burn.start(body(w))
+	for _ = 1, 12 do tick(w, 1) end
+	T.eq(w.burn.is_burning(a), false, "the player stands beside it")
+	w.actor_pos = vec(500, 2, 3)
+	for _ = 1, 6 do tick(w, 1) end
+	T.eq(w.burn.is_burning(a), true, "the player is gone")
+	local w2 = world()
+	local b2, c = body(w2, nil, 3)
+	w2.actor_pos = vec(3.5, 2, 3)
+	w2.burn.start(body(w2))
+	for _ = 1, 5 do tick(w2, 1) end
+	b2.position = function() return vec(60, 2, 3) end -- carried out of the fire's reach
+	for _ = 1, 12 do tick(w2, 1) end
+	T.eq(w2.burn.is_burning(c), false, "carried away")
+end)
+
 T.test("edge of a fire: its radius + margin, only while it burns", function()
 	local w = world()
 	w.burn.start(body(w))
@@ -489,64 +524,196 @@ T.test("charred skin: put on again after the body was offline and after a load; 
 	T.eq(other.sets, 0)
 end)
 
--- a living stalker: its position and the anomaly-avoidance flag
-local function npc(w, x, flag)
+-- a living stalker: its position and the zones it may not enter (o.zones: name -> true, o.sets: changes made to it)
+local function npc(w, x)
 	local se = w.new_se("stalker")
-	local o = { stalker = true, pos = vec(x, 2, 3), flag = flag or false, sets = 0, dead = false }
+	local o = { stalker = true, pos = vec(x, 2, 3), zones = {}, sets = 0, dead = false }
 	function o:id() return se.id end
 	function o:clsid() return 1 end
 	function o:alive() return not self.dead end
 	function o:position() return self.pos end
-	function o:get_enable_anomalies_pathfinding() return self.flag end
-	function o:set_enable_anomalies_pathfinding(v) self.flag = v self.sets = self.sets + 1 end
+	function o:in_restrictions()
+		local t = {}
+		for name in pairs(self.zones) do t[#t + 1] = name end
+		return table.concat(t, ",")
+	end
+	function o:add_restrictions(out, name) T.eq(out, "") self.zones[name] = true self.sets = self.sets + 1 end
+	function o:remove_restrictions(out, name) T.eq(out, "") self.zones[name] = nil self.sets = self.sets + 1 end
 	w.online[se.id], w.npcs[#w.npcs + 1] = o, o
 	return o
 end
 
--- v1.1.0 (run 20261218-235158): IsStalker also matches the actor, and the flag call on it made the engine log an error at every check
-T.test("avoidance: the actor near a fire is not asked for the flag", function()
+-- the fire zone comes online; returns its name
+local function zone_online(w, n)
+	local id = w.burn.get_fire(n).zone
+	local name = "cdr_fire" .. id
+	w.online[id] = { name = function() return name end }
+	return name
+end
+
+-- v1.1.0 (run 20261218-235158): IsStalker also matches the actor
+T.test("avoidance: the actor near a fire is left alone", function()
 	local w = world()
-	w.burn.start(body(w))
+	zone_online(w, w.burn.start(body(w)))
 	local actor = { pos = vec(4, 2, 3) }
 	function actor:clsid() return 2 end
 	function actor:alive() return true end
-	function actor:get_enable_anomalies_pathfinding() error("the actor has no such flag") end
+	function actor:in_restrictions() error("the actor has no restrictions") end
 	w.npcs[#w.npcs + 1] = actor
 	tick(w, 1) -- no error: the check leaves the actor alone
 end)
 
-T.test("avoidance: stalkers near a fire get the engine flag, it goes back when they are 11 m from the edge; one already on is left alone", function()
+T.test("avoidance: stalkers near a fire may not enter its zone, until they are 11 m from the edge; other restrictions stay", function()
 	local w = world()
-	w.burn.start(body(w)) -- fire at x 1, radius 2
-	local near, far, on, out = npc(w, 5), npc(w, 30), npc(w, 6, true), npc(w, 20)
+	local n = w.burn.start(body(w)) -- fire at x 1, radius 2
+	local near, far, out = npc(w, 5), npc(w, 30), npc(w, 20)
+	near.zones.other = true
 	tick(w, 1)
-	T.eq(near.flag, true)
-	T.eq(far.flag, false)
-	T.eq(on.flag, true)
-	T.eq(on.sets, 0)
-	T.eq(out.flag, false) -- 19 m from the fire: past the 8 m reach
+	T.eq(near.sets, 0) -- the zone is not online yet
+	local z = zone_online(w, n)
+	tick(w, 1)
+	T.eq(near.zones[z], true)
+	T.eq(w.burn.is_guarded(near:id()), true)
+	T.eq(next(far.zones), nil)
+	T.eq(next(out.zones), nil) -- 19 m from the fire: past the 8 m reach
 	near.pos = vec(12, 2, 3) -- 11 m from the fire centre, 9 m from its edge: kept
 	tick(w, 1)
-	T.eq(near.flag, true)
-	near.pos = vec(15, 2, 3) -- 12 m from the edge: given back
+	T.eq(near.zones[z], true)
+	near.pos = vec(15, 2, 3) -- 12 m from the edge: let go
 	tick(w, 1)
-	T.eq(near.flag, false)
-	T.eq(on.flag, true)
+	T.eq(near.zones[z], nil)
+	T.eq(near.zones.other, true)
 	T.eq(near.sets, 2)
+	T.eq(w.burn.is_guarded(near:id()), false)
 end)
 
-T.test("avoidance: the flag is given back when the fire becomes ash; a dead or gone stalker is forgotten", function()
+T.test("avoidance: one of two fires goes out, only its zone is taken off", function()
 	local w = world()
-	w.burn.start(body(w))
+	w.settings.merge_radius = 0
+	local z1 = zone_online(w, w.burn.start(body(w)))
+	tick(w, 30)
+	local z2 = zone_online(w, w.burn.start(body(w, false, 8)))
+	local a = npc(w, 4.5)
+	tick(w, 1)
+	T.eq(a.zones[z1] and a.zones[z2], true)
+	tick(w, 30)
+	T.eq(a.zones[z1], nil)
+	T.eq(a.zones[z2], true)
+end)
+
+T.test("avoidance: the zone is taken off when the fire becomes ash; a dead or gone stalker is forgotten", function()
+	local w = world()
+	local z = zone_online(w, w.burn.start(body(w)))
 	local a, b, c = npc(w, 4), npc(w, 3), npc(w, 2)
 	tick(w, 1)
-	T.eq(a.flag and b.flag and c.flag, true)
+	T.eq(a.zones[z] and b.zones[z] and c.zones[z], true)
 	b.dead = true
 	w.online[c:id()] = nil
 	tick(w, 60) -- burn time over: ash
-	T.eq(a.flag, false)
-	T.eq(b.flag, true) -- dead: left as it is
+	T.eq(a.zones[z], nil)
+	T.eq(b.sets, 1) -- dead: left as it is
 	T.eq(c.sets, 1)
+end)
+
+-- test notes 2026-12-19, no. 2: the look for bodies in the same check found the body turned to ash (released, its object still there) and lit it again
+T.test("a body turned to ash is never lit again while its object is still there", function()
+	local w = world()
+	w.settings.burn_s = 5
+	local b, id = body(w)
+	local n = w.burn.start(b)
+	for _ = 1, 12 do tick(w, 1) end
+	T.eq(w.burn.get_fire(n).stage, 2)
+	T.eq(w.burn.is_burning(id), false)
+	T.eq(w.burn.start(b), nil)
+	w.online[id] = nil -- gone now: its id may be used again
+	tick(w, 1)
+	local b2 = body(w)
+	b2.id = function() return id end
+	w.objects[id], w.online[id] = { id = id, section_name = function() return "stl_test" end }, b2
+	T.ok(w.burn.start(b2) ~= nil)
+end)
+
+local function flames(w)
+	local t = {}
+	for _, p in ipairs(w.particles) do
+		if p.name == "damage_fx\\burn_creatures" and p.on then t[#t + 1] = p end
+	end
+	return t
+end
+
+-- test notes 2026-12-19, no. 1
+T.test("flames: one more each check on the next bone at least 0.3 m from the others, they follow the body and end with the fire", function()
+	local w = world()
+	local b = body(w)
+	b.bones = { bip01_spine2 = 0.1, bip01_pelvis = 0.4, bip01_l_calf = 0.9, bip01_r_calf = 0.95, bip01_head = -0.5 }
+	local n = w.burn.start(b)
+	T.eq(#flames(w), 1)
+	tick(w, 1)
+	T.eq(#flames(w), 2) -- spine2 is too near to the first one: pelvis
+	for _ = 1, 8 do tick(w, 1) end
+	local all = flames(w)
+	T.eq(#all, 3) -- FLAME_MAX
+	T.eq(select(4, w.burn.get_fire(n)), 3)
+	for i = 1, #all do
+		for j = i + 1, #all do T.ok(math.abs(all[i].at.x - all[j].at.x) >= 0.3) end
+	end
+	b.x = 1.2
+	tick(w, 1)
+	T.near(all[1].at.x, 1.2) T.near(all[2].at.x, 1.6)
+	all[2].on = false -- ended by itself: started again
+	tick(w, 1)
+	T.eq(#flames(w), 3)
+	tick(w, 60)
+	T.eq(#flames(w), 0)
+end)
+
+-- Expand 2026-12-19: the group's flames live 4 s, its smoke 15 s: every flame starts anew every 2.5 s, so the fire does not die down
+T.test("flames: each one is started anew every 2.5 s, the flames of one body half a period apart", function()
+	local w = world()
+	local b = body(w)
+	b.bones = { bip01_spine2 = 0.1, bip01_pelvis = 0.4, bip01_l_calf = 0.9, bip01_r_calf = 0.95, bip01_head = -0.5 }
+	w.burn.start(b)
+	for _ = 1, 4 do tick(w, 1) end
+	local all = flames(w)
+	T.eq(#all, 3)
+	local before = {}
+	for i, p in ipairs(all) do before[i] = p.plays end
+	for _ = 1, 20 do tick(w, 1) end
+	for i, p in ipairs(all) do
+		local plays = p.plays - before[i]
+		T.ok(plays >= 6 and plays <= 10) -- 20 s / 2.5-3.5 s
+	end
+end)
+
+T.test("the fire follows a body that moved more than 0.5 m once it lies still, not with a stalker there; the old zone goes", function()
+	local w = world()
+	local b = body(w)
+	local n = w.burn.start(b)
+	local old, z = w.burn.get_fire(n).zone, zone_online(w, n)
+	local a = npc(w, 7)
+	tick(w, 1)
+	T.eq(a.zones[z], true)
+	b.x = 3
+	tick(w, 1)
+	T.eq(w.burn.get_fire(n).zone, old) -- still moving
+	a.pos = vec(3.5, 2, 3)
+	tick(w, 1)
+	T.eq(w.burn.get_fire(n).zone, old) -- somebody stands there
+	a.pos = vec(7, 2, 3)
+	tick(w, 1)
+	local f = w.burn.get_fire(n)
+	T.ok(f.zone ~= old)
+	T.eq(w.objects[old], nil)
+	T.eq(w.objects[f.zone].shapes[1].radius, 2)
+	T.near(f.x, 3)
+	T.eq(a.zones[z], nil)
+	local z2 = zone_online(w, n)
+	tick(w, 1)
+	T.eq(a.zones[z2], true)
+	for _, p in ipairs(w.particles) do T.near(p.at.x, 3) end
+	T.near(w.lights[1].pos.x, 3)
+	tick(w, 60)
+	T.near(w.objects[w.burn.get_fire(n).ash].pos.x, 3)
 end)
 
 -- a ragdoll with parts of the given masses; forces are recorded
@@ -554,7 +721,8 @@ local function shell(b, masses)
 	b.forces = {}
 	local parts = {}
 	for i, m in ipairs(masses) do
-		parts[i - 1] = { get_mass = function() return m end, get_linear_vel = function(_, o) o:set(b.speed or vec()) end,
+		parts[i - 1] = { get_mass = function() return m end, global_transform = function() return { c = vec(3 + i * 0.4, 2, 3) } end,
+			get_linear_vel = function(_, o) o:set(b.speed or vec()) end,
 			apply_force = function(_, x, y, z) b.forces[#b.forces + 1] = { m = m, x = x, y = y, z = z } end }
 	end
 	function b:get_physics_shell()
@@ -590,12 +758,17 @@ T.test("throw: one impulse per part, mass x speed / step, aimed at the fire; a b
 	T.eq(#b.forces, 2)
 	T.ok(b.forces[1].x < 0, "towards the fire")
 	T.ok(b.forces[1].y > 0, "up")
-	T.near(b.forces[2].x / b.forces[1].x, 3, 1e-6) -- 30 kg gets three times the force of 10 kg
-	-- let go out of a swing: the speed it has already is not added to the speed asked
-	local still = b.forces[1].x
+	-- the parts fly at their own speeds (roll, lag, jitter), the centre of mass at the speed asked: total force = total mass x speed / step
+	local sx, sy, sz = 0, 0, 0
+	for i = 1, 2 do sx, sy, sz = sx + b.forces[i].x, sy + b.forces[i].y, sz + b.forces[i].z end
+	T.near(math.sqrt(sx * sx + sy * sy + sz * sz), 40 * speed / 0.01, 1e-3)
+	T.ok(sx < 0 and sy > 0, "the whole body goes towards the fire and up")
+	T.ok(b.forces[1].x / 10 ~= b.forces[2].x / 30, "the parts do not get one speed")
+	-- let go out of a swing: the speed it has already is not added to the speed asked (the total moves by mass x its speed / step)
 	b.speed = vec(-2, 0, 0)
 	w.burn.throw_body(b, f)
-	T.near(b.forces[3].x, still + 2 * 10 / 0.01, 1e-6)
+	local tx = b.forces[3].x + b.forces[4].x
+	T.near(tx, sx + 2 * 40 / 0.01, 1e-3)
 end)
 
 T.test("throw: a thrown body catches fire from the fire without being lit by anyone; a far one is forgotten", function()
@@ -732,7 +905,7 @@ end)
 
 T.test("ash pile: a wall or a hole on one side does not tilt it, a steep slope tilts it 31 deg at most", function()
 	local w = world()
-	w.ground = function(x) if x > 1.2 then return 1.4 elseif x < 0.8 then return nil end return 0.5 end
+	w.ground = function(x) if x > 1.2 then return 1.8 elseif x < 0.8 then return nil end return 0.5 end -- steeper than 45 deg seen from the pile's middle
 	local f = w.burn.get_fire(w.burn.start((body(w))))
 	T.near(f.pitch, 0) T.near(f.roll, 0)
 	w = world()
@@ -759,6 +932,45 @@ T.test("review 7: the ash pile gets the fire's own vertex, not one read with the
 	w.vid = 99 -- what level.vertex_id would say now
 	tick(w, 60)
 	T.eq(w.objects[w.burn.get_fire(n).ash].lv, lv)
+end)
+
+T.test("review 12-1: an NPC warming its hands blocks only inside the fire radius + 0.1 m, others within + 1 m", function()
+	local w = world()
+	w.burn.start(body(w)) -- fire at x 1, radius 2
+	local b = body(w, nil, 3.6) -- 2.6 m from the centre
+	local n = npc(w, 3.4) -- 0.2 m from the body: inside radius 2 + 0.1
+	T.eq(w.burn.bystander(b), true)
+	n.pos = vec(5.9, 2, 3) -- 2.3 m from the body
+	T.eq(w.burn.bystander(b), true, "a sitting NPC counts within radius + 1 m")
+	w.warming = { [n:id()] = true }
+	T.eq(w.burn.bystander(b), false, "a warming NPC outside radius + 0.1 m does not")
+	n.pos = vec(5.0, 2, 3) -- 1.4 m from the body: inside
+	T.eq(w.burn.bystander(b), true)
+end)
+
+T.test("review 12-2: a burning body is not released while a search animation waits for the window", function()
+	local w = world()
+	local b, id = body(w)
+	local n = w.burn.start(b)
+	w.search = { [id] = true }
+	tick(w, 70)
+	T.eq(w.burn.get_fire(n).stage ~= nil and w.burn.is_burning(id), true)
+	w.search = nil
+	tick(w, 2)
+	T.eq(w.burn.is_burning(id), false)
+end)
+
+T.test("review 13-2: a body that comes to lie beside a burning fire later catches fire; none after the fire is ash", function()
+	local w = world()
+	w.burn.start(body(w))
+	for _ = 1, 8 do tick(w, 1) end
+	local _, late = body(w, nil, 2) -- comes to lie there 8 s after the start
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(late), true)
+	tick(w, 100) -- the first fire is ash
+	local _, after = body(w, nil, 2)
+	for _ = 1, 8 do tick(w, 1) end
+	T.eq(w.burn.is_burning(after), false)
 end)
 
 return T.run()

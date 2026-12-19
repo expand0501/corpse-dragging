@@ -455,6 +455,8 @@ local function end_job(npc, st, failed, why)
 		leave_spot(npc, job)
 	elseif job.phase == "burn" and not job.lit then -- interrupted while pouring or lighting: a fire beside it must still get it
 		unburned = true
+	elseif (job.phase == "fling" or job.phase == "putdown") and job.throw and job.drop_i == 1 and not job.dropped then
+		unburned = true -- a small body: interrupted before the fling or the put down at the fire
 	end
 	st.job = nil
 	wait_idle(npc, job, false)
@@ -463,6 +465,7 @@ local function end_job(npc, st, failed, why)
 	if job.team then cdr_bodies.cancel_team(job.team, why and sformat("%s (%d): %s", npc:name(), npc:id(), why) or "done") end
 	if cdr_bodies.finish(job.body_id) then cdr_pull.stop(job.body_id) cdr_carry.stop(job.body_id) end
 	cdr_bodies.release(job.body_id, npc:id())
+	cdr_bodies.set_homing(npc:id(), false)
 	local bs = db.storage[job.body_id]
 	if bs and bs.corpse_already_selected == npc:id() then bs.corpse_already_selected = nil end
 	cdr_warm.leave(job.body_id, npc:id())
@@ -1275,6 +1278,7 @@ function dropped(npc, st, job, how, tg)
 	local id, body_id = npc:id(), job.body_id
 	cdr_settings.log("%s (%d) %s body %d", npc:name(), id, how, body_id)
 	cdr_bodies.deliver(body_id)
+	job.dropped = true
 	local body = level.object_by_id(body_id)
 	if not body or not cdr_settings.get().burning then return end_job(npc, st, false) end
 	if job.throw then -- thrown onto the fire it was dragged to; the fire may be gone by now: then it is lit like any body
@@ -1394,6 +1398,7 @@ function fling_step(npc, st, job, body, npos, tg)
 	elseif tg >= job.t0 + FLING.release then
 		cdr_carry.stop(job.body_id)
 		cdr_bodies.deliver(job.body_id)
+		job.dropped = true
 		if not throw_now(npc, body, f) then return light_after(npc, st, job, body, tg) end
 		job.flung, job.deadline = job.t0 + FLING.ms, job.t0 + FLING.ms + 2000
 	end
@@ -1575,13 +1580,24 @@ end
 local function way_out(npc, npos, fp, radius)
 	local dx, dz = npos.x - fp.x, npos.z - fp.z
 	local a = dx * dx + dz * dz > 0.01 and atan2(dz, dx) or 0
-	local p, d, min = vector(), radius + BURN.walk, radius + BURN.clear
+	local p, min = vector(), radius + BURN.clear
+	-- the walk distance first, then 1 m and 2 m further: where the first ring has no cell (a wall, a fence; run 20261219-091602) a wider one may
+	for _, extra in ipairs({ 0, 1, 2 }) do
+		local d = radius + BURN.walk + extra
+		for i = 1, #BURN.turns do
+			local b = a + BURN.turns[i]
+			local v = vertex_at(npc, p, fp.x + cos(b) * d, fp.y, fp.z + sin(b) * d)
+			local vp = v and level.vertex_position(v)
+			if vp and (vp.x - fp.x) ^ 2 + (vp.z - fp.z) ^ 2 >= min * min and not cdr_burn.at_edge(vp, BURN.clear) then return v end
+		end
+	end
+	-- nothing found: one line says why each of the first ring's points failed
+	local d, why = radius + BURN.walk, {}
 	for i = 1, #BURN.turns do
 		local b = a + BURN.turns[i]
-		local v = vertex_at(npc, p, fp.x + cos(b) * d, fp.y, fp.z + sin(b) * d)
-		local vp = v and level.vertex_position(v)
-		if vp and (vp.x - fp.x) ^ 2 + (vp.z - fp.z) ^ 2 >= min * min and not cdr_burn.at_edge(vp, BURN.clear) then return v end
+		why[#why + 1] = vertex_why(npc, p, fp.x + cos(b) * d, fp.y, fp.z + sin(b) * d)
 	end
+	cdr_settings.log("%s (%d): no cell out of the fire, first ring: %s", npc:name(), npc:id(), table.concat(why, ", "))
 end
 
 -- Shortest distance from p to the segment a-b on the ground plane.
@@ -1739,7 +1755,7 @@ function warm_step(npc, st, job, tg)
 	if job.motion then npc:clear_animations() job.motion = nil end
 	job.phase, job.lit, job.warmed, job.light_end = "burn", true, true, tg -- warmed: a guest too, not again
 	job.deadline = tg + BURN.home_ms
-	cdr_bodies.claim(job.body_id, npc:id()) -- not called for a body until it is round the fire
+	cdr_bodies.set_homing(npc:id(), true) -- not called for a body until it is round the fire (own table: a body's claim holds one NPC)
 end
 
 function carry_step(npc, st, job, body, npos, tg)
@@ -2317,9 +2333,10 @@ function act_cdr:finalize()
 		if cdr_settings.get().debug then
 			local m = self.object:motivation_action_manager()
 			local parts = {}
+			-- evaluator ids only, never an action id: newer modded exes end the game on an unknown id, pcall does not help
 			local ev = { enemy = stalker_ids.property_enemy, danger = stalker_ids.property_danger, wounded = xr_evaluators_id.wounded_exist,
 				meet = xr_evaluators_id.stohe_meet_base + 1, abuse = xr_evaluators_id.abuse_base, corpse = xr_evaluators_id.corpse_exist,
-				alife = xr_actions_id.alife, items = stalker_ids.property_items, wounded_self = xr_evaluators_id.sidor_wounded_base }
+				items = stalker_ids.property_items, wounded_self = xr_evaluators_id.sidor_wounded_base }
 			for k, id in pairs(ev) do
 				local ok, r = pcall(function() return m:evaluator(id):evaluate() end)
 				parts[#parts + 1] = k .. "=" .. tostring(ok and r)

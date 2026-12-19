@@ -76,11 +76,7 @@ function begin(npc, job, tg)
 end
 
 local function taken(id)
-	if called[id] then return true end
-	for _, at in pairs(places) do
-		if at[id] then return true end
-	end
-	return false
+	return called[id] or warming(id)
 end
 
 -- The host looks for guests: each NPC once per fire, a call nobody took is given to another one.
@@ -97,7 +93,13 @@ local function ask(npc, job, f, tg)
 	local function skip(id) return visit.seen[id] or taken(id) end
 	while visit.n < cdr_settings.get().warm_guests do
 		local id = cdr_bodies.free_near(npc, fp, RANGE, skip, tg)
-		if not id then return end
+		if not id then
+			if not visit.why then
+				visit.why = true
+				cdr_settings.log("nobody to call to the fire of body %d: %s", job.body_id, cdr_bodies.free_why(npc, fp, RANGE, skip, tg))
+			end
+			return
+		end
 		visit.n, visit.seen[id] = visit.n + 1, true
 		called[id] = { body = job.body_id, limit = tg + CALL_MS }
 		cdr_settings.log("%s (%d) is called to the fire of body %d", tostring(level.object_by_id(id):name()), id, job.body_id)
@@ -187,6 +189,18 @@ function step(npc, job, tg)
 		ask(npc, job, f, tg)
 	end
 	return false
+end
+
+-- Has this NPC a place at a fire (standing or on its way)?
+function warming(npc_id)
+	for _, at in pairs(places) do
+		if at[npc_id] then return true end
+	end
+	return false
+end
+
+function edge()
+	return EDGE
 end
 
 -- Tests: the NPC ids at the fire of this body (standing or on their way).
