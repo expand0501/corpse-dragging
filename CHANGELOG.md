@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- Fix: the enemy check added in 1.2.1 filled the console and log with red "CScriptEntity : cannot access class member Alive!" errors (it asked items, boxes and anomalies near the NPC whether they are alive). It now looks at the kind of object first. Nothing else changes.
+
 ## 1.2.1
 
 - Fix: NPCs started dragging bodies in the middle of a firefight. Nobody starts a drag now while a living enemy (a hostile stalker or mutant, or you if the NPC is hostile to you) is within 40 m. A drag already under way is not affected.

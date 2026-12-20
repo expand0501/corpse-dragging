@@ -259,7 +259,8 @@ local function hostile_near(npc)
 		found = true
 	else
 		level.iterate_nearest(vector():set(pos.x, pos.y, pos.z), r, function(o)
-			if o:id() ~= id and o:alive() and not TINY[o:clsid()] and (IsStalker(o) or IsMonster(o)) and npc:relation(o) == game_object.enemy then
+			-- class first: alive() on an item, box or anomaly makes the engine log "cannot access class member Alive"
+			if o:id() ~= id and not TINY[o:clsid()] and (IsStalker(o) or IsMonster(o)) and o:alive() and npc:relation(o) == game_object.enemy then
 				found = true
 				return true
 			end
