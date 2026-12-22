@@ -1623,3 +1623,87 @@ Sources: 4 screenshots, clips 08.25 and 08.45, runs up to `20261219-084615`, pro
   - `20261219-111120`: PASS burn_moved_leave 6, burn_player_near 5.
   - Pictures `reports\shots-cdr-113`, looked at by Claude: flames on the tushkano, the stalker, the moved body and the body lit by spreading burn steadily until the end. Not judged by Expand yet.
 - Seen once (`20261219-105216`): a drag gave up as "snagged" at the known place of `claude_test`.
+
+## Moved from the autotest suite doc (2026-12-22)
+
+Unchanged text of `tools\autotest\suites\cdr.md`: run results and notes on test versions up to 2026-12-19. "Not run yet" and check descriptions are as of their date; the current checks are in that file.
+
+Poltergeist excluded by the mod (session 8, 2026-12-10: `cdr_bodies` never-dragged classes; its object is removed at death): `mutant_poltergeist` and its MCM "heavy" checkbox are gone.
+
+Carry (session 9) removed 2026-12-10 with the mod's carry code (Expand: tushkano and rat skipped for now): scenarios `tiny_off`, `carry_interrupt`, `probe_hide` and the carry checks are gone; `basics` expects 7 + #BODY_TYPES options.
+
+Session 10 (2026-12-10): a "no way to the body" line (the mod's approach give-up, another helper takes the body) is not a failure; the scenario waits for the drop. The test camp has one spot where a bloodsucker limb catches in the ground (snag ~1 in 13 grabs; NPC feet y -20.35); dragger 47880 often meets an anomaly field on its way to bodies (vertex 40329).
+
+Session 11 (2026-12-10, final regression, 5 launches of <= 6): 26 PASS, 2 FAIL. Test limit: the fake camp lists only `T.ids.dragger`, so when that NPC gives up ("no way to the body") nobody else can take the body and the scenario times out "never dropped" (a test FAIL, not a mod bug). Fixed the same day: the runner keeps a backup dragger (second nearest idle stalker that passes `cdr_bodies.is_idle_helper`); a "no way to the body" line hands it the fake camp (`DIAG no way: backup dragger <id> gets the fake camp`). Before the mod's trader fix that backup was ZoneCars' vehicle dealer (run 163727), which exposed the missing trader check.
+
+Session 18 (2026-12-12, run 20261212-055058): the wide way search found a route in 5 of 5 drags (73-93 ms), every drag delivered, no body stuck; the turn arc ran 5 times and ended each time. `team_grab_contact` still fails every drag (hand to grip part up to 0.75 m, limit 0.4): open mod problem, not a test bug.Run 20261212-061142 (team_gigant x4): new debug line `pull: team grip part from the hand back/side/up ...`; the foot gap is side (feet outward of the hands, 0.2-0.9 m) plus one trailing foot (1.0-1.6 m back at its servo limit), not height. #2 fell back to layout B ("no approach point at the feet") and ended "body stuck". After a "done" the same body was grabbed again by a new team (unknown: runner or mod).
+
+Session 19 (2026-12-12, run 20261212-062949, team_gigant x5): UNCLEAR 1 (setup), FAIL 4 on `team_grab_contact` only; all drags delivered. New lines: `team: body N feet X m apart across the body, pair gap Y m` (at the grab), the grip line splits speed cap and force cap, and `team follower: ... ahead of the leader, ... to its right (gap G), <where sent>` once a second (added after this run). Runs 20261212-064336 and -065958 (x4 each, the second with the leader wait and its line `team: leader waits, follower ...`): UNCLEAR 1 (setup) + FAIL 3 each, again `team_grab_contact` only, all drags delivered. The first scenario of every launch stays UNCLEAR (`team_helpers` skipped): plan one extra scenario per launch.
+
+Session 20 (2026-12-12, runs 20261212-072059 and -073221, team_gigant x4 each): UNCLEAR 1 (setup) each; FAIL 3, then PASS 1 + FAIL 2. Overlap (`part-frames inside 0.3 m`) concentrates between `team: body N turns ...` and `turned`: compare turning and the rest separately, and runs only with similar turn angles. New line `team turn: point i of n, leader X m, follower Y m off`. No check counts overlap while turning yet.
+
+Run `20261212-160752` (team_gigant x5, first run of the turn around the chest): UNCLEAR 1, FAIL 4 (`team_grab_contact`); 2 turns
+ended, 2 refused ("no room to turn"); Expand saw the NPCs pull in different directions. Fix:
+`mods\corpse-dragging\docs\history.md` "Session 21".
+
+Run `20261212-162044` (x5, same-angle turn): UNCLEAR 2, FAIL 3; 3 of 3 turns ended, giant falls behind after the turn (2 of 3). New
+debug text: `lag pull N%` at the end of the grip line, `waits at body N for the other helper`.
+
+Run `20261212-163301` (x5, lag pull + idle): UNCLEAR 1, FAIL 4 (contact 2, collar fallback 1, scenario cut off by an unexplained save load 1).
+
+Run `20261212-173441` (x5): no result, engine crash on a sound file after load 2 (not the mod). Run `20261212-180208` (x5, new follower
+placement): UNCLEAR 1, FAIL 4 (`team_grab_contact` only). New debug text: `sideways to its place`, `to its point N m to the right`,
+and the reason per point in `no approach point at the feet (point a/b: ...)`. Details: the mod's `docs\history.md` "Session 22".
+
+Run `20261212-195605` (x5, wide cornering): UNCLEAR 1 (`team_helpers`), FAIL 4 (`team_grab_contact` only). Route lines now say `N of them with
+< 2.5 m free around` and `N route points (M shifted left)`. The suite has no check for the giant catching on a corner, nor for overlap.
+After that run the turn line also says `apart N m at the grab, N m at the end (gap N)`, and `leader waits at point` / `follower waits` appear.
+
+Run `20261212-201842` (x5, tight-turn fix): UNCLEAR 1 (`team_helpers`), FAIL 4 (`team_grab_contact` only).
+
+Run `20261212-212058` (x4 + `team_gigant_no_feet`, turn round before the grab): PASS 1 (no_feet), UNCLEAR 1, FAIL 3 (contact 0.4-0.5 m; one
+grab 3 m off, fixed after the run). New lines: `team pose: ...` (spot, facing, hand to foot at the start of the pull), `is off its foot again`.
+Run `20261212-213300` (x5): UNCLEAR 1, FAIL 4 (contact 0.43-0.62 m); all grabs at the feet, all delivered.
+`team_grab_contact` since the lift (session 25): measured from the first step (`team lift: ...` line + the 2 team lines begun after it), not from
+the grab; limit still 0.4 m. Contact numbers of runs before that are not comparable.
+Run `20261212-215448` (x5, lift): UNCLEAR 1, FAIL 4 (contact 3: in the hands at the first step, 0.42-0.71 m off while walking; 1 =
+`team_drag_ended_early` because a foot was off the AI map: the mod gave up as decided, not a bug).
+Since session 26: a foot off the AI map = skipped `team_foot_reachable` (UNCLEAR), not `team_drag_ended_early`; `DATA OVERLAP in the turn` / `outside it`
+lines per drag (part-frames without the held foot, mean and worst hand to foot; no limit agreed, so no verdict).
+Run `20261212-221249` (x5): PASS 2, UNCLEAR 1 (`team_helpers`), FAIL 2 (`team_grab_contact`, 0.43 and 0.46 m); overlap in the turn in 3 of 4 drags.
+Run `20261212-223221` (x5): PASS 1, UNCLEAR 1 (`team_helpers`), FAIL 3 (`team_grab_contact`). After it the mod measures contact from the hand to the
+toes (before: to the wrist bone) and counts toes as overlap: not comparable with earlier runs.
+Run `20261212-225024` (x5, toe hold): PASS 1, FAIL 2 (`team_grab_contact` 0.48 m; `team_formed`: no team in 150 s, both helpers in danger state: setup), UNCLEAR 2.
+Run `20261212-231036` (x5, follower stops when ahead): UNCLEAR 1 (`team_helpers`), FAIL 4 (`team_grab_contact`: 0.60, 0.47, 2.15, 0.45 m); the follower's foot
+trails 0.14-0.31 m on average on the straight (before 0.40-0.65). New log text: `team follower: ... stands (body stuck)`.
+Run `20261212-233240` (x5, distance to the foot checked up to the grab): PASS 2, UNCLEAR 1 (`team_helpers`), FAIL 2 (`team_grab_contact` 0.45, 0.50 m). Overlap
+outside the turn up to 723 part-frames, mostly right after it. New log text: `left its foot in the pose`, `in the pose with path type`.
+New log text since then: `toes inside 0.3 m N, pushed out M m at most`; judge the turn's aim by the first `team follower:` line after `turned`
+(expected: about 0 m ahead, the gap to the right).
+Run `20261212-235103` (x5, turn aimed from the chest, toes pushed off the helper): UNCLEAR 1 (`team_helpers`), FAIL 4 (`team_grab_contact` 0.55, 0.51, 0.50,
+0.58 m). Overlap outside the turn 47, 91, 0, 0 part-frames, all in the last 1-2 s before `end of the wide way` (the pair's heading swings there).
+New log text since then: `team: last leg of the wide way, its point N m away and N deg off the heading, ...` (once per drag on the wide way).
+Run `20261213-001402` (x5, last leg straight on): PASS 1, FAIL 2 (`team_grab_contact` 0.56, 0.45 m), UNCLEAR 2 (`team_helpers`; `team_foot_reachable`: a foot
+off the AI map, body given up as decided). The last leg was 26-44 deg off the heading in 3 of 3 drags; no swing and no overlap before the drop.
+New log text since then: `pull: team toes of the leader|follower nearest to it: ...` (the second's closest moment, angle of the toes off the leg's line).
+Run `20261213-011010` (x5, second toe push): PASS 2, FAIL 2 (`team_grab_contact` 0.79, 0.56 m), UNCLEAR 1 (`team_helpers`). Toes inside 0.3 m 89 part-frames, all
+in #3 (run 20261213-001402: 184 in 3 drags), none right after the grab.
+Run `20261213-012352` (x5, brake on the foot, removed after it): PASS 1, FAIL 3 (`team_grab_contact` 0.50, 0.49, 0.49 m), UNCLEAR 1 (`team_helpers`). Toes inside
+0.3 m 198 part-frames in 3 of 4 drags; the leader turns on the spot after `leader waits`. Next run: read the `team face` lines.
+Session 27 (2026-12-13, 10 launches, runs `20261213-020037` to `-033201`): table in `mods\corpse-dragging\docs\history.md` "Session 27". The final version delivers every
+drag; `team_grab_contact` still fails (0.45-0.75 m), the other checks pass. A giant that falls with a foot off the AI map gives UNCLEAR (`team_foot_reachable`),
+about 1 scenario in 5: plan for it. New log lines: `pull: stuck at x y z` + `pull: snag report` when the pair stops for a stuck body.
+
+- First run 2026-12-17 (runs `20261217-161002` to `-164737`): all new checks pass; `team_gigant_noanim` and `late_window_stash` each lost one drag to a snag after their checks (known giant / 30 m spot snags). Details: the mod's `docs\history.md`.
+
+Burning (1.1.0 MVP step 1, 2026-12-18; first PASS run `20261218-105203`): `burn` lights the fresh body with `cdr_burn.start` before the 5 s settle (burning 20 s, ash 10 s set on the settings table). Checks: `fire_started`, `fire_zone` (section `cdr_fire`, radius 2 m from MCM), `fire_smoke`, `fire_light` (script_light on; 2026-12-18), `fire_zone_online`, `fire_burns_player` (player moved into the fire 4 s, health restored after), `burning_not_dragged`, `fire_to_ash` + `body_released` + `zone_released_smoke_off` (light off too) + `not_burning`, `ash_pile` (own model `cdr_ash` online within 0.5 m of the fire, 2026-12-18), `ash_ended` (ash pile released). `basics` expects 19 + #BODY_TYPES options. Last scenario of the last launch of `cdr_final.ps1` (also with `-New`). Free camera on the fire for the whole scenario, `screenshot <stage>` lines every 2.5 s; run `shots.ps1` next to it (seen by eye: run `20261218-125109`). Not covered: save/load of a fire, offline timers.
+
+`fire_avoid` since 2026-12-19 (not run yet): the fire zone must be in the dragger's `in_restrictions` at 5 m (`kept_out_near`), the cell under the body not accessible (`fire_not_accessible`), and gone at 25 m (`let_go_far`). Older version, engine flag (2026-12-18, run `20261218-230037` PASS; two runs before failed: flag already on, then N.D.A. switched the flag off once after the first scan, fixed by letting `guard_scan` re-set it; one run showed the flag still on at 21 m, not repeated): the dragger flag is set false first, the fire starts, the dragger is moved to a cell about 5 m (`flag_on_near`) and then 25 m (`flag_off_far`) from the victim, found by trying 24 angles with `level.vertex_in_direction`. Run `20261218-225148` failed only because the flag was already on and no cell lay 5 m due east.
+
+`throw_dog` (2026-12-18, run `20261218-230201` PASS 5/5): a dog victim with loot (delay 25 s) and a second body 10 m away that burns (`throw_radius` 40); the dragger drags the dog to the fire and the log shows `throws body ... onto the fire` (11 m/s), the dog lies 0.71 m from the fire centre 3 s later (`lands_in_fire`, merge radius 3 m) and burns within 2 s more (`thrown_body_burns`). The look of the throw is not checked (no pictures).
+
+`throw_tushkano` and `throw_dog` (2026-12-19, runs `20261219-020626`, `20261219-021225` PASS): one NPC throws with a motion. Dog: `heave_motion_ran`, `body_in_the_hands`
+(spine at most 0.2 m off the hands on average). Tushkano: `fling_motion_ran`. `toss_stalker` (PASS 9/9 in `20261219-005758`): two NPCs, spawns missing helpers,
+`toss_wait` and `toss_radius` 40. `burn`: at the ash stage the camera goes to 1.2 m from the pile.
+
+First PASS `20261219-100004` (both scenarios 6/6; stalker: one sample of 69 had 2 of 3 flames playing, at a restart). Pictures taken (`flames_early`, `flames_late`), not looked at.
