@@ -1,5 +1,18 @@
 # Corpse Dragging - history
 
+## Moved from CLAUDE.md (2026-12-22)
+
+Unchanged text; "end" of this file means its last sections.
+
+- Giant `BREAK_DIST` 5 m via the row's `break_dist`, drop distance 30, heavy = boar/chimera/giant, RU lurker
+  label "Снорки" = the snork row's (Expand 2026-12-10).
+- Reference weights (`ph_mass`, info only): dog 40, cat 50, stalker 80, bloodsucker 150, flesh 200, chimera 220,
+boar 250, giant 1000 (Expand: not 5000).
+- Expand's test notes 2026-12-19 (flames on the body, steady smoke, ash relit, pathing, flashes, no dragging, bigger ash): fixed in 1.1.2, partly proven by the autotest (`docs\history.md`, "Test notes", "Autotest of 1.1.2"); the look not accepted by Expand yet.
+- Burning (1.1.x): steps 1-7 coded; twelfth + thirteenth reviews fixed offline (`docs\reviews\2026-12-19-twelfth-review.md`; 1.1.2 built). Flames: default GAMMA's, own copies `cdr_body_fire` / `cdr_body_burn` / `cdr_body_glow`, never Cinematic VFX's (Expand 2026-12-19). Fifteenth and sixteenth reviews: fixed in 1.1.3 (not built), proven by autotest (`docs\history.md`, end); a moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming (`docs\history.md` "Step 7") and the tilt of the ash piles not seen in game; charred-skin and put-away look not accepted; flames on the dragger after its way home not checked; arms of the two-man toss sometimes dangle (`docs\history.md` "Step 6"); no mutant toss seen; side-on limit `AXIS_COS`. Not coded: fixed burn spots. Ash: 10 piles by body type, not seen in game (`docs\history.md` "Ash piles by body type"; build: `tools\cdr_ash_texture.py dds`, `cdr_ash_parts_texture.py dds`, then `cdr_build_ash.py -- export`).
+- Reviews (`docs\reviews\`): first to third coded and proven in game as far as `docs\history.md` says ("Session 28", "Session 29", end). Fourth to seventh review: proven in game (`docs\history.md`, 2026-12-17); eighth: offline only; ninth (burning, `2026-12-19-burning-review.md`): findings 1-7 fixed offline, not seen in game; offline tests: `tests\unit` (`tools\lua-test.ps1`); a body the player is dragging is not protected (readme only, Expand 2026-12-17). Seen in the third review's runs, cause unknown: a free helper answering a call late or not at all (7-13 s).
+- Rare, cause unknown (`docs\history.md` "Moved from CLAUDE.md (2026-12-19)"): snags, 15 s stand at the first drag, a late giant helper.
+
 ## Session 11 2026-12-10: final regression test (unreleased, no code change)
 
 - Runs (`Claude Test`, `claude_test`, Quark `AnomalyDX11AVX.exe`, live link, working copy after session 10): 153014, 153657, 154606, 155646, 160254; 28 scenarios, **26 PASS, 2 FAIL, 0 UNCLEAR**. Lua errors: none from the mod (no traceback names a `cdr_` script; the rest are base GAMMA: FDDA consumables, `_g_patches`, NPC loadouts, `pri_a28_school` respawn params). No `LUA ERROR` / `LUA FATAL` lines from the runner.

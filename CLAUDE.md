@@ -26,8 +26,6 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Per-mutant pull settings | one fixed table by class id, if tests show a type needs it | **fixed** (script) |
 
 "Heavy" defaults (Expand 2026-12-10): heavy = boar, chimera, pseudogiant only; every other type is light; a mutant class without a checkbox is light.
-Reference weights (`ph_mass`, info only): dog 40, cat 50, stalker 80, bloodsucker 150, flesh 200, chimera 220,
-boar 250, giant 1000 (Expand: not 5000).
 
 - Per-frame ragdoll pull approved, only while a drag or carry is running, for up to 5 bodies at once (Expand 2026-12-13); also while a toss (2026-12-18) or a one-NPC throw (2026-12-19) runs.
 - Clipping (Expand 2026-12-10): no overlap of NPC and body, except some margin at the grab (better than sliding the body to the NPC)
@@ -53,13 +51,11 @@ Values and reasons: `docs\notes.md` "State detail".
   `add_animation(ANIM, true, false)`; the NPC walks forward along its path. A model without the motion, or animation off =
   backward walk facing the body. Speed copies `cdr_drag_speeds.omf`: the copy nearest to the state's ltx speed is played.
 - The vanilla meet action yields to a drag; looters are kept away by `corpse_already_selected`.
-- **Two-NPC giant drag** (unversioned, final version 2026-12-13): `cdr_bodies` teams (`needs_team`, `pick_team`, `cancel_team`),
+- **Two-NPC giant drag**: `cdr_bodies` teams (`needs_team`, `pick_team`, `cancel_team`),
   `cdr_scheme` (`team_*`, `pose_step`, `lift_step`, `plan_turn`, `turn_step`, `follower_send`), `cdr_route` (wide way search before
   the grab, cost OK'd by Expand 2026-12-12), `cdr_pull` (draggers `DR`, row `TEAM_LEGS`, `foot_feed`). Left-hand motions
   `cdr_dragl*.omf` (`cdr_build_drag.py -- left`). Autotest: `team_gigant*`; `mutant_gigant` = switch off.
   Known issues: `docs\notes.md` "State detail", end of "Two-NPC giant drag".
-- Giant `BREAK_DIST` 5 m via the row's `break_dist`, drop distance 30, heavy = boar/chimera/giant, RU lurker
-  label "Снорки" = the snork row's (Expand 2026-12-10).
 
 ## More detail
 
@@ -83,8 +79,8 @@ Rules, Blender limits and tool paths: `docs\notes.md` "Animation (moved from CLA
 
 ## Open items
 
-- Expand's test notes 2026-12-19 (flames on the body, steady smoke, ash relit, pathing, flashes, no dragging, bigger ash): fixed in 1.1.2, partly proven by the autotest (`docs\history.md`, "Test notes", "Autotest of 1.1.2"); the look not accepted by Expand yet.
-- Burning (1.1.x): steps 1-7 coded; twelfth + thirteenth reviews fixed offline (`docs\reviews\2026-12-19-twelfth-review.md`; 1.1.2 built). Flames: default GAMMA's, own copies `cdr_body_fire` / `cdr_body_burn` / `cdr_body_glow`, never Cinematic VFX's (Expand 2026-12-19). Fifteenth and sixteenth reviews: fixed in 1.1.3 (not built), proven by autotest (`docs\history.md`, end); a moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming (`docs\history.md` "Step 7") and the tilt of the ash piles not seen in game; charred-skin and put-away look not accepted; flames on the dragger after its way home not checked; arms of the two-man toss sometimes dangle (`docs\history.md` "Step 6"); no mutant toss seen; side-on limit `AXIS_COS`. Not coded: fixed burn spots. Ash: 10 piles by body type, not seen in game (`docs\history.md` "Ash piles by body type"; build: `tools\cdr_ash_texture.py dds`, `cdr_ash_parts_texture.py dds`, then `cdr_build_ash.py -- export`).
+- Expand's test notes 2026-12-19: fixed in 1.1.2, partly proven by the autotest; the look not accepted by Expand yet.
+- Burning (1.1.x): steps 1-7 coded. Flames: own copies `cdr_body_fire` / `cdr_body_burn` / `cdr_body_glow` of default GAMMA's, never Cinematic VFX's (Expand 2026-12-19). A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; charred-skin and put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
 - Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. A stalker really looting keeps the body (proven). Snags on `claude_test` about 30 m out at one place (level geometry, inference).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed
   branch for base GAMMA untested.
@@ -92,6 +88,7 @@ Rules, Blender limits and tool paths: `docs\notes.md` "Animation (moved from CLA
   intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
   (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
 - Small mutants carried in the hand: accepted by Expand 2026-12-13. Rules and code: `docs\notes.md` "Small mutants in the hand".
-- Reviews (`docs\reviews\`): first to third coded and proven in game as far as `docs\history.md` says ("Session 28", "Session 29", end). Fourth to seventh review: proven in game (`docs\history.md`, 2026-12-17); eighth: offline only; ninth (burning, `2026-12-19-burning-review.md`): findings 1-7 fixed offline, not seen in game; offline tests: `tests\unit` (`tools\lua-test.ps1`); a body the player is dragging is not protected (readme only, Expand 2026-12-17). Seen in the third review's runs, cause unknown: a free helper answering a call late or not at all (7-13 s).
-- Rare, cause unknown (`docs\history.md` "Moved from CLAUDE.md (2026-12-19)"): snags, 15 s stand at the first drag, a late giant helper.
+- Reviews (`docs\reviews\`): eighth offline only; ninth: findings 1-7 fixed offline, not seen in game. A body the player is dragging is not protected (readme only, Expand 2026-12-17). Cause unknown: a free helper answering a call late or not at all (7-13 s).
+- Rare, cause unknown: snags, 15 s stand at the first drag, a late giant helper.
+- Full text of the four items above, with runs and builds: `docs\history.md`, "Moved from CLAUDE.md (2026-12-22)".
 - Untested by hand: real camp (`props.base`), paved camp, combat interruption, use-key dialog with a dragger, models without `stalker_animation.omf`, `ROAD_WORDS`.
