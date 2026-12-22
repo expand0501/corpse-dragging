@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed: for the first 15 seconds the game's own burning effect played on the body too (with Particles Cinematic VFX: a burst of black smoke that hid the new flames). The fire no longer puts it on bodies and no longer damages them.
+- Larger flames on rats and tushkanos, whose fire was hardly visible.
+
 ## 1.3.0
 
 - New flames on burning bodies: those of Particles Cinematic VFX, without the black smoke and without dying down after 4 seconds. They hang on the bones of the body, as on a burning stalker, start on the back and spread to one more bone each second, and move with the body.

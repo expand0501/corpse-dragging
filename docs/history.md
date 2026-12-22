@@ -1718,3 +1718,11 @@ First PASS `20261219-100004` (both scenarios 6/6; stalker: one sample of 69 had 
 - Textures used with the author's permission (Expand 2026-12-22).
 - Unused since: `tools\cdr_body_fire_particle.py` (it would overwrite the new effects; not deleted, needs Expand's OK).
 - Not known: whether the engine's own burn wounds (the zone hits the body) add Cinematic's flames and smoke on top.
+
+### Run 20261222-120321 (1.3.0, live link, `Claude Test`, save `claude_test`, Quark): burn_flames, burn_flames_rat, burn_boar, burn_moved: 4 PASS, no `[CDR]` error
+
+- Pictures (`reports\shots-cdr-130`): flames on torso, head, arms; they follow a thrown body; dark skin, then red cracks on stalker and boar.
+- Bug (seen; cause verified in the engine source and ltx): grey-black smoke and hardly any flames of ours from 4 s to 15 s, on all three. `CCustomZone::PlayObjectIdleParticles`
+  puts the zone's `idle_small/big_particles` (campfire_base: `damage_fx\burn_creatures00`, 15 s, smoke from 4 s) on every burn bone. Fixed in 1.3.1 (`cdr_fire`), not run in game yet.
+- Tushkano flames hardly visible: its model has 3 burn bones. 1.3.1: size 0.45 -> 0.8.
+- The game start took 4 min (shader cache being built), not a hang.

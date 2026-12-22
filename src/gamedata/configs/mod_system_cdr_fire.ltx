@@ -13,6 +13,12 @@ blowout_light           = false
 ; while the zone burns somebody. cdr_none = an empty effect (an empty value is not safe here)
 idle_particles          = cdr\cdr_none
 blowout_particles       = cdr\cdr_none
+; campfire_base puts damage_fx\burn_creatures00 on all burn bones of everything that touches it, the body too: with Particles Cinematic VFX
+; that is 4 s of flames and then black smoke until 15 s, over the flames of cdr_burn. Living ones still show it when they are hurt.
+idle_small_particles    = cdr\cdr_none
+idle_big_particles      = cdr\cdr_none
+; no damage to the body: every hit would start that effect on it again
+ignore_nonalive         = true
 
 ; Ash piles left by burned bodies (cdr_burn.script). Own models: tools\cdr_build_ash.py (one bone `link`, thin box
 ; shape); all share the textures textures\cdr\cdr_ash, cdr_ash_parts. Fixed in place: they never fall or slide.

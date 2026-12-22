@@ -33,7 +33,7 @@ BONES = [(352, 392), (285, 378), (272, 344), (268, 432), (222, 360), (215, 390),
 
 
 GD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "gamedata")
-SIZES = {"": 1.0, "_s": 0.45, "_l": 1.6}  # a man; rat and tushkano; boar, flesh, chimera, pseudogiant (cdr_burn.FLAME_SIZE)
+SIZES = {"": 1.0, "_s": 0.8, "_l": 1.6}  # a man; rat and tushkano; boar, flesh, chimera, pseudogiant (cdr_burn.FLAME_SIZE)
 
 
 def mod_dir():
