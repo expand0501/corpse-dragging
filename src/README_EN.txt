@@ -1,4 +1,4 @@
-Corpse Dragging 1.4.0 by Expand
+Corpse Dragging 1.5.0 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -60,7 +60,7 @@ Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only d
 Credits: the flame textures and effects are from Particles Cinematic VFX, used with its author's permission.
 
 Install: MO2, any priority.
-Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance (30 m by default), off-pavement drop, drag
+Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance for faction bases (50 m by default), camps (50 m) and campfires (30 m), off-pavement drop, drag
 animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types; burying: digging time,
 grave time; burning: fire radius,
 spreading distance, bodies burning at once, burning and ash time, warm hands, fire light; throwing: distance, helper,

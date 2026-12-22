@@ -32,11 +32,23 @@
 	<string id="ui_mcm_corpse_dragging_delay_desc">
 		<text>How long a body that still has items in it, or a mutant not skinned yet, waits before anyone drags it. Counted from its death, or from the moment you close its loot window. Empty and skinned bodies are dragged without waiting. 0 = no wait.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_base">
+		<text>Drop distance: faction bases (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_base_desc">
+		<text>How far beyond the edge of a permanent faction base (Duty in Rostok, Freedom in the Army Warehouses, Skadovsk, Yanov...) the body is left. The edge is usually 50 m from the middle of the place. Bigger = longer drag.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance">
-		<text>Drop distance outside the camp (m)</text>
+		<text>Drop distance: camps (m)</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
-		<text>How far beyond the edge of the camp the body is left. Bigger = longer drag.</text>
+		<text>The same for smaller places that factions and squads hold for a time: villages, farms, buildings, outposts.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_fire">
+		<text>Drop distance: campfires (m)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_fire_desc">
+		<text>The same for places that are only a campfire. Counted from the edge of the place (usually 50 m from its middle), not from the fire itself.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_combat_check">
 		<text>No dragging near enemies</text>

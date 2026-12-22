@@ -1,11 +1,13 @@
--- Corpse Dragging 1.4.0 by Expand - settings.
+-- Corpse Dragging 1.5.0 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
 defaults = {
 	enabled = true,        -- master switch
 	delay = 60,            -- seconds a body that still has loot waits (from death, or from the player closing its loot window)
-	drop_distance = 30,  -- metres beyond the camp radius where the body is dropped
+	drop_distance_base = 50, -- metres beyond the camp radius where the body is dropped, per kind of place (cdr_bodies.camp_kind):
+	drop_distance = 50,      -- permanent faction base, camp (the id of the one slider before 1.5.0: its saved value stays),
+	drop_distance_fire = 30, -- campfire
 	combat_check = true,   -- nobody starts a drag while a hostile is near (a fight in the camp)
 	combat_radius = 40,    -- m: a living hostile (stalker, mutant, the player when hostile) this near an NPC keeps it from starting a drag
 	max_drags = 2,         -- bodies moved at the same time in all camps together (dragged or carried; a two-NPC team is one)
@@ -78,7 +80,7 @@ local function load_values()
 	values = {
 		enabled = read("enabled") == true,
 		delay_ms = math.max(0, number("delay")) * 1000,
-		drop_distance = math.max(1, number("drop_distance")),
+		drop_distance = { base = math.max(1, number("drop_distance_base")), camp = math.max(1, number("drop_distance")), fire = math.max(1, number("drop_distance_fire")) },
 		combat_check = read("combat_check") == true,
 		combat_radius = math.min(100, math.max(10, number("combat_radius"))),
 		max_drags = math.min(5, math.max(1, math.floor(number("max_drags") + 0.5))),

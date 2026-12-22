@@ -46,6 +46,7 @@ SINK = 0.10                         # m, the rim goes this far below the ground
 PIECE_MIN = 0.014                   # m, half length: smaller pieces are only in the texture
 BOX = (0.48, 0.28)                  # m, half size of the physics box
 BOX_H = 0.02                        # m, height of the physics box (thin: walked over)
+BOX_Y = 0.0                         # m, its underside above the origin (the grave mounds sink it: cdr_build_mound.py)
 BIG = 1.5                           # the finished pile in every direction (Expand 2026-12-19: all ashes 50% bigger); ASH_HALF in cdr_burn.script follows it
 MASS = 10.0                         # kg
 TILES = ("bone_black", "bone_white", "bone_brown", "soot", "rust", "steel", "rubber", "brass")   # cdr_ash_parts_texture.TILES
@@ -418,7 +419,7 @@ def build_object(name, meshes, size):
     sh.type = "1"
     # box in bone space (bone points up = +Y in bone space, X-Ray axes are taken care of by the exporter)
     sh.box_rot = (1, 0, 0, 0, 1, 0, 0, 0, 1)
-    sh.box_trn = (0, BOX_H / 2, 0)
+    sh.box_trn = (0, BOX_Y + BOX_H / 2, 0)
     sh.box_hsz = (BOX[0] * size[0] * BIG, BOX_H / 2, BOX[1] * size[1] * BIG)
 
     for k, (me, mat) in enumerate(meshes):

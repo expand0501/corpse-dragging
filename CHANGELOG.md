@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.0
+
+Not played in game yet.
+
+- The drop distance has three sliders now: permanent faction bases, camps (villages, farms, buildings, outposts) and campfires. Defaults: 50 m, 50 m and 30 m (before: 30 m everywhere). A distance you had set before stays as the one for camps.
+- The bases are listed in `configs\misc\cdr_bases.ltx`; other mods can change the list with DLTX.
+- Burying: the growing mound no longer throws the body out of the grave, and the first earth lies on the body instead of under it (not checked in game yet).
+- Digging: the NPC bends over its work again. The game leaned its back by about 40 degrees toward its look target, so the blade never reached the ground and the foot missed it. New digging, patting and bowed-head motions: both hands close around the shaft with natural fingers and wrists, the foot stands on the blade, the shovel is a little shorter (1.3 m) (not checked in game yet).
+
+## 1.4.1
+
+Not played in game yet.
+
+- Digging: the NPC sets the shovel down, puts its right foot on the blade and presses it into the ground before it lifts the earth. One stroke takes 4.2 s instead of 3.2 s; the digging time as a whole stays as set, with fewer strokes.
+
 ## 1.4.0
 
 Prototype of the burying; not played in game yet.

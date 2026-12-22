@@ -31,6 +31,7 @@ local function world()
 		cdr_burn = { release = release, fire_point = function(b) return b:position() end, body_yaw = function() return 0 end, at_edge = function() return w.fire or false end },
 		cdr_scheme = {
 			to_spot = function(_, job, sp) job.spot_set, w.spot = true, sp return w.there end,
+			sight_ahead = function() w.level_at = #w.motions end,
 			burn_motion = function(_, job, name) if w.no_motion then return false end job.motion = name w.motions[#w.motions + 1] = name return true end,
 		},
 		game_relations = { is_factions_enemies = function(a, b) return a == "bandit" and b == "stalker" or a == "stalker" and b == "bandit" end },
@@ -149,6 +150,7 @@ T.test("a whole burial: three mounds, one after the other, the body goes under t
 	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
 	T.eq(table.concat(w.released, " "), "cdr_mound1 cdr_mound2 victim")
 	T.eq(w.motions[#w.motions - 1] .. w.motions[#w.motions], "cdr_pat_0cdr_mourn_0")
+	T.eq(w.level_at, 0, "the sight is level before the first stroke (1.5.0: the digger was bent back by 40 degrees)")
 	T.eq(next(npc.att), nil, "the shovel is gone")
 	T.eq(w.bury.grave_of(body:id()), nil)
 	local g, worker = w.bury.get_grave(1)

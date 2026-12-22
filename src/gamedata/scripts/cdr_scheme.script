@@ -1237,6 +1237,13 @@ function face_body(npc, p)
 	state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = vector():set(p) })
 end
 
+-- Stands still, sight level and straight ahead. The engine turns spine1 and spine2 by the angle from the feet to the sight target, on top of
+-- any script motion: the 1.2 m high target of to_spot bent the digging NPC back by 40 degrees (run 20261222-154229).
+function sight_ahead(npc)
+	local p, d = npc:position(), npc:direction()
+	state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = vector():set(p.x + d.x * 10, p.y, p.z + d.z * 10) })
+end
+
 -- Starts a motion of the burning or the burying (cdr_bury); false when the NPC's model lacks it.
 function burn_motion(npc, job, name)
 	npc:clear_animations()

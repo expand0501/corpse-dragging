@@ -229,10 +229,17 @@ spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest o
 
 ## Corpse burying (design 2026-12-22, prototype in 1.4.0)
 
-Built: `cdr_bury.script` (rules, digging, graves, save), phase "bury" in `cdr_scheme`; motions `cdr_dig.omf` (`tools\cdr_build_dig.py`: dig 3.2 s loop, pat, bowed
-head; prints the shovel's offset); mounds `cdr_mound1-3` (`tools\cdr_build_mound.py`, vanilla texture `grnd\grnd_land_01`); earth particle
+Built: `cdr_bury.script` (rules, digging, graves, save), phase "bury" in `cdr_scheme`; motions `cdr_dig.omf` (`tools\cdr_build_dig.py`: dig 4.2 s loop with the
+right foot on the blade (1.4.1: `STEP`, `step_to`; the foot follows the blade as the hands reach it), pat, bowed head; prints the shovel's offset); mounds `cdr_mound1-3` (`tools\cdr_build_mound.py`, vanilla texture `grnd\grnd_land_01`); earth particle
 `tools\cdr_dirt_particle.py`. Tilt of the mound from AI map heights, no rays. Differs from the design: no separate patch of dug soil; sounds are vanilla footsteps on
-earth played as they are. The physics boxes of the mounds are 2 cm thin: they appear while the body still lies there.
+earth played as they are. The physics boxes of the mounds lie 0.6 m below the ground (1.5.0; at the surface, 2 cm thin, they threw the body out: run 20261222-154229): nothing touches them. Stage 1 is a heap on the trunk, higher than a lying body.
+
+Sight and spine (engine, verified 2026-12-22: `sight_manager.cpp` `process_action`, `stalker_animation_callbacks.cpp`): during a script motion the engine still turns
+`bip01_spine1` and `bip01_spine2` by half each of (sight angle - body angle), pitch and yaw. `state_mgr` measures `look_position` from the NPC's **feet**, so a target
+1.2 m up and 1.4 m away bends the trunk back by 40 degrees. A motion shows as built only with the sight level and straight ahead: `cdr_scheme.sight_ahead`.
+`to_spot` (tosses, throws) still aims 1.2 m up: those motions look as Expand saw them in game with that bend; do not level them without a new look.
+Grip: fingers = a vanilla fist (left hand on a rifle's front grip), thumbs toward the handle; elbow only around its hinge, forearm never twisted (measured in all vanilla
+stalker motions). How the values were found and how to redo them: `tools\grip_fit\README.md`. The shovel is rigid on the right hand.
 
 Design:
 

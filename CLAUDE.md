@@ -11,15 +11,15 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Which bodies | dead stalkers (zombified = stalkers) **and mutants** inside a base or camp; never story or task-target bodies or bodies with a quest item (Expand 2026-12-17); tushkano, rat: carried in the hand by the tail, not dragged (Expand 2026-12-13; switch `carry_tiny` **MCM**, default on; off = they stay; karlik never); poltergeist: never (object removed at death, Expand 2026-12-10) | **fixed** (script) |
 | Wait | 60 s for a body that still has items or a mutant not skinned yet (saved flag `looted`; tushkano and rat too; Expand 2026-12-17), from death or from the player closing its loot window; empty and skinned bodies go after 5 s (fixed settle time) | **MCM** (60 s) |
 | Loot | stays on the body (with burning on it goes with the body) | **fixed** |
-| Drop spot | reachable point just outside the camp (default 30 m beyond the camp radius, **MCM** 5-50), soft ground first; a body dropped there is done until the next load; with burning on, spots outside other camps (radius + fire radius) come first, the others only when there are none (Expand 2026-12-19), and a living stalker or the player within the fire radius + 1 m holds the match (Expand 2026-12-19) | **fixed** (script); off-road **MCM** |
+| Drop spot | reachable point just outside the camp (beyond the camp radius; since 1.5.0 one slider each, defaults of Expand 2026-12-22: faction bases 50 m, camps 50, campfires 30; `cdr_bodies.camp_kind`, bases listed in `misc\cdr_bases.ltx`; **MCM** 5-50), soft ground first; a body dropped there is done until the next load; with burning on, spots outside other camps (radius + fire radius) come first, the others only when there are none (Expand 2026-12-19), and a living stalker or the player within the fire radius + 1 m holds the match (Expand 2026-12-19) | **fixed** (script); off-road **MCM** |
 | Interruption | mod switched off, dragger recruited as companion, combat, danger, dragger hurt, snagged body, or the player opens the body's loot window (stalker) or skinning window (mutant, `ui_mutant_loot`): body dropped. Start only (1.2.1, Expand 2026-12-20): no drag starts while a living enemy (relation enemy: stalker, mutant but not tushkano/rat, the player) is within `combat_radius` of the NPC (`hostile_near` in `cdr_bodies`, answer cached 2 s per NPC) | switch `combat_check` (on), `combat_radius` (40 m, 10-100) **MCM**; rest **fixed** |
 | Simultaneous drags (Expand 2026-12-13) | slider 1-5, default 2, all camps together, hand carries included, no per-camp cap; a two-NPC team counts as one and only one team works at a time; each drag reserves its drop point (others > 4 m away) | slider **MCM** (`max_drags`); rest **fixed** (script) |
-| Two NPCs drag a pseudogiant (Expand 2026-12-12) | on: the giant waits until two free helpers are found at once (nobody reserved meanwhile), both called, grab when both arrived, either interrupted = both drop it; off, or drag animation off (Expand 2026-12-17): one NPC as in 0.3.0. Giant only. Must look natural (Expand 2026-12-12): each NPC stands at the feet with its hand on its foot from the first moment of the drag; never a grab from the head end or at a distance. Legs only (Expand 2026-12-12, session 24): a foot that cannot be reached = the giant stays, next try after 120 s; no collar hold. Design: `docs\notes.md` "Two-NPC giant drag" | switch **MCM** (default on, kept on by Expand 2026-12-13); rest **fixed** |
+| Two NPCs drag a pseudogiant (Expand 2026-12-12) | on: the giant waits until two free helpers are found at once (nobody reserved meanwhile), both called, grab when both arrived, either interrupted = both drop it; off, or drag animation off (Expand 2026-12-17): one NPC as in 0.3.0. Giant only. Each NPC stands at the feet with its hand on its foot from the first moment (Expand 2026-12-12). Legs only (Expand 2026-12-12, session 24): a foot that cannot be reached = the giant stays, next try after 120 s; no collar hold. Design: `docs\notes.md` "Two-NPC giant drag" | switch **MCM** (default on, kept on by Expand 2026-12-13); rest **fixed** |
 | Zone-limited NPCs (`out_restr` / `def_restr`: Skadovsk, Yanov, `jup_b41`, `pri_a16`) | an NPC without a drop point is kept off the body 120 s, another is called; all limited = the body stays, readme says so, limits never lifted (Expand 2026-12-17) | **fixed** |
 | Offline bodies | nothing happens | **fixed** |
 | Pull strength | default 1.0, slider, global for all body types | **MCM** |
 | Drag animation | `cdr_drag_pull_0` on (default); off = engine backward walk facing the body | **MCM** |
-| Drag speed (Expand 2026-12-10) | crouch walk slower than calm walk (Expand's build): light = crouch run (`sneak_run_no_wpn`), heavy = crouch walk (`sneak_no_wpn`), animation on or off. Otherwise (base GAMMA): animation on: light = crouch walk, heavy = calm walk `walk_noweap` with the crouched drag motion; animation off: every body crouch walk. Speeds from the dragger's `movement_speeds` section (read only, cached); no per-NPC speed control exists (verified) | class per type **MCM** (checkbox "heavy", `cdr_settings.BODY_TYPES`; no checkbox = light); speeds **fixed** (movement state) |
+| Drag speed (Expand 2026-12-10) | crouch walk slower than calm walk (Expand's build): light = crouch run (`sneak_run_no_wpn`), heavy = crouch walk (`sneak_no_wpn`), animation on or off. Otherwise (base GAMMA): animation on: light = crouch walk, heavy = calm walk `walk_noweap` with the crouched drag motion; animation off: every body crouch walk. Speeds from the dragger's `movement_speeds` section (read only, cached); no per-NPC speed control exists, a script animation does not change the speed (engine, verified) | class per type **MCM** (checkbox "heavy", `cdr_settings.BODY_TYPES`; no checkbox = light); speeds **fixed** (movement state) |
 | Throw onto a fire (`docs\notes.md` "Corpse burning") | a body whose usual drop point lies within `throw_radius` of a burning fire goes onto it. Light types: one NPC, `cdr_heave_r_0`/`_l_0` (beside the body, scruff and rump, swung sideways); tushkano and rat: flung from the hand, `cdr_fling_0` (Expand 2026-12-19). Other types: two NPCs, `cdr_toss_r_0`/`_l_0` (helper at the feet). Never: pseudogiant, boar, flesh, chimera, kikimora. No place, motion or helper: thrown without the motion (light) or lit as usual | `throw_radius` (15, 0 = off), `toss_radius` (25), `toss_wait` (40 s), per-type "light" checkbox (dog, pseudodog, cat) **MCM**; motions, servo **fixed** (`cdr_toss.script`, `cdr_scheme` `HEAVE_MS`, `FLING`) |
 | Fire keeps stalkers out (Expand 2026-12-19) | a stalker within 8 m of a fire's edge gets the fire zone as in-restriction, off again beyond 11 m or when the fire ends (`cdr_burn.guard_scan`) | **fixed** (script) |
 | Flames (Expand 2026-12-22) | Cinematic VFX's, without its smoke and time limit, on the model's burn bones (`start_particles`); our smoke stays | **fixed** (`tools\cdr_flame_particle.py`) |
@@ -35,24 +35,19 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
   and, as a last resort, a small occasional one between the hand and the part it holds. The probe "part-frames inside 0.3 m" counts every part.
 - No custom engine: the engine's NPC capture has no script export, so the drag is forces on the ragdoll.
 - Bodies found through death callbacks, not scans.
-- NPC walk speed: one fixed value per movement state from the `movement_speeds` ltx section, read once per section;
-  no script call scales it per NPC; a script animation does not change it (xray-monolith, verified 2026-12-10).
 
 ## State (drag: 1.0.0 stable; burning: 1.1+)
 
 Values and reasons: `docs\notes.md` "State detail".
 
-- **Pull model 3** (`cdr_pull`): one `actor_on_update` callback from the grab to `stop()`; velocity servo on the held part
-  (`bip01_spine1`), limb damping, and with the animation a grip servo that lifts the collar to just under the dragger's
-  `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`, `STALKER`, `MUTANT`. Fit (`FIT`, fields `fit`,
-  `fit_r`, `max_up`): smaller hand-collar gap (stalker 0.55 -> 0.25 m); off for giant, burer, flesh, chimera class, teams. `docs\history.md` "Fit". Every bone check goes through
-  `cdr_settings.bone_id` (a missing bone gives 65535); never use `get_element_by_bone_id` (crash).
-- **Grab** (`cdr_scheme`): the NPC walks to a point 0.7 m from the collar toward the drop point (fallbacks `APPROACH_TRY`) and
-  grabs within 1.0 m. Collar > 2.5 m away at that point = body given up; no progress in 10 s (`STALL_*`) = that NPC is kept off
-  the body for 120 s (`cdr_bodies.mark_no_way`) and another helper takes it.
-- **Drag motion v2** `cdr_drag_pull_0` in `cdr_drag.omf` (`tools\cdr_build_drag.py`, checks `tools\cdr_verify_omf.py`), played with
-  `add_animation(ANIM, true, false)`; the NPC walks forward along its path. A model without the motion, or animation off =
-  backward walk facing the body. Speed copies `cdr_drag_speeds.omf`: the copy nearest to the state's ltx speed is played.
+- **Pull model 3** (`cdr_pull`): one `actor_on_update` callback from the grab to `stop()`; velocity servo on `bip01_spine1`, limb damping,
+  with the animation a grip servo that lifts the collar to the dragger's `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`,
+  `STALKER`, `MUTANT`, `FIT`. Every bone check goes through `cdr_settings.bone_id` (a missing bone gives 65535); never use
+  `get_element_by_bone_id` (crash).
+- **Grab** (`cdr_scheme`): from a point 0.7 m from the collar toward the drop point (fallbacks `APPROACH_TRY`), within 1.0 m. No progress
+  (`STALL_*`) = that NPC is kept off the body for 120 s (`cdr_bodies.mark_no_way`), another helper takes it.
+- **Drag motion v2** `cdr_drag_pull_0` in `cdr_drag.omf` (`tools\cdr_build_drag.py`, checks `tools\cdr_verify_omf.py`). A model without the
+  motion, or animation off = backward walk facing the body. The speed copy (`cdr_drag_speeds.omf`) nearest to the state's ltx speed is played.
 - The vanilla meet action yields to a drag; looters are kept away by `corpse_already_selected`.
 - **Two-NPC giant drag**: `cdr_bodies` teams (`needs_team`, `pick_team`, `cancel_team`),
   `cdr_scheme` (`team_*`, `pose_step`, `lift_step`, `plan_turn`, `turn_step`, `follower_send`), `cdr_route` (wide way search before
@@ -80,13 +75,12 @@ Dependencies and conflicts: none known.
 
 ## Open items
 
-- Flames and skin (1.3.x) accepted. **Burying** (1.4.0): rough prototype, offline tests only, not seen in game: `docs\notes.md` "Corpse burying". A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
+- **Burying** (1.5.0, not built): motions, shovel grip, mounds and distance per place kind rebuilt after run 20261222-154229, offline tests only: next is the `bury` run. `docs\notes.md` "Corpse burying", `tools\grip_fit\README.md`.
+- Burning: flames and skin (1.3.x) accepted. A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Not seen in game: hand-warming, ash piles and their tilt, a mutant toss. Put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
 - Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. Snags on `claude_test` about 30 m out at one place (level geometry?).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed
   branch for base GAMMA untested.
-- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Open: an
-  intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
-  (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
+- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Open: an approach takeover, a helper that once walked away (`docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
 - Reviews (`docs\reviews\`): eighth offline only; ninth: findings 1-7 fixed offline, not seen in game. A body the player is dragging is not protected (readme only, Expand 2026-12-17). Cause unknown: a free helper answering a call late or not at all (7-13 s).
 - Rare, cause unknown: snags, 15 s stand at the first drag.
 - Full text of the items above: `docs\history.md`, "Moved from CLAUDE.md (2026-12-22)".

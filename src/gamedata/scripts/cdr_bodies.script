@@ -68,10 +68,15 @@ local function reset_state()
 end
 reset_state()
 
+-- The game's base mark: big faction bases and small camps alike.
+local function is_marked(smart)
+	local props = smart.props
+	return props ~= nil and (tonumber(props.base) or 0) > 0
+end
+
 -- Camps: the NPC's smart terrain is a base, or has a campfire. Direct lookups, no scans.
 local function is_camp(smart)
-	local props = smart.props
-	if props and (tonumber(props.base) or 0) > 0 then return true end
+	if is_marked(smart) then return true end
 	local fires = db.campfire_table_by_smart_names and db.campfire_table_by_smart_names[smart:name()]
 	return fires ~= nil and next(fires) ~= nil
 end
@@ -79,6 +84,30 @@ end
 function camp_of(npc)
 	local smart = xr_gulag.get_npc_smart(npc)
 	if smart and is_camp(smart) then return smart end
+end
+
+local BASES_LTX, BASES_SECTION = "misc\\cdr_bases.ltx", "cdr_bases"
+local bases -- smart terrain name -> true, read once
+
+local function read_bases()
+	local list = {}
+	local ini = ini_file(BASES_LTX)
+	if ini and ini:section_exist(BASES_SECTION) then
+		for i = 0, ini:line_count(BASES_SECTION) - 1 do
+			local _, name = ini:r_line(BASES_SECTION, i, "", "")
+			if name and name ~= "" then list[name] = true end
+		end
+	end
+	if not next(list) then cdr_settings.warn("no bases in [%s] of %s: every base counts as a camp", BASES_SECTION, BASES_LTX) end
+	return list
+end
+
+-- Which drop distance a camp (is_camp) has: "base" = a permanent faction base (listed by name), "camp" = any other place the game marks
+-- as a base (village, building, outpost), "fire" = only a campfire.
+function camp_kind(smart)
+	bases = bases or read_bases()
+	if bases[smart:name()] then return "base" end
+	return is_marked(smart) and "camp" or "fire"
 end
 
 function camp_radius(smart)
@@ -727,7 +756,9 @@ end
 function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 	local sp = smart.position
 	local radius = camp_radius(smart)
-	local ring = radius + cdr_settings.get().drop_distance
+	local kind = camp_kind(smart)
+	local ring = radius + cdr_settings.get().drop_distance[kind]
+	cdr_settings.log("body %d: %s is a %s, drop points %d m from its middle", body_id, smart:name(), kind, ring)
 	local point = vector()
 	local found, inside = {}, {} -- points in another camp
 	local off_road, burning = cdr_settings.get().off_road or grave, cdr_settings.get().burning or grave

@@ -8,12 +8,12 @@
 
 local SHOVEL, SHOVEL_MODEL, HAND = "cdr_shovel", "dynamics\\workshop_room\\lopata.ogf", "bip01_r_hand" -- vanilla model
 -- Printed by tools\cdr_build_dig.py: offset on the hand bone, degrees. The model's origin is the tip of the blade.
-local SHOVEL_SCALE = 0.80
-local SHOVEL_POS = { -0.0075, 0.9219, 0.0682 }
-local SHOVEL_ROT = { -5.76, -2.3, 173.83 }
--- ms, the motions of cdr_dig.omf (tools\cdr_build_dig.py): their length, when the blade goes in, when the earth leaves it, the two pats
+local SHOVEL_SCALE = 0.67
+local SHOVEL_POS = { 0.1575, -0.9164, -0.0141 }
+local SHOVEL_ROT = { -173.86, 1.93, 4.1 }
+-- ms, the motions of cdr_dig.omf (tools\cdr_build_dig.py): their length, when the foot drives the blade in, when the earth leaves it, the two pats
 local DIG, PAT, MOURN = "cdr_dig_0", "cdr_pat_0", "cdr_mourn_0"
-local DIG_MS, STAB_MS, THROW_MS, PAT_MS, MOURN_MS = 3200, 700, 2350, 2200, 4000
+local DIG_MS, STAB_MS, THROW_MS, PAT_MS, MOURN_MS = 4200, 1100, 3500, 2200, 4000
 local PATS = { 767, 1433 }
 local POUR_MS = 220   -- the earth leaves the blade this long
 local LAND_MS = 350   -- after that it lies on the mound: the stroke counts
@@ -429,6 +429,7 @@ function step(npc, job, tg)
 			if tg > job.walk_until then return true, "it did not reach its place" end
 			return false
 		end
+		cdr_scheme.sight_ahead(npc)
 		show_shovel(npc, job)
 		job.act, job.t0 = "dig", nil
 	end

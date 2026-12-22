@@ -60,7 +60,7 @@ local function world()
 		return b
 	end
 	local no = function() return false end
-	w.settings = { enabled = true, delay_ms = 60000, drop_distance = 30, max_drags = 2, off_road = false, animation = true, team_giant = true, carry_tiny = true }
+	w.settings = { enabled = true, delay_ms = 60000, drop_distance = { base = 30, camp = 30, fire = 30 }, max_drags = 2, off_road = false, animation = true, team_giant = true, carry_tiny = true }
 	local s = {
 		clsid = CLSID, vector = vec, time_global = function() return w.now end,
 		db = { actor = object(0, 500), storage = storage },
@@ -103,6 +103,8 @@ local function world()
 			step = function() return w.bury_over ~= nil, w.bury_over end,
 			leave = function() w.bury_left = true end,
 		},
+		ini_file = function() return { section_exist = function() return true end, line_count = function() return 1 end,
+			r_line = function() return true, "listed_base", "" end } end,
 		sim_board = { get_sim_board = function() return { smarts = w.smarts or {} } end },
 		state_mgr = { set_state = function(_, name) w.state = name end },
 		game_object = { level_path = 1 },
@@ -1142,6 +1144,20 @@ T.test("review 11-5: with burning on no drop point lies in another camp; off: al
 end)
 
 -- test notes 2026-12-19, no. 6: such a body was never dragged
+T.test("drop distance per kind of place: a listed base, a marked camp, a mere campfire", function()
+	local w = world()
+	local a = w.helper(1, 5)
+	w.settings.drop_distance = { base = 10, camp = 20, fire = 40 }
+	local function ring() return math.floor(w.verts[w.bodies.drop_vertices(a, w.smart, vec(), 10)[1]]:distance_to(vec()) + 0.5) end
+	T.eq(ring(), 70) -- radius 50, props.base = 1, not listed
+	w.smart.props = { base = 0 }
+	T.eq(ring(), 90)
+	w.smart.name = function() return "listed_base" end
+	T.eq(ring(), 60)
+	w.smart.props = { base = 1 }
+	T.eq(ring(), 60)
+end)
+
 T.test("every drop point in another camp: they are used all the same, with burning on too", function()
 	local w = world()
 	local a = w.helper(1, 5)

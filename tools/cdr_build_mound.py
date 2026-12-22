@@ -1,8 +1,8 @@
 """Corpse Dragging: build the grave mounds meshes\\dynamics\\cdr\\cdr_mound1..3.ogf (sections cdr_mound1..3, cdr_bury.script).
 
-One heap of loose earth in three stages of growth: 1 = first shovelfuls on the body, 2 = half covered, 3 = the finished mound. Long axis = x
-(along the body), rim sunk below the ground, clods around it. Texture: vanilla grnd\\grnd_land_01 (nothing of ours to ship). Same skeleton as the
-ash piles (cdr_build_ash.py): one bone `link`, thin box.
+Loose earth in three stages of growth: 1 = a heap on the trunk (head and legs still free), 2 = covered down to the shins, 3 = the finished mound.
+Long axis = x (along the body, +x = toward the head, 0 = pelvis), rim sunk below the ground, clods around it. Texture: vanilla grnd\\grnd_land_01 (nothing of ours to ship). Same skeleton as the
+ash piles (cdr_build_ash.py): one bone `link`, thin box; here it lies BOX_Y below the ground: at the surface it threw the ragdoll out of the grave (run 20261222-154229).
 
 Run (portable Blender in F:\\Claude Code\\external):
   blender.exe --background --python cdr_build_mound.py            -> previews reports\\cdr-mound\\pile_*.png
@@ -25,11 +25,13 @@ TEX_FILE = os.path.join(A.WS, "external", "unpacked", "anomaly", "textures", "gr
 TILE = 1.3                             # m of ground on one repeat of the texture
 SINK = 0.12                            # m, the rim below the ground
 NX, NY = 72, 40
-# length, width, height (m), lumps 0..1 (separate heaps instead of one), clods
+BOX_Y = -0.6                           # m
+# length, width, height (m), lumps 0..1 (separate heaps instead of one), clods, middle along x (m), power of the dome (small = full sides).
+# A lying stalker with a vest is about 0.35 m high: a lower stage shows as a bed under the body, not as earth on it (run 20261222-154229).
 STAGES = {
-    "cdr_mound1": (1.95, 0.95, 0.27, 1.0, 26),
-    "cdr_mound2": (2.20, 1.10, 0.40, 0.55, 34),
-    "cdr_mound3": (2.45, 1.25, 0.52, 0.12, 40),
+    "cdr_mound1": (1.25, 0.90, 0.46, 0.35, 26, 0.22, 0.85),
+    "cdr_mound2": (2.00, 1.10, 0.50, 0.25, 34, 0.04, 0.90),
+    "cdr_mound3": (2.45, 1.25, 0.54, 0.12, 40, 0.0, 1.0),
 }
 
 
@@ -38,9 +40,9 @@ def fbm(x, y, f, seed):
 
 
 def height(x, y, spec):
-    l, w, h, lumps, _ = spec
-    r = math.hypot(x / (l / 2), y / (w / 2)) * (1 + 0.16 * fbm(x, y, 2.2, 3.1))
-    dome = max(0.0, 1 - r * r) ** 1.15
+    l, w, h, lumps, _, cx, power = spec
+    r = math.hypot((x - cx) / (l / 2), y / (w / 2)) * (1 + 0.16 * fbm(x, y, 2.2, 3.1))
+    dome = max(0.0, 1 - r * r) ** power
     low = 1 - lumps * (0.30 + 0.55 * fbm(x, y, 2.6, 8.7))              # the same lumps in every stage: it grows, it does not jump
     out = A.smoothstep(0.92, 1.12, r)
     return h * dome * min(1.1, max(0.25, low)) + 0.03 * fbm(x, y, 7, 5.5) * (1 - out) + 0.012 * fbm(x, y, 22, 1.5) * (1 - out) + 0.015 - SINK * out
@@ -48,10 +50,10 @@ def height(x, y, spec):
 
 def build(spec):
     import bmesh
-    l, w, _, _, clods = spec
+    l, w, _, _, clods, cx, _ = spec
     lx, ly = l * 1.22, w * 1.26
     bm = bmesh.new()
-    grid = [[bm.verts.new((x, y, height(x, y, spec))) for x in np.linspace(-lx / 2, lx / 2, NX + 1).tolist()] for y in np.linspace(-ly / 2, ly / 2, NY + 1).tolist()]
+    grid = [[bm.verts.new((x, y, height(x, y, spec))) for x in np.linspace(cx - lx / 2, cx + lx / 2, NX + 1).tolist()] for y in np.linspace(-ly / 2, ly / 2, NY + 1).tolist()]
     for j in range(NY):
         for i in range(NX):
             q = (grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])
@@ -59,7 +61,7 @@ def build(spec):
     rng = np.random.default_rng(4)
     for _ in range(clods):
         a, k = rng.uniform(0, 2 * math.pi), rng.uniform(0.35, 1.12)
-        x, y = math.cos(a) * l / 2 * k, math.sin(a) * w / 2 * k
+        x, y = cx + math.cos(a) * l / 2 * k, math.sin(a) * w / 2 * k
         s = rng.uniform(0.018, 0.055)
         c = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=s)["verts"]
         z = max(0.0, height(x, y, spec)) + s * 0.25
@@ -88,7 +90,7 @@ def material():
 for name, spec in STAGES.items():
     A.clear()
     me = build(spec)
-    A.BOX, A.BIG = (spec[0] * 0.42, spec[1] * 0.36), 1
+    A.BOX, A.BOX_Y, A.BIG = (spec[0] * 0.42, spec[1] * 0.36), BOX_Y, 1
     arm = A.build_object(name, [(me, material())], (1, 1))
     top = max(v.co.z for v in me.vertices)
     print("MOUND %s: %d tris, top %.2f m" % (name, len(me.polygons), top))

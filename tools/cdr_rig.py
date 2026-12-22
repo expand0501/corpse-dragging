@@ -194,20 +194,25 @@ def stand_feet():
     FEET["hips"] = (P["bip01_pelvis"].matrix.copy(), P["bip01_pelvis"].matrix.to_3x3() @ REST["bip01_pelvis"].transposed())
 
 
-def leg_to(s, ankle, q_hips):
+def stand_foot(s):
+    return rz(-12 if s == "r" else 12) @ FEET[s][1]
+
+
+def leg_to(s, ankle, q_hips, q_foot=None, out=0.45):
+    """q_foot: world rotation of the foot off its rest pose (toes ahead, sole flat), None = as it stands; out: how far the knee goes out."""
     th, ca, ft = ("bip01_%s_%s" % (s, n) for n in ("thigh", "calf", "foot"))
     hip = P[th].head.copy()
     l1, l2 = (HEAD[ca] - HEAD[th]).length, (HEAD[ft] - HEAD[ca]).length
     v = ankle - hip; n = min(v.length, (l1 + l2) * 0.998); miss = v.length - n; v.normalize()
     a = (l1 * l1 - l2 * l2 + n * n) / (2 * n)
-    pole = Vector((0.45 if s == "r" else -0.45, 1, 0)); pole = (pole - v * pole.dot(v)).normalized()     # knees forward and out
+    pole = Vector((out if s == "r" else -out, 1, 0)); pole = (pole - v * pole.dot(v)).normalized()     # knees forward and out
     kn = hip + v * a + pole * math.sqrt(max(0.0, l1 * l1 - a * a))
     q = q_hips
     for bone, child, tip in ((th, ca, kn), (ca, ft, hip + v * n)):
         cur = q @ (HEAD[child] - HEAD[bone]).normalized()
         q = cur.rotation_difference((tip - P[bone].head).normalized()).to_matrix() @ q
         set_world(bone, q)
-    set_world(ft, rz(-12 if s == "r" else 12) @ FEET[s][1])
+    set_world(ft, q_foot or stand_foot(s))
     return miss
 
 

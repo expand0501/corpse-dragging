@@ -32,11 +32,23 @@
 	<string id="ui_mcm_corpse_dragging_delay_desc">
 		<text>Сколько тело, в котором ещё остались предметы, или ещё не разделанный мутант ждёт, прежде чем его начнут тащить. Отсчёт идёт от смерти или от закрытия вами окна обыска. Пустые и разделанные тела тащат без ожидания. 0 = не ждать.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_base">
+		<text>Расстояние выброса: базы группировок (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_base_desc">
+		<text>На сколько метров за границей постоянной базы группировки («Долг» на Ростоке, «Свобода» на Армейских складах, Скадовск, Янов...) оставляют тело. Граница обычно в 50 м от середины места. Больше = дольше тащить.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance">
-		<text>Расстояние выброса за лагерем (м)</text>
+		<text>Расстояние выброса: лагеря (м)</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance_desc">
-		<text>На сколько метров за границей лагеря оставляют тело. Больше = дольше тащить.</text>
+		<text>То же для мест поменьше, которые группировки и отряды занимают на время: деревни, фермы, здания, посты.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_fire">
+		<text>Расстояние выброса: костры (м)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_drop_distance_fire_desc">
+		<text>То же для мест, где есть только костёр. Считается от границы места (обычно 50 м от его середины), а не от самого костра.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_combat_check">
 		<text>Не таскать трупы рядом с врагами</text>

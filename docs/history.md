@@ -1732,3 +1732,39 @@ First PASS `20261219-100004` (both scenarios 6/6; stalker: one sample of 69 had 
 - Pictures (`reports\corpse-dragging-shots\20261222-122029-*.jpg`): no smoke burst on the body in the first 15 s, on any of the three (fix proven by eye); our flames build up over about 9 s and stay to the ash; tushkano flames clearly visible.
 - The player still takes damage in the fire (1.000 -> 0.981).
 - Not tested: save and load during a fire, base GAMMA profile, dragging a burning body, burer / chimera / pseudogiant flames.
+
+### Run 20261222-154229 (1.5.0 before its build, live link, `Claude Test`, save `claude_test`, Quark): basics, bury: 2 PASS (20 checks), no `[CDR]` error, but the burial looks wrong
+
+First burial seen in game (Expand's clip 15.46.19 and `reports\corpse-dragging-shots\20261222-154229-mounds-before-fix.jpg`).
+
+- Mound 1 (verified by eye): the body does not move, but the mound (0.27 m, wide) is lower than the body: it looks like lying on a heap.
+- Mound 2 (verified: pictures 154618 and 154620, log: body 0.13 m, then 0.84 m from the grave): the body is covered, about 1.5 s later it is thrown out and sits at the head end until mound 3 releases it.
+  Cause (inference): the mounds' physics boxes at the surface; perhaps the release of mound 1 wakes the resting ragdoll inside the box of mound 2.
+- Fixed, not run in game: boxes 0.6 m below the ground, mound 1 = 0.46 m high on the trunk, mound 2 = 0.50 m (`tools\cdr_build_mound.py`). The suite had no check for it: new `body_stays_put`.
+- Good (by eye): cross upright at the head end, shovel in the hands, mound 3 covers everything.
+- Digging motion wrong (Expand: hands, blade not in the ground, foot not on it). Cause, verified in the engine source and by adding the same rotation in Blender (picture = game picture): `docs\notes.md` "Corpse burying", "Sight and spine". Second fault, in the motion itself: thumbs toward the blade bent the wrists by 55-140 degrees and the right hand missed its place by up to 0.22 m.
+- Fixed, not run in game: `cdr_scheme.sight_ahead` before the first stroke; `cdr_dig.omf` rebuilt (shovel scale 0.67, blade 0.21 m under the ground; the shaft passes the belly on the left, before it went through it). First grip rejected by Expand from the Blender picture (crooked fingers, twisted wrists); second one from vanilla hand poses: `tools\grip_fit`, picture `reports\corpse-dragging-shots\dig-new-hands-blender.png`. The `bury` scenario has near cameras now (labels `bury_front`, `bury_side`, one stroke each).
+- Not tested: distances per kind of place, a real camp, interruption, save/load.
+
+## Moved from CLAUDE.md (2026-12-22, second)
+
+Full text of the lines shortened there.
+
+- **Pull model 3** (`cdr_pull`): one `actor_on_update` callback from the grab to `stop()`; velocity servo on the held part
+  (`bip01_spine1`), limb damping, and with the animation a grip servo that lifts the collar to just under the dragger's
+  `bip01_r_hand`. Per-body rows (**fixed**, script): `BODY_DEFAULT`, `STALKER`, `MUTANT`. Fit (`FIT`, fields `fit`,
+  `fit_r`, `max_up`): smaller hand-collar gap (stalker 0.55 -> 0.25 m); off for giant, burer, flesh, chimera class, teams. `docs\history.md` "Fit". Every bone check goes through
+  `cdr_settings.bone_id` (a missing bone gives 65535); never use `get_element_by_bone_id` (crash).
+- **Grab** (`cdr_scheme`): the NPC walks to a point 0.7 m from the collar toward the drop point (fallbacks `APPROACH_TRY`) and
+  grabs within 1.0 m. Collar > 2.5 m away at that point = body given up; no progress in 10 s (`STALL_*`) = that NPC is kept off
+  the body for 120 s (`cdr_bodies.mark_no_way`) and another helper takes it.
+- **Drag motion v2** `cdr_drag_pull_0` in `cdr_drag.omf` (`tools\cdr_build_drag.py`, checks `tools\cdr_verify_omf.py`), played with
+  `add_animation(ANIM, true, false)`; the NPC walks forward along its path. A model without the motion, or animation off =
+  backward walk facing the body. Speed copies `cdr_drag_speeds.omf`: the copy nearest to the state's ltx speed is played.
+- Flames and skin (1.3.x) accepted. **Burying** (1.4.0): rough prototype, offline tests only, not seen in game: `docs\notes.md` "Corpse burying". A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
+- NPC walk speed: one fixed value per movement state from the `movement_speeds` ltx section, read once per section;
+  no script call scales it per NPC; a script animation does not change it (xray-monolith, verified 2026-12-10).
+- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Open: an
+  intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
+  (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
+- Must look natural (Expand 2026-12-12): each NPC stands at the feet with its hand on its foot from the first moment of the drag; never a grab from the head end or at a distance.
