@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- New flames on burning bodies: those of Particles Cinematic VFX, without the black smoke and without dying down after 4 seconds. They hang on the bones of the body, as on a burning stalker, start on the back and spread to one more bone each second, and move with the body.
+- The charred skin has two stages: dark at first, then with red cracks from half the burning time on. Stalkers have larger cracks than before.
+
 ## 1.2.2
 
 - Fix: the enemy check added in 1.2.1 filled the console and log with red "CScriptEntity : cannot access class member Alive!" errors (it asked items, boxes and anomalies near the NPC whether they are alive). It now looks at the kind of object first. Nothing else changes.

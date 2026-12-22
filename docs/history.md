@@ -1707,3 +1707,14 @@ Burning (1.1.0 MVP step 1, 2026-12-18; first PASS run `20261218-105203`): `burn`
 `toss_wait` and `toss_radius` 40. `burn`: at the ash stage the camera goes to 1.2 m from the pile.
 
 First PASS `20261219-100004` (both scenarios 6/6; stalker: one sample of 69 had 2 of 3 flames playing, at a restart). Pictures taken (`flames_early`, `flames_late`), not looked at.
+
+## 1.3.0: flames on the bones, two-stage skin (2026-12-22, not seen in game)
+
+- Expand wanted Cinematic VFX's flames, placed as well as on a burning stalker. Placement is the engine's (verified, baseline): `CEntityAlive::StartFireParticles`
+  starts the effect on the nearest bone of the model's `[particle_bones]`, `CParticlesPlayer::UpdateParticles` moves it every frame. Script export:
+  `game_object:start_particles(name, bone)`; it asserts on a missing bone, and `stop_particles` reads a null pointer on a bone outside the list, so it is never used.
+- The direction given is up, so the effect's local z is up. Repeated calls while it plays only place it again.
+- Cinematic's `burn_creatures`: two flame effects with a 4 s limit, then a separate smoke effect. Copied without limit and smoke, smaller (8 bones burn at once).
+- Textures used with the author's permission (Expand 2026-12-22).
+- Unused since: `tools\cdr_body_fire_particle.py` (it would overwrite the new effects; not deleted, needs Expand's OK).
+- Not known: whether the engine's own burn wounds (the zone hits the body) add Cinematic's flames and smoke on top.

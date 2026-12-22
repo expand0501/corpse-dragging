@@ -137,6 +137,13 @@ local function body(w, monster, x)
 	w.online[se.id], w.known[se.id] = b, true
 	function b:level_vertex_id() return 5 end
 	function b:clsid() return b.cls or 10 end
+	b.flames, b.hidden = {}, {} -- bone -> effect started on it; bones that are not visible
+	function b:bone_visible(bone) return not self.hidden[bone] end
+	function b:start_particles(name, bone)
+		T.ok(self.bones and self.bones[bone] ~= nil, "engine assert: no bone " .. bone)
+		T.ok(not self.hidden[bone], "hidden bone " .. bone)
+		self.flames[bone] = name
+	end
 	b.parts, b.set, b.sets = { { shader = "models\\model_pn", texture = "act\\some_jacket" } }, {}, 0
 	function b:get_default_shaders() return self.parts end
 	function b:set_shader(i, sh, tex) self.set[i] = { sh, tex } self.sets = self.sets + 1 end
@@ -505,6 +512,25 @@ T.test("charred skin: game seconds; a model of fur parts only stays visible; no 
 	T.eq(c.sets, 0)
 end)
 
+T.test("charred skin: red cracks from half the burning time on; straight to them when the body comes online later", function()
+	local w = world()
+	w.settings.burn_s = 40
+	local b, id = body(w)
+	w.burn.start(b)
+	tick(w, 19)
+	T.eq(b.set[1][2], "cdr\\cdr_char")
+	tick(w, 1)
+	T.eq(b.set[1][2], "cdr\\cdr_char_hot")
+	tick(w, 1)
+	T.eq(b.sets, 2)
+	w.online[id] = nil
+	tick(w, 1)
+	w.online[id] = b
+	tick(w, 1)
+	T.eq(b.sets, 3)
+	T.eq(b.set[1][2], "cdr\\cdr_char_hot")
+end)
+
 T.test("charred skin: put on again after the body was offline and after a load; not on a reused id", function()
 	local w = world()
 	local b, id = body(w)
@@ -640,64 +666,43 @@ T.test("a body turned to ash is never lit again while its object is still there"
 	T.ok(w.burn.start(b2) ~= nil)
 end)
 
-local function flames(w)
-	local t = {}
-	for _, p in ipairs(w.particles) do
-		if p.name == "cdr\\cdr_body_fire" and p:playing() and not p.ends then t[#t + 1] = p end
-	end
-	return t
-end
-
--- test notes 2026-12-19, no. 1
-T.test("flames: one more each check on the next bone at least 0.3 m from the others, they follow the body and end with the fire", function()
+-- Expand 2026-12-22: the flames hang on the bones, as the engine burns anybody; nothing of the mod moves or stops them
+T.test("flames: one more bone each check, only bones the model has, asked for again every check, never on a hidden bone", function()
 	local w = world()
 	local b = body(w)
-	b.bones = { bip01_spine2 = 0.1, bip01_pelvis = 0.4, bip01_l_calf = 0.9, bip01_r_calf = 0.95, bip01_head = -0.5 }
+	b.bones = { bip01_spine = 0, bip01_head = -0.5, bip01_l_calf = 0.9, bip01_r_calf = 0.95 }
+	b.hidden = { bip01_head = true }
 	local n = w.burn.start(b)
-	T.eq(#flames(w), 1)
+	T.eq(select(4, w.burn.get_fire(n)), 1)
+	T.eq(b.flames.bip01_spine, "cdr\\cdr_body_fire")
 	tick(w, 1)
-	T.eq(#flames(w), 2) -- spine2 is too near to the first one: pelvis
-	for _ = 1, 8 do tick(w, 1) end
-	local all = flames(w)
-	T.eq(#all, 3) -- FLAME_MAX
-	T.eq(select(4, w.burn.get_fire(n)), 3)
-	for i = 1, #all do
-		for j = i + 1, #all do T.ok(math.abs(all[i].at.x - all[j].at.x) >= 0.3) end
-	end
-	b.x = 1.2
+	T.eq(select(4, w.burn.get_fire(n)), 2)
+	T.eq(b.flames.bip01_head, nil)
+	for _ = 1, 5 do tick(w, 1) end
+	T.eq(select(4, w.burn.get_fire(n)), 4)
+	T.eq(b.flames.bip01_l_calf, "cdr\\cdr_body_fire")
+	T.eq(b.flames.bip01_r_calf, "cdr\\cdr_body_fire")
+	b.flames = {} -- it was offline: the engine dropped them
 	tick(w, 1)
-	all = flames(w)
-	local at = {}
-	for _, p in ipairs(all) do at[#at + 1] = p.at.x end
-	table.sort(at)
-	T.near(at[1], 1.2) T.near(at[2], 1.6)
-	all[2].on = false -- ended by itself: started again
-	tick(w, 1)
-	T.eq(#flames(w), 3)
+	T.eq(b.flames.bip01_spine, "cdr\\cdr_body_fire")
+	T.eq(b.flames.bip01_l_calf, "cdr\\cdr_body_fire")
 	tick(w, 60)
-	T.eq(#flames(w), 0)
+	T.eq(select(4, w.burn.get_fire(n)), 0)
+	b.flames = {}
+	tick(w, 1)
+	T.eq(next(b.flames), nil) -- ash: not asked for any more
 end)
 
--- Expand 2026-12-19: the group of Particles Cinematic VFX died down every few seconds; the own flames have no time limit
-T.test("flames: one object each, started once and never stopped until the ash", function()
+T.test("flames: none on a living creature that got the body's id", function()
 	local w = world()
-	local b = body(w)
-	b.bones = { bip01_spine2 = 0.1, bip01_pelvis = 0.4, bip01_l_calf = 0.9, bip01_r_calf = 0.95, bip01_head = -0.5 }
+	local b, id = body(w)
+	b.bones = { bip01_spine = 0 }
 	w.burn.start(b)
-	for i = 1, 24 do
-		tick(w, 1)
-		T.eq(#flames(w), math.min(i + 1, 3))
-	end
-	local objects = 0
-	for _, p in ipairs(w.particles) do
-		if p.name == "cdr\\cdr_body_fire" then
-			objects = objects + 1
-			T.eq(p.plays, 1) T.eq(p.cut, nil)
-		end
-	end
-	T.eq(objects, 3)
-	tick(w, 60)
-	T.eq(#flames(w), 0)
+	local other = body(w)
+	other.bones, other.dead = { bip01_spine = 0 }, false
+	w.online[id] = other
+	tick(w, 1)
+	T.eq(next(other.flames), nil)
 end)
 
 T.test("the fire follows a body that moved more than 0.5 m once it lies still, not with a stalker there; the old zone goes", function()

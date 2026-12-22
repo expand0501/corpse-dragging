@@ -27,23 +27,25 @@ local ASH_HALF = { cdr_ash = { 1.12, 0.71 }, cdr_ash_st1 = { 1.12, 0.71 }, cdr_a
 local SLOPE_MAX = 0.6 -- rise per m (31 deg): a pile never tilts more
 local sqrt, cos, sin, atan, abs, max, min = math.sqrt, math.cos, math.sin, math.atan, math.abs, math.max, math.min
 local SMOKE = "cdr\\cdr_smoke" -- own steady plume (tools\cdr_smoke_particle.py); the vanilla car smoke emits in bursts: 22 particles at most
--- The flames lie on the body itself and follow it: the first one at the fire point, then one more per check, each on the next bone of
--- this list the model has, at least FLAME_GAP m from the others, up to FLAME_MAX.
-local FLAME = "cdr\\cdr_body_fire" -- own copies of the vanilla burning-body flames, without a time limit: they burn until the ash and no particle mod changes them (Expand 2026-12-19; tools\cdr_smoke_particle.py)
-local FLAME_GAP = 0.3
-local FLAME_MAX = 3      -- on a man or a big mutant (fixed)
-local FLAME_MAX_TINY = 1 -- on a small animal, whose ash is ASH_TINY (fixed)
-local FLAME_BONES = { "bip01_spine2", "bip01_pelvis", "bip01_l_calf", "bip01_r_calf", "bip01_head", "bip01_l_forearm", "bip01_r_forearm",
-	"hip", "left_leg", "right_leg" } -- the last three: burer
+-- The flames hang on the bones of the body, as the engine burns anybody (entity_alive.cpp StartFireParticles): game_object:start_particles
+-- moves a flame with its bone every frame. The first one starts on the back, then one more bone per check. Only the bones of the model's own
+-- [particle_bones] list carry a flame (configs\models\capture\*.ltx); any other bone gives it to its nearest listed parent, which burns once.
+local FLAME = "cdr\\cdr_body_fire" -- the flames of Particles Cinematic VFX without its smoke and time limit (tools\cdr_flame_particle.py)
+local FLAME_SIZE = { [ASH_TINY] = "_s", cdr_ash_hoof = "_l", cdr_ash_chimera = "_l", cdr_ash_gigant = "_l" } -- by ash pile; every other: a man's
+local FLAME_BONES = { "bip01_spine", "bip01_spine1", "bip01_pelvis", "bip01_head", "bip01_l_thigh", "bip01_r_thigh", "bip01_l_upperarm", "bip01_r_upperarm",
+	"bip01_l_forearm", "bip01_r_forearm", "bip01_l_calf", "bip01_r_calf",
+	"spine", "spine_1", "chest", "hip", "head", "head_boss" } -- the last row: burer, chimera, pseudogiant
 local MOVED = 0.5   -- m: the body lies this far from its fire (lit while it still fell, an explosion): the fire zone is placed anew
 local AT_REST = 0.05 -- m between two checks
 local TICK_MS = 1000
 local QUICK_MS  = 1000     -- a thrown body that has a bystander (its tossers walk off) is looked at again this soon
 local SPREAD_MS = 5000     -- a body within the merge radius catches fire this long after it was dropped, or after the fire started
--- Charred skin (textures\cdr\cdr_char*.dds, tools\cdr_char_textures.py): every part of the model gets it once, this long
+-- Charred skin (textures\cdr\cdr_char*.dds, tools\cdr_char_textures.py): every part of the model gets it, this long
 -- after the fire started (game time, like the stages). Own skins are drawn for the models of GAMMA's remodels; a model
 -- with another UV layout still gets a burnt pattern from them. Every other part (all stalkers) takes the generic one.
 local CHAR_S = 10
+local HOT_SHARE = 0.5    -- share of the burning time after which the cracks of the skin turn red (Expand 2026-12-22)
+local HOT = "_hot"       -- every skin has a second texture with this ending: the same cracks, red
 local CHAR_SHADER = "models\\model" -- solid: no glowing eyes, no glass left
 local CHAR_TEX = "cdr\\cdr_char"
 local GONE_TEX = "cdr\\cdr_char_none" -- fully transparent: fur and see-through parts burn away
@@ -68,10 +70,10 @@ local STAGE_BURN, STAGE_ASH = 1, 2
 local fires      -- saved: fire number -> { body, zone, ash, ash_sec, stage, t0 (CTime table), burn_s, ash_s (game s), x, y, z, r (radius), gy (ground y), yaw, pitch, roll }
 local by_body    -- body id -> fire number, while it burns
 local live       -- fire number -> { t0 = CTime, here = on the player's level, smoke = particles_object, light = script_light,
-                 -- flames = { { p = particles_object, bone = name or nil (fire point), x, y, z } }, bone_i = last bone tried,
+                 -- flames = names of the bones that burn, bone_i = last bone tried,
                  -- zname = the zone's name for the restrictions, bx, by, bz = where the body lay at the last check,
                  -- scan_ms = when it looks for bodies to spread to, held = the player has its body open past the burning time,
-                 -- charred = its body wears the charred skin } (not saved)
+                 -- charred = the skin its body wears: 1 charred, 2 with red cracks } (not saved)
 local guarded    -- NPC id -> { zone name -> fire number }: stalkers kept out of a fire zone (not saved: the restriction lives on the online NPC only)
 local burnt      -- body id -> true: turned to ash, its object is still there for a moment; never lit again
 local waiting    -- body id -> when it catches fire from a fire within the merge radius (not saved: every fire looks again after a load)
@@ -151,32 +153,33 @@ local function start_light(n, f)
 	l.light = lt
 end
 
-local function stop_flames(n)
-	local l = live[n]
-	for _, fl in ipairs(l and l.flames or {}) do
-		if fl.p:playing() then fl.p:stop() end
+-- One more bone burns; the ones that burn already are asked for again (nothing happens while they play): the engine drops the flames of a
+-- body that goes offline. Nobody stops them: they end with the body, which is released when it turns to ash. (stop_particles crashes the
+-- engine on a bone that is not in the model's list.)
+local function burn_bones(f, l, body)
+	while l.bone_i < #FLAME_BONES do
+		l.bone_i = l.bone_i + 1
+		local bone = FLAME_BONES[l.bone_i]
+		if cdr_settings.bone_id(body, bone) then l.flames[#l.flames + 1] = bone break end
 	end
-	if l then l.flames, l.bone_i = nil, nil end
-end
-
-local function add_flame(l, x, y, z, bone)
-	local p = particles_object(FLAME)
-	if not p then return end
-	p:play_at_pos(vector():set(x, y, z))
-	l.flames[#l.flames + 1] = { p = p, bone = bone, x = x, y = y, z = z }
+	local name = FLAME .. (FLAME_SIZE[f.ash_sec] or "")
+	for _, bone in ipairs(l.flames) do
+		if body:bone_visible(bone) then body:start_particles(name, bone) end -- hidden (a gore mod took it off): the engine logs an error
+	end
 end
 
 local function start_flames(n, f)
 	local l = live[n]
 	if not l or not l.here or l.flames or f.stage ~= STAGE_BURN then return end
 	l.flames, l.bone_i = {}, 0
-	add_flame(l, f.x, f.y, f.z)
+	local body = level.object_by_id(f.body)
+	if body and not body:alive() and body:section() == f.body_sec then burn_bones(f, l, body) end
 end
 
 local function stop_visuals(n)
 	stop_smoke(n)
 	stop_light(n)
-	stop_flames(n)
+	if live[n] then live[n].flames = nil end
 end
 
 -- Saved positions are level coordinates: smoke and light only for fires on the player's level.
@@ -269,7 +272,7 @@ end
 
 -- Swaps the texture of every part of the model. Not saved by the engine and lost when the body goes offline, so char_step
 -- puts it on again; the engine puts the normal textures back when it reuses the model for another object (ModelPool.cpp).
-local function char_body(body)
+local function char_body(body, ending)
 	local parts = body:get_default_shaders()
 	local solid = false
 	for _, p in pairs(parts) do
@@ -280,7 +283,7 @@ local function char_body(body)
 			if solid and GONE_SHADERS[p.shader] then
 				body:set_shader(id, p.shader, GONE_TEX)
 			else
-				body:set_shader(id, CHAR_SHADER, SKINS[string.lower(p.texture or "")] or CHAR_TEX)
+				body:set_shader(id, CHAR_SHADER, (SKINS[string.lower(p.texture or "")] or CHAR_TEX) .. ending)
 			end
 		end
 	end
@@ -291,10 +294,12 @@ local function char_step(n, f, l, elapsed)
 	local body = level.object_by_id(f.body)
 	if not body then
 		l.charred = nil
-	elseif not l.charred and not body:alive() and elapsed >= CHAR_S * (level.get_time_factor() or 1) and body:section() == f.body_sec then
-		l.charred = true
-		char_body(body)
-		cdr_settings.log("burn %d: body %d is charred", n, f.body)
+	elseif l.charred ~= 2 and not body:alive() and elapsed >= CHAR_S * (level.get_time_factor() or 1) and body:section() == f.body_sec then
+		local stage = elapsed >= f.burn_s * HOT_SHARE and 2 or 1
+		if stage == l.charred then return end
+		l.charred = stage
+		char_body(body, stage == 2 and HOT or "")
+		cdr_settings.log("burn %d: body %d is charred, skin %d", n, f.body, stage)
 	end
 end
 
@@ -630,32 +635,13 @@ local function move_fire(n, f, l, body, p)
 	cdr_settings.log("burn %d: placed anew, body %d moved", n, f.body)
 end
 
--- Once per check: one more flame while the body has room for it, the flames follow their bones, and the fire follows the body.
+-- Once per check: one more bone burns, and the fire follows the body.
 local function flames_step(n, f, l)
 	local body = level.object_by_id(f.body)
 	if not l.flames or not body or body:alive() or body:section() ~= f.body_sec then return end
 	local p = fire_point(body)
 	local px, py, pz = p.x, p.y, p.z
-	for _, fl in ipairs(l.flames) do
-		local bp = fl.bone and body:bone_position(fl.bone) or p
-		if (bp.x - fl.x) ^ 2 + (bp.y - fl.y) ^ 2 + (bp.z - fl.z) ^ 2 > AT_REST * AT_REST then
-			fl.x, fl.y, fl.z = bp.x, bp.y, bp.z
-			fl.p:move_to(vector():set(fl.x, fl.y, fl.z), vector())
-		end
-		if not fl.p:playing() then fl.p:play_at_pos(vector():set(fl.x, fl.y, fl.z)) end
-	end
-	while #l.flames < (f.ash_sec == ASH_TINY and FLAME_MAX_TINY or FLAME_MAX) and l.bone_i < #FLAME_BONES do
-		l.bone_i = l.bone_i + 1
-		local bone = FLAME_BONES[l.bone_i]
-		local bp = cdr_settings.bone_id(body, bone) and body:bone_position(bone)
-		if bp then
-			local free = true
-			for _, fl in ipairs(l.flames) do
-				if (bp.x - fl.x) ^ 2 + (bp.y - fl.y) ^ 2 + (bp.z - fl.z) ^ 2 < FLAME_GAP * FLAME_GAP then free = false break end
-			end
-			if free then add_flame(l, bp.x, bp.y, bp.z, bone) break end
-		end
-	end
+	burn_bones(f, l, body)
 	local rests = l.bx and (px - l.bx) ^ 2 + (py - l.by) ^ 2 + (pz - l.bz) ^ 2 < AT_REST * AT_REST
 	l.bx, l.by, l.bz = px, py, pz
 	if rests and (px - f.x) ^ 2 + (py - f.y) ^ 2 + (pz - f.z) ^ 2 > MOVED * MOVED then move_fire(n, f, l, body, vector():set(px, py, pz)) end
@@ -743,19 +729,10 @@ lie_of = function(x, gy, z, yaw, ash_sec)
 	return mid, pitch, -atan(sx * cos(pitch))
 end
 
--- Tests and debug: the saved record of fire n (read only), whether its smoke plays now, its light is on, how many flames lie on the body.
--- How many of the body's flames play now (the autotest reads it).
-local function flames_playing(l)
-	local k = 0
-	for _, fl in ipairs(l and l.flames or {}) do
-		if fl.p:playing() then k = k + 1 end
-	end
-	return k
-end
-
+-- Tests and debug: the saved record of fire n (read only), whether its smoke plays now, its light is on, how many bones of the body burn.
 function get_fire(n)
 	local l = live[n]
-	return fires[n], l and l.smoke and l.smoke:playing() or false, l and l.light and l.light.enabled or false, l and l.flames and #l.flames or 0, flames_playing(l)
+	return fires[n], l and l.smoke and l.smoke:playing() or false, l and l.light and l.light.enabled or false, l and l.flames and #l.flames or 0
 end
 
 function is_burning(body_id)

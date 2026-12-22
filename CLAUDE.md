@@ -22,6 +22,8 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Drag speed (Expand 2026-12-10) | crouch walk slower than calm walk (Expand's build): light = crouch run (`sneak_run_no_wpn`), heavy = crouch walk (`sneak_no_wpn`), animation on or off. Otherwise (base GAMMA): animation on: light = crouch walk, heavy = calm walk `walk_noweap` with the crouched drag motion; animation off: every body crouch walk. Speeds from the dragger's `movement_speeds` section (read only, cached); no per-NPC speed control exists (verified) | class per type **MCM** (checkbox "heavy", `cdr_settings.BODY_TYPES`; no checkbox = light); speeds **fixed** (movement state) |
 | Throw onto a fire (`docs\notes.md` "Corpse burning") | a body whose usual drop point lies within `throw_radius` of a burning fire goes onto it. Light types: one NPC, `cdr_heave_r_0`/`_l_0` (beside the body, scruff and rump, swung sideways); tushkano and rat: flung from the hand, `cdr_fling_0` (Expand 2026-12-19). Other types: two NPCs, `cdr_toss_r_0`/`_l_0` (helper at the feet). Never: pseudogiant, boar, flesh, chimera, kikimora. No place, motion or helper: thrown without the motion (light) or lit as usual | `throw_radius` (15, 0 = off), `toss_radius` (25), `toss_wait` (40 s), per-type "light" checkbox (dog, pseudodog, cat) **MCM**; motions, servo **fixed** (`cdr_toss.script`, `cdr_scheme` `HEAVE_MS`, `FLING`) |
 | Fire keeps stalkers out (Expand 2026-12-19) | a stalker within 8 m of a fire's edge gets the fire zone as in-restriction, off again beyond 11 m or when the fire ends (`cdr_burn.guard_scan`) | **fixed** (script) |
+| Flames (Expand 2026-12-22) | Cinematic VFX's, without its smoke and time limit, on the model's burn bones (`start_particles`); our smoke stays | **fixed** (`tools\cdr_flame_particle.py`) |
+| Charred skin (Expand 2026-12-22) | dark after 10 s, cracks red from half the burning time | **fixed** |
 | Warm hands at the fire (Expand 2026-12-19) | on: the NPC that lit the body stays 20-90 s, up to N idle NPCs of its camp within 20 m join, never guards, traders, story NPCs, companions, draggers; a drag, combat or the fire's end stops it; no drag slot. Off: it walks home at once, nobody joins | `warm_hands` (on), `warm_guests` (2, 0-3) **MCM**; rest **fixed** (`cdr_warm.script`) |
 | Per-mutant pull settings | one fixed table by class id, if tests show a type needs it | **fixed** (script) |
 
@@ -35,7 +37,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 - NPC walk speed: one fixed value per movement state from the `movement_speeds` ltx section, read once per section;
   no script call scales it per NPC; a script animation does not change it (xray-monolith, verified 2026-12-10).
 
-## State (drag: 1.0.0 stable, 2026-12-17; burning: 1.1.x)
+## State (drag: 1.0.0 stable; burning: 1.1+)
 
 Values and reasons: `docs\notes.md` "State detail".
 
@@ -60,16 +62,14 @@ Values and reasons: `docs\notes.md` "State detail".
 ## More detail
 
 `docs\history.md`: "Per-body grip rows", "A/B pull model 2 vs 3", "Pull model 3", "Drag motion v2", "Mutant drag", "Grip decision",
-autotest runs, "Moved from CLAUDE.md (2026-12-18)". `docs\notes.md`: "State detail", drag animation build notes. Autotest suite: `tools\autotest\suites\cdr.md`;
+autotest runs. `docs\notes.md`: "State detail", "Small mutants in the hand", drag animation build notes. Autotest suite: `tools\autotest\suites\cdr.md`;
 A/B tool `tools\cdr_ab.ps1` (swaps `cdr_pull` variants from `tools\variants\`: check the header afterwards), `tools\cdr_pullstats.ps1`.
 
 ## Animation
 
 Rules, Blender limits and tool paths: `docs\notes.md` "Animation (moved from CLAUDE.md 2026-12-19)".
 
-## Dependencies and conflicts
-
-- None known.
+Dependencies and conflicts: none known.
 
 ## Related installed mods
 
@@ -79,16 +79,14 @@ Rules, Blender limits and tool paths: `docs\notes.md` "Animation (moved from CLA
 
 ## Open items
 
-- Expand's test notes 2026-12-19: fixed in 1.1.2, partly proven by the autotest; the look not accepted by Expand yet.
-- Burning (1.1.x): steps 1-7 coded. Flames: own copies `cdr_body_fire` / `cdr_body_burn` / `cdr_body_glow` of default GAMMA's, never Cinematic VFX's (Expand 2026-12-19). A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; charred-skin and put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
+- Burning: steps 1-7 coded. Flames and two-stage skin (1.3.0, Expand 2026-12-22): not seen in game. **Burying** (Expand 2026-12-22): designed, not coded: `docs\notes.md` "Corpse burying". A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
 - Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. A stalker really looting keeps the body (proven). Snags on `claude_test` about 30 m out at one place (level geometry, inference).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed
   branch for base GAMMA untested.
 - Single-NPC grab/drag tuning closed (Expand 2026-12-10). Every mutant type passes in the autotest. Open: an
   intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
   (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
-- Small mutants carried in the hand: accepted by Expand 2026-12-13. Rules and code: `docs\notes.md` "Small mutants in the hand".
 - Reviews (`docs\reviews\`): eighth offline only; ninth: findings 1-7 fixed offline, not seen in game. A body the player is dragging is not protected (readme only, Expand 2026-12-17). Cause unknown: a free helper answering a call late or not at all (7-13 s).
 - Rare, cause unknown: snags, 15 s stand at the first drag, a late giant helper.
-- Full text of the four items above, with runs and builds: `docs\history.md`, "Moved from CLAUDE.md (2026-12-22)".
+- Full text of the items above: `docs\history.md`, "Moved from CLAUDE.md (2026-12-22)".
 - Untested by hand: real camp (`props.base`), paved camp, combat interruption, use-key dialog with a dragger, models without `stalker_animation.omf`, `ROAD_WORDS`.

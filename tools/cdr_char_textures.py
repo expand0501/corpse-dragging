@@ -3,6 +3,7 @@
 cdr_char         generic, tileable: every stalker part and every mutant without an own skin
 cdr_char_<name>  one skin per mutant model (MODELS): the pattern is computed at each texel's place on the model, so
                  cracks have an even size and run over the UV seams
+<name>_hot       the same skin later in the fire: the same cracks, many of them red (HOT)
 cdr_char_none    fully transparent: fur and other see-through parts burn away
 All pictures are computed (noise and cracks); of the installed models only the geometry is read, no pixel of anybody's
 texture. One skin serves every colour variant of a model, since the variants share its UV layout.
@@ -41,10 +42,12 @@ ASH = np.array([0.27, 0.26, 0.25])        # grey ash on ridges and in spots
 CRACK = np.array([0.012, 0.010, 0.010])    # crack bottom
 FLESH = np.array([0.135, 0.045, 0.032])    # raw flesh in some wide cracks (own skins only: the generic one is mostly cloth)
 PLATE_M = 0.030        # size of the crust plates, metres
-GENERIC_PLATES = 48    # plates across the generic texture
+GENERIC_PLATES = 24    # plates across the generic texture (Expand 2026-12-22: large cracks on stalkers, was 48)
 CRACK_W = 0.07         # crack width, share of a plate
 FLESH_AMOUNT = 0.20    # share of the surface where cracks show flesh
 ASH_AMOUNT = 0.30
+HOT = np.array([0.62, 0.11, 0.035])        # red cracks of the hot stage (painted, no light of their own)
+HOT_AMOUNT = 0.42
 
 
 def hash3(ix, iy, iz, k):
@@ -111,7 +114,7 @@ def mix(a, b, t):
     return a + (b - a) * t[:, None]
 
 
-def skin(p, ridge, period=None, flesh_on=True):
+def skin(p, ridge, period=None, flesh_on=True, hot=False):
     """Colour at points p (unit = one plate). ridge: -1 hollow .. 1 edge of the model."""
     per = lambda f: period and int(round(period * f))
     warp = np.stack([fbm(p, 2, period, 90 + a) for a in range(3)], 1) - 0.5
@@ -128,10 +131,11 @@ def skin(p, ridge, period=None, flesh_on=True):
     col = mix(col, CRACK, (1 - smooth(0.0, 0.10, fine_gap)) * 0.45)
     width = CRACK_W * (0.35 + 1.6 * smooth(0.35, 0.7, depth))
     in_crack = 1 - smooth(width * 0.45, width, gap)
-    flesh = smooth(1 - FLESH_AMOUNT - 0.16, 1 - FLESH_AMOUNT + 0.02, depth) * (1 - smooth(0, width * 0.55, gap))
+    amount = HOT_AMOUNT if hot else FLESH_AMOUNT
+    flesh = smooth(1 - amount - 0.16, 1 - amount + 0.02, depth) * (1 - smooth(0, width * 0.55, gap))
     col = mix(col, CRACK, in_crack)
-    if flesh_on:
-        col = mix(col, FLESH * (0.5 + grain)[:, None], flesh)
+    if flesh_on or hot:
+        col = mix(col, (HOT if hot else FLESH) * (0.5 + grain)[:, None], flesh)
     rim = smooth(width, width * 1.5, gap) * (1 - smooth(width * 1.5, width * 3, gap))
     return np.clip(col * (1 + 0.5 * rim)[:, None], 0, 1)
 
@@ -197,7 +201,7 @@ def body_parts(name):
     return [m for m in parts if "fur" not in m["shader"]]
 
 
-def model_skin(parts):
+def model_skin(parts, hot=False):
     img = np.zeros((SIZE, SIZE, 3))
     done = np.zeros((SIZE, SIZE), bool)
     for m in parts:
@@ -205,7 +209,7 @@ def model_skin(parts):
         pic, mask = raster(m["uv"].astype(float) * SIZE, attr, m["tri"], SIZE, SIZE)
         mask &= ~done
         v = pic[mask]
-        img[mask] = skin(v[:, :3] / PLATE_M + 100, v[:, 3])
+        img[mask] = skin(v[:, :3] / PLATE_M + 100, v[:, 3], hot=hot)
         done |= mask
     # bleed the islands outwards so mipmaps and filtering never pick up the background
     _, lab = cv2.distanceTransformWithLabels((~done).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
@@ -214,10 +218,10 @@ def model_skin(parts):
     return lut[lab], done.mean()
 
 
-def generic_skin():
+def generic_skin(hot=False):
     v, u = np.mgrid[0:SIZE, 0:SIZE] / SIZE
     p = np.stack([u.ravel() * GENERIC_PLATES, v.ravel() * GENERIC_PLATES, np.full(SIZE * SIZE, 5.37)], 1)
-    return skin(p, np.zeros(len(p)), GENERIC_PLATES, flesh_on=False).reshape(SIZE, SIZE, 3)
+    return skin(p, np.zeros(len(p)), GENERIC_PLATES, flesh_on=False, hot=hot).reshape(SIZE, SIZE, 3)
 
 
 def view(parts, tex, size=700):
@@ -254,18 +258,22 @@ def save(name, img):
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     with ProcessPoolExecutor(4) as pool:
-        gen = pool.submit(generic_skin)
-        skins = {name: pool.submit(model_skin, body_parts(name)) for name in MODELS}
-        generic = gen.result()
-        files = [(save("cdr_char", generic), "BC1_UNORM"), (save("cdr_char_none", np.zeros((16, 16, 4))), "BC3_UNORM")]
-        views = []
-        for name in MODELS:
-            tex, cover = skins[name].result()
-            print(name, "UV coverage %.0f%%" % (cover * 100))
-            files.append((save("cdr_char_" + name, tex), "BC1_UNORM"))
-            views.append((pool.submit(view, body_parts(name), tex), pool.submit(view, body_parts(name), generic)))
-        rows = [[v[i].result() for v in views] for i in (0, 1)]
-    # top row: own skins; bottom row: the generic one on the same models. Gamma lifted: the skins are nearly black.
+        gens = [pool.submit(generic_skin, hot) for hot in (False, True)]
+        skins = {name: [pool.submit(model_skin, body_parts(name), hot) for hot in (False, True)] for name in MODELS}
+        files = [(save("cdr_char_none", np.zeros((16, 16, 4))), "BC3_UNORM")]
+        rows = []
+        for i, sfx in enumerate(("", "_hot")):
+            generic = gens[i].result()
+            files.append((save("cdr_char" + sfx, generic), "BC1_UNORM"))
+            views = []
+            for name in MODELS:
+                tex, cover = skins[name][i].result()
+                print(name + sfx, "UV coverage %.0f%%" % (cover * 100))
+                files.append((save("cdr_char_" + name + sfx, tex), "BC1_UNORM"))
+                views.append(pool.submit(view, body_parts(name), tex))
+            views.append(pool.submit(view, body_parts("bloodsucker"), generic))
+            rows.append([v.result() for v in views])
+    # top row: first stage, bottom row: hot; last column: the generic skin. Gamma lifted: the skins are nearly black.
     print("preview", save("preview", np.concatenate([np.concatenate(r, 1) for r in rows]) ** 0.8))
     if "dds" in sys.argv:
         os.makedirs(DDS_DIR, exist_ok=True)

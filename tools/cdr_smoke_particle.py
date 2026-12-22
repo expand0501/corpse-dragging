@@ -1,7 +1,7 @@
 """Corpse Dragging: one plume and one flame per burning pile, growing with the number of bodies in it.
 Writes cdr_smoke_1..5.pe and cdr_flame_1..5.pe to PE_DIR (the work folder until they ran in game: the engine reads every loose .pe) (text format, read by the modded exes, PSLibrary.cpp; they use
 vanilla textures, nothing of them is shipped),
-the shipped effects of one burning body in src\\gamedata\\particles\\cdr (cdr_smoke.pe = smoke stage 1, cdr_body_fire.pg, cdr_none.pe) and a preview: the same numbers run through a small copy of the engine's actions
+the shipped effects of one burning body in src\\gamedata\\particles\\cdr (cdr_smoke.pe = smoke stage 1, cdr_none.pe; its flames: cdr_flame_particle.py) and a preview: the same numbers run through a small copy of the engine's actions
 (particle_actions_collection.cpp) and drawn on a screenshot. The preview is an approximation: no fog, no depth, no lighting.
 
 Run:  python cdr_smoke_particle.py [backdrop.jpg x y px_per_m]
@@ -140,17 +140,6 @@ def none():
     return t + action(1, KILL, "KillOld", ["flt_0000 = 0.1", "bool_0000 = off"])
 
 
-def body_fire():
-    """The vanilla flames of somebody who burns (damage_fx\\burn_creatures00) without its time limit of 5 s; the two effects are our own copies
-    (cdr_body_fire_particle.py), so a particle mod does not change them."""
-    t = ["; Corpse Dragging by Expand - flames on a burning body (tools\\cdr_smoke_particle.py)", "[_group]", "version = 3", "flags = 0",
-         "effects_count = 2", "timelimit = 0", ""]
-    for i, name in enumerate(("cdr_body_glow", "cdr_body_burn")):
-        t += ["[effect_%04d]" % i, "effect_name = cdr\\%s" % name, "on_play_child =", "on_birth_child =", "on_death_child =",
-              "time0 = 0", "time1 = 0", "flags = 5", ""]
-    return t
-
-
 def simulate(s, rng, seconds=14.0, dt=1 / 30):
     """Steady state of both effects: lists of (x, y, z, size, alpha, angle or frame), metres from the fire point."""
     puffs, fl = [], []
@@ -241,7 +230,7 @@ def main():
         for name, lines in (("cdr_smoke", smoke(smoke_stage(i))), ("cdr_flame", flame(s))):
             with open(os.path.join(PE_DIR, "%s_%d.pe" % (name, i + 1)), "w", newline="", encoding="ascii") as f:
                 f.write("\r\n".join(lines))
-    for name, lines in (("cdr_smoke.pe", smoke(smoke_stage(0))), ("cdr_none.pe", none()), ("cdr_body_fire.pg", body_fire())):
+    for name, lines in (("cdr_smoke.pe", smoke(smoke_stage(0))), ("cdr_none.pe", none())):
         with open(os.path.join(SHIP_DIR, name), "w", newline="", encoding="ascii") as f:
             f.write("\r\n".join(lines))
     if len(sys.argv) == 5:

@@ -1,4 +1,4 @@
-; Corpse Dragging by Expand - flames on a burning body (tools\cdr_smoke_particle.py)
+; Corpse Dragging by Expand - one flame on a bone of a burning body (tools\cdr_flame_particle.py)
 [_group]
 version = 3
 flags = 0

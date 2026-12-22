@@ -226,3 +226,16 @@ spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest o
 - Tools (git-ignored): `F:\Claude Code\external\` = portable Blender 5.3 + blender-xray 2.47.0, unpacked actor meshes.
   Round trip verified 2026-12-09: import with `import_bone_parts=True`; before export give every action the same slot
   name, or all frames export as one static pose.
+
+## Corpse burying (design 2026-12-22, not coded)
+
+Hostile = to the faction of the NPC that does the work, not to the player (**fixed**). Mutant, zombified, hostile stalker: burned.
+Neutral or friendly stalker: buried, never thrown on a fire or lit by one. Switch "burying" **MCM**, on: off = everyone is burned as now.
+Burning off: hostiles and mutants only dragged out, others still buried. Both off: drag only. No soft ground: the body is left there, not burned.
+Interrupted: the mound stays, somebody finishes it later. Loot goes with the body (**fixed**). Grave 30 min (**MCM**). Digging 40 s (**MCM**, Expand).
+The engine cannot open the ground: the NPC throws earth on the body from beside it, a mound grows in 3 stages (own models) over a flat patch of dug
+soil, the body is released under the last one; then pat, bowed head, cross. Prototype first (arms sticking out, slopes).
+- Digging motion: none exists (vanilla, base GAMMA, installed): own, in Blender. Shovel: vanilla `dynamics\workshop_room\lopata.ogf`.
+- Cross (Expand: the one with the gas mask): `dynamics\decor\grave1.ogf` of "385- Even More Hideout Furnitures - facelessez" (base GAMMA, enabled in
+  both profiles), checked by its shape; used from that mod, not copied; missing = mound only. No oxygen tank on it.
+- Digging sound: none found by name; vanilla `sounds\material\human\step\earth*.ogg` as a source.
