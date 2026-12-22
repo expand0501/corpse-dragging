@@ -1726,3 +1726,9 @@ First PASS `20261219-100004` (both scenarios 6/6; stalker: one sample of 69 had 
   puts the zone's `idle_small/big_particles` (campfire_base: `damage_fx\burn_creatures00`, 15 s, smoke from 4 s) on every burn bone. Fixed in 1.3.1 (`cdr_fire`), not run in game yet.
 - Tushkano flames hardly visible: its model has 3 burn bones. 1.3.1: size 0.45 -> 0.8.
 - The game start took 4 min (shader cache being built), not a hang.
+
+### Run 20261222-122029 (1.3.1, live link, `Claude Test`, save `claude_test`, Quark): burn_flames, burn_flames_rat, burn_boar: 3 PASS (26 checks), no `[CDR]` error
+
+- Pictures (`reports\corpse-dragging-shots\20261222-122029-*.jpg`): no smoke burst on the body in the first 15 s, on any of the three (fix proven by eye); our flames build up over about 9 s and stay to the ash; tushkano flames clearly visible.
+- The player still takes damage in the fire (1.000 -> 0.981).
+- Not tested: save and load during a fire, base GAMMA profile, dragging a burning body, burer / chimera / pseudogiant flames.

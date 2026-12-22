@@ -143,45 +143,6 @@ def pose_warm(f):
 
 
 # --- can offset in the engine's axes -------------------------------------------------------------------------------------
-def engine_bind():
-    """Bone -> (3x3 columns i j k, position) of the bind pose, from the model's IK data (engine setXYZi, parent * local)."""
-    c = dict(cdr_ogf.chunks(open(MODEL, "rb").read()))
-    b, p = c[13], 4
-    names = []
-    for _ in range(struct.unpack_from("<I", b, 0)[0]):
-        s = []
-        for _ in range(2):
-            e = b.index(b"\0", p); s.append(b[p:e].decode("latin-1").lower()); p = e + 1
-        p += 60
-        names.append(s)
-    b, p, out = c[16], 0, {}
-    for n, parent in names:
-        ver = struct.unpack_from("<I", b, p)[0]
-        p = b.index(b"\0", p + 4) + 1 + 112 + 72 + (4 if ver > 0 else 0)
-        v = struct.unpack_from("<6f", b, p); p += 24 + 16
-        h, pi, bb = -v[1], -v[0], -v[2]
-        m, t = hpb(h, pi, bb), np.array(v[3:6])
-        if parent: pm, pt = out[parent]; m, t = pm @ m, pm @ t + pt
-        out[n] = (m, t)
-    return out
-
-
-def hpb(h, p, b):
-    sh, ch, sp, cp, sb, cb = math.sin(h), math.cos(h), math.sin(p), math.cos(p), math.sin(b), math.cos(b)
-    i = (ch * cb - sp * sh * sb, -cp * sb, sp * ch * sb + sh * cb)
-    j = (sp * sh * cb + ch * sb, cp * cb, sh * sb - sp * ch * cb)
-    k = (-cp * sh, sp, cp * ch)
-    return np.array((i, j, k)).T
-
-
-def to_hpb(m):
-    i, j, k = m.T
-    return -math.atan2(k[0], k[2]), -math.atan2(-k[1], math.hypot(j[1], i[1])), -math.atan2(i[1], j[1])
-
-
-S = np.array(((1, 0, 0), (0, 0, 1), (0, 1, 0)), float)      # Blender (right, forward, up) <-> engine (right, up, forward)
-
-
 def can_matrix(f):
     g, top, spout, q_h, wrist = can_pose[f]
     j, k = S @ np.array(top), -(S @ np.array(spout))

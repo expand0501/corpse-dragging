@@ -1,9 +1,10 @@
-Corpse Dragging 1.3.1 by Expand
+Corpse Dragging 1.4.0 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
 New in 1.1: the NPCs then burn the body (MCM, on by default). Loot stays on the body until it burns; with burning
 off it stays for good.
+New in 1.4: stalkers the NPC's faction is not hostile to are buried instead (MCM, on by default).
 
 Rules, short:
   - Only a body lying inside a camp or base (a smart terrain marked as a base, or with a campfire) is dragged.
@@ -29,7 +30,15 @@ Rules, short:
   - Nobody starts dragging while a living enemy (a hostile stalker or mutant, or you if the NPC is hostile to you) is
     within 40 m of it, so camps do not tidy up in the middle of a firefight (MCM: switch and radius, 10-100 m).
 
-Burning (MCM "Burn dragged bodies", on by default; off = bodies are only dragged out, as in 1.0):
+Burying (MCM, on by default; off = everybody is burned):
+  - Neutral and friendly stalkers are buried, seen from the faction of the NPC that does the work, not from yours. Enemies,
+    zombified stalkers and mutants are burned.
+  - The NPC digs beside the body for about 40 s (MCM) and throws the earth on it until a mound covers it. The body and
+    everything on it are gone then, so loot what you want first. A cross with a gas mask is set on the grave when "Even
+    More Hideout Furnitures" by facelessez (part of GAMMA) is installed. The grave stays 30 minutes (MCM).
+  - No soft ground outside the camp: the body is only dragged out. An interrupted grave is finished later by another NPC of the camp.
+
+Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only dragged out):
   - The NPC pours fuel on the body it has left outside the camp and lights it. It burns 3 minutes (MCM), then an ash
     pile stays for 10 minutes (MCM). The body and everything on it are gone for good once it has burnt, so loot what
     you want before it has burnt down. A body whose loot window you have open is not lit. A body under a roof is not lit.
@@ -52,9 +61,10 @@ Credits: the flame textures and effects are from Particles Cinematic VFX, used w
 
 Install: MO2, any priority.
 Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance (30 m by default), off-pavement drop, drag
-animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types; burning: fire radius,
+animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types; burying: digging time,
+grave time; burning: fire radius,
 spreading distance, bodies burning at once, burning and ash time, warm hands, fire light; throwing: distance, helper,
 light body types; debug log).
-Mid-playthrough: safe to add. Fires and ash piles are objects stored in your save. To remove the mod, switch burning
-off in MCM and wait until every fire and ash pile is gone (3 + 10 minutes; sleeping passes the time), then save
-and remove it. With burning off the mod saves nothing.
+Mid-playthrough: safe to add. Fires, ash piles and graves are objects stored in your save. To remove the mod, switch burning
+and burying off in MCM and wait until every fire, ash pile and grave is gone (up to 30 minutes; sleeping passes the time), then save
+and remove it. With both off the mod saves nothing.

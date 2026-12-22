@@ -1,4 +1,4 @@
--- Corpse Dragging 1.3.1 by Expand - settings.
+-- Corpse Dragging 1.4.0 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -14,6 +14,9 @@ defaults = {
 	animation = true,      -- the dragger plays cdr_drag_pull_0 (walks forward, one arm reaching back); off: engine backward walk facing the body
 	carry_tiny = true,     -- tushkano and rat bodies are carried in the hand (cdr_carry); off: they stay where they lie
 	team_giant = true,     -- two NPCs drag a pseudogiant (both must be free at once); off: one NPC
+	burying = true,        -- neutral and friendly stalkers are buried (cdr_bury); off: burned like the others
+	dig_time = 40,         -- s: how long an NPC digs for one grave
+	grave_time = 30,       -- real minutes a grave stays
 	burning = true,        -- bodies are burned (cdr_burn); off: as 1.0.0
 	fire_radius = 1.5,     -- m: radius of the fire zone that burns anyone standing in it
 	merge_radius = 3,      -- m: a body this near a fire catches fire from it, nobody lights it
@@ -84,6 +87,9 @@ local function load_values()
 		animation = read("animation") == true,
 		carry_tiny = read("carry_tiny") == true,
 		team_giant = read("team_giant") == true,
+		burying = read("burying") == true,
+		dig_ms = math.min(120, math.max(15, number("dig_time"))) * 1000,
+		grave_s = math.min(120, math.max(1, number("grave_time"))) * 60,
 		burning = read("burning") == true,
 		fire_radius = math.min(3, math.max(0.5, number("fire_radius"))),
 		merge_radius = math.min(6, math.max(1, number("merge_radius"))),

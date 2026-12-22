@@ -31,6 +31,7 @@ local function world()
 		o.best_enemy = function() return nil end
 		o.out_restrictions = function() return o.limit and "zone" or "" end
 		o.accessible = function(_, v) return not o.limit or w.verts[v]:distance_to(vec()) <= o.limit end
+		o.character_community = function() return "stalker" end
 		o.get_physics_shell = function() return {} end
 		o.iterate_inventory = function(_, f) if o.loot then f() end end
 		o.clear_animations = function() o.anim = nil end
@@ -92,6 +93,15 @@ local function world()
 			THROW_NEAR = 4,
 			fire_of = function(id) if w.lit == id and not w.fire_out then return { x = 1, y = 0, z = 0, r = 1.5 } end end,
 			at_edge = function(p) return w.fire ~= nil and p:distance_to(w.fire) < 2 end,
+		},
+		cdr_bury = {
+			verdict = function() return w.bury and "bury" or w.settings.burning and "burn" or "leave" end,
+			grave_of = function(id) return w.grave == id and 1 or nil end,
+			near_grave = function(p) return w.grave_at ~= nil and p:distance_to(w.grave_at) < 2.5 end,
+			open_job = function() end,
+			begin = function(n, job) job.phase, job.deadline = "bury", w.now + 100000 w.buries = n:id() end,
+			step = function() return w.bury_over ~= nil, w.bury_over end,
+			leave = function() w.bury_left = true end,
 		},
 		sim_board = { get_sim_board = function() return { smarts = w.smarts or {} } end },
 		state_mgr = { set_state = function(_, name) w.state = name end },
@@ -401,6 +411,43 @@ T.test("a drop that needs no lighting ends the job; switch off too", function()
 	st = { job = { body_id = 10, phase = "drag", drops = { w.vertex(vec(0)) }, drop_i = 1 } }
 	w.scheme.dropped(npc, st, st.job, "dropped", w.now)
 	T.eq(st.job, nil)
+end)
+
+T.test("burying (1.4.0): the dragger goes on with phase bury, is not lit; over or interrupted: the grave is left, the body free", function()
+	for _, over in ipairs({ "done", false }) do
+		local w = world()
+		w.bury = true
+		w.settings.burning = true
+		local npc = w.helper(1, 0)
+		w.body(10, 1)
+		local st = { job = { body_id = 10, phase = "drag", drops = { w.vertex(vec(0)) }, drop_i = 1 } }
+		w.scheme.dropped(npc, st, st.job, "dropped", w.now)
+		T.eq(w.buries, 1)
+		T.eq(st.job.phase, "bury")
+		w.scheme.bury_step(npc, st, st.job, w.now)
+		T.ok(st.job ~= nil, "still digging")
+		w.bury_over = over or "interrupted"
+		w.scheme.bury_step(npc, st, st.job, w.now)
+		T.eq(st.job, nil)
+		T.ok(w.bury_left)
+		T.eq(w.lit, nil)
+	end
+end)
+
+T.test("burying (1.4.0): no fire to throw it on; the drop point is on soft ground, away from other graves; a body with a grave is left alone", function()
+	local w = world()
+	w.level.pick_material = function(p) return p.x > 0 and "materials\\asphalt" or "materials\\earth" end
+	local npc = w.helper(1, 0)
+	local b = w.body(10, 1)
+	local first = w.bodies.drop_vertices(npc, w.smart, b:position(), 10, nil, true)[1]
+	T.ok(w.verts[first].x <= 0, "soft ground although the option is off")
+	w.grave_at = w.verts[first]
+	local other = w.bodies.drop_vertices(npc, w.smart, b:position(), 10, nil, true)[1]
+	T.ok(w.verts[other].x <= 0 and w.verts[other]:distance_to(w.grave_at) >= 2.5)
+	w.now = w.now + 100000
+	T.ok(w.bodies.check_body(npc, w.smart, b, w.now) ~= nil)
+	w.grave = 10
+	T.eq(w.bodies.check_body(npc, w.smart, b, w.now), nil)
 end)
 
 T.test("lighting a giant: waits for the other helper to leave the fire", function()

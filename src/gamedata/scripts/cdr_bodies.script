@@ -1,6 +1,6 @@
 -- Corpse Dragging by Expand - which bodies may be dragged, who is dragging what, where to drop it.
 -- Plain tables keyed by object id, rebuilt on every game load. Nothing here runs per frame.
--- luacheck: globals cdr_toss cdr_warm
+-- luacheck: globals cdr_toss cdr_warm cdr_bury
 
 local NO_VERTEX = 4294967295
 local STALE_JOB_MS = 3000          -- a drag counts as dead when its NPC has not reported for this long
@@ -384,7 +384,12 @@ function may_burn(body, now)
 	if jobs[id] and now - jobs[id] < STALE_JOB_MS then return false end
 	-- held for a toss or throw, or being lit by its dragger: the claim lives until end_job releases it
 	if claim_npc[id] and now < (claim_until[id] or 0) then return false end
-	return not (get_object_story_id(id) or is_task_target(id) or utils_item.has_quest_item(body))
+	return not is_quest(body)
+end
+
+function is_quest(body)
+	local id = body:id()
+	return (get_object_story_id(id) or is_task_target(id) or utils_item.has_quest_item(body)) and true or false
 end
 
 -- Can this NPC drag this body now? Returns the level vertex to walk to, or nil.
@@ -394,7 +399,7 @@ function check_body(npc, smart, body, now)
 	if db.actor and id == db.actor:id() then return end
 	if not (IsStalker(body) or IsMonster(body)) or body:alive() then return end
 	local cls = body:clsid()
-	if NEVER[cls] or cdr_burn.is_burning(id) then return end
+	if NEVER[cls] or cdr_burn.is_burning(id) or cdr_bury.grave_of(id) then return end
 	-- the karlik (dwarf) has the tushkano class but a big body of its own: never carried (Expand 2026-12-13)
 	if TINY[cls] and (not cdr_settings.get().carry_tiny or body:section():find("karlik", 1, true)) then return end
 
@@ -641,7 +646,7 @@ function pick(npc, smart, now)
 end
 
 -- Is the ground at this point paved? One downward ray at the static level geometry. Unknown = not paved.
-local function is_road(vp)
+function is_road(vp)
 	local pick = level.pick_material
 	if not pick then return false end
 	local start = vector():set(vp.x, vp.y + PROBE_UP, vp.z)
@@ -718,13 +723,14 @@ end
 -- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
 -- second helper of a team: only points both may go to. With burning on, points in another camp count only when
 -- all of them lie in one (camps stand close together: else nobody drags there at all; Expand 2026-12-19).
-function drop_vertices(npc, smart, body_pos, body_id, mate)
+-- grave: the body is to be buried there: soft ground before everything else, no roof, no other grave and no fire beside it.
+function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 	local sp = smart.position
 	local radius = camp_radius(smart)
 	local ring = radius + cdr_settings.get().drop_distance
 	local point = vector()
 	local found, inside = {}, {} -- points in another camp
-	local off_road, burning = cdr_settings.get().off_road, cdr_settings.get().burning
+	local off_road, burning = cdr_settings.get().off_road or grave, cdr_settings.get().burning or grave
 	local others = burning and other_camps(smart)
 	for k = 0, RING_POINTS - 1 do
 		local angle = k * 2 * pi / RING_POINTS
@@ -738,7 +744,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 				and (not mate or mate:accessible(vertex)) then
 				local list = others and in_camps(others, vp) and inside or found
 				list[#list + 1] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
-					roof = burning and is_roofed(vertex) or false }
+					roof = burning and is_roofed(vertex) or false, bad = grave and (cdr_bury.near_grave(vp) or cdr_burn.at_edge(vp, 3)) or false }
 			end
 		end
 	end
@@ -748,6 +754,8 @@ function drop_vertices(npc, smart, body_pos, body_id, mate)
 	end
 	-- In the open first (with burning on), then soft ground (when the option is on), nearest to the body first within each group.
 	table.sort(found, function(a, b)
+		if grave and a.road ~= b.road then return b.road end
+		if a.bad ~= b.bad then return b.bad end
 		if a.roof ~= b.roof then return b.roof end
 		if a.road ~= b.road then return b.road end
 		return a.dist < b.dist

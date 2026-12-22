@@ -82,53 +82,6 @@ FLING_KEYS = [
 FLING_STEP = ((6, 17), (48, 60))       # the left foot steps forward and back
 
 
-def smooth(t):
-    t = max(0.0, min(1.0, t))
-    return t * t * (3 - 2 * t)
-
-
-def curve(i, f, KEYS=KEYS):
-    """Column i of the keys at frame f: cubic through the keys with the slope of their neighbours, so a swing does not stop in its middle."""
-    n = next(k for k in range(len(KEYS) - 1) if KEYS[k][0] <= f <= KEYS[k + 1][0])
-    val = lambda k: np.array(KEYS[k][i], float)
-    def slope(k):
-        if k in (0, len(KEYS) - 1): return val(k) * 0
-        a, b = val(k) - val(k - 1), val(k + 1) - val(k)
-        s = (val(k + 1) - val(k - 1)) / (KEYS[k + 1][0] - KEYS[k - 1][0])
-        return np.where(a * b > 0, s, 0)           # a turning point stays one: no overshoot
-    h = KEYS[n + 1][0] - KEYS[n][0]
-    t = (f - KEYS[n][0]) / h
-    return ((2 * t ** 3 - 3 * t ** 2 + 1) * val(n) + (t ** 3 - 2 * t ** 2 + t) * h * slope(n)
-            + (3 * t ** 2 - 2 * t ** 3) * val(n + 1) + (t ** 3 - t ** 2) * h * slope(n + 1))
-
-
-FEET = {}                              # standing pose of the legs, read once
-
-
-def stand_feet():
-    for s in "lr":
-        ft = "bip01_%s_foot" % s
-        FEET[s] = (P[ft].head.copy(), P[ft].matrix.to_3x3() @ REST[ft].transposed())
-    FEET["hips"] = (P["bip01_pelvis"].matrix.copy(), P["bip01_pelvis"].matrix.to_3x3() @ REST["bip01_pelvis"].transposed())
-
-
-def leg_to(s, ankle, q_hips):
-    th, ca, ft = ("bip01_%s_%s" % (s, n) for n in ("thigh", "calf", "foot"))
-    hip = P[th].head.copy()
-    l1, l2 = (HEAD[ca] - HEAD[th]).length, (HEAD[ft] - HEAD[ca]).length
-    v = ankle - hip; n = min(v.length, (l1 + l2) * 0.998); miss = v.length - n; v.normalize()
-    a = (l1 * l1 - l2 * l2 + n * n) / (2 * n)
-    pole = Vector((0.45 if s == "r" else -0.45, 1, 0)); pole = (pole - v * pole.dot(v)).normalized()     # knees forward and out
-    kn = hip + v * a + pole * math.sqrt(max(0.0, l1 * l1 - a * a))
-    q = q_hips
-    for bone, child, tip in ((th, ca, kn), (ca, ft, hip + v * n)):
-        cur = q @ (HEAD[child] - HEAD[bone]).normalized()
-        q = cur.rotation_difference((tip - P[bone].head).normalized()).to_matrix() @ q
-        set_world(bone, q)
-    set_world(ft, rz(-12 if s == "r" else 12) @ FEET[s][1])
-    return miss
-
-
 def poser(m, keys=KEYS, steps=STEPS, apart=APART, over=False):
     """m = 1: fire on the right; -1: everything mirrored. over: the fists lie on the body from above, knuckles up."""
     def pose(f):

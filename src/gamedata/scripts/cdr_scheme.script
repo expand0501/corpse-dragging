@@ -2,7 +2,7 @@
 -- The idle NPC of a base or camp that is nearest to an old body inside it (no line of sight needed) walks to the
 -- body, drags it out past the camp radius with cdr_pull, drops it and goes back to normal behaviour.
 -- Idle NPCs run a cheap check once per second (the throttle is in evaluate); all others answer "no" at once.
--- luacheck: globals cdr_toss cdr_warm
+-- luacheck: globals cdr_toss cdr_warm cdr_bury
 
 EVAL_ID = 7340101
 ACT_ID = 7340102
@@ -452,6 +452,9 @@ local function end_job(npc, st, failed, why)
 		unburned = not (job.thrown or t and t.thrown)
 		cdr_bodies.toss_end(job.body_id)
 		cdr_toss.stop(job.body_id)
+		leave_spot(npc, job)
+	elseif job.phase == "bury" then
+		cdr_bury.leave(npc, job)
 		leave_spot(npc, job)
 	elseif job.phase == "burn" and not job.lit then -- interrupted while pouring or lighting: a fire beside it must still get it
 		unburned = true
@@ -947,13 +950,14 @@ function find_work(npc, st, tg)
 	local body, vertex, team = cdr_bodies.pick(npc, smart, tg)
 	if not body then
 		if st.job then return false end -- it warms its hands already
-		st.job = cdr_warm.guest_job(npc, tg)
+		st.job = cdr_bury.open_job(npc, tg) or cdr_warm.guest_job(npc, tg)
 		return st.job ~= nil
 	end
 	if team then return team_join(npc, st, smart, body, team, tg) end
-	local drops = cdr_bodies.drop_vertices(npc, smart, body:position(), body:id())
+	local todo = cdr_bury.verdict(npc, body)
+	local drops = cdr_bodies.drop_vertices(npc, smart, body:position(), body:id(), nil, todo == "bury")
 	local site, toss
-	if #drops > 0 then site, toss = throw_site(npc, body, drops) end
+	if #drops > 0 and todo == "burn" then site, toss = throw_site(npc, body, drops) end
 	if site then table.insert(drops, 1, site) end
 	if #drops == 0 then -- this NPC's own zone limits: another helper may still take the body
 		cdr_settings.log("%s (%d) has no drop point it may go to for body %d (kept in [%s])", npc:name(), id, body:id(), tostring(npc:out_restrictions()))
@@ -1233,8 +1237,8 @@ function face_body(npc, p)
 	state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = vector():set(p) })
 end
 
--- Starts one of the two burning motions; false when the NPC's model lacks it.
-local function burn_motion(npc, job, name)
+-- Starts a motion of the burning or the burying (cdr_bury); false when the NPC's model lacks it.
+function burn_motion(npc, job, name)
 	npc:clear_animations()
 	npc:add_animation(name, true, false)
 	if npc:animation_count() == 0 then
@@ -1280,7 +1284,9 @@ function dropped(npc, st, job, how, tg)
 	cdr_bodies.deliver(body_id)
 	job.dropped = true
 	local body = level.object_by_id(body_id)
-	if not body or not cdr_settings.get().burning then return end_job(npc, st, false) end
+	local todo = body and cdr_bury.verdict(npc, body)
+	if todo == "bury" then return bury_after(npc, st, job, body, tg) end
+	if todo ~= "burn" then return end_job(npc, st, false) end
 	if job.throw then -- thrown onto the fire it was dragged to; the fire may be gone by now: then it is lit like any body
 		local f = throw_fire(body)
 		if f and job.toss then
@@ -1293,6 +1299,23 @@ function dropped(npc, st, job, how, tg)
 		end
 	end
 	return light_after(npc, st, job, body, tg)
+end
+
+-- The body is let go and this NPC buries it (phase "bury", cdr_bury).
+function bury_after(npc, _, job, body, tg)
+	if job.motion then npc:clear_animations() end
+	if job.team then cdr_bodies.cancel_team(job.team, "done") end
+	if cdr_bodies.finish(job.body_id) then cdr_pull.stop(job.body_id) cdr_carry.stop(job.body_id) end
+	job.team = nil
+	face_body(npc, cdr_burn.fire_point(body))
+	cdr_bury.begin(npc, job, body, tg)
+end
+
+function bury_step(npc, st, job, tg)
+	local over, why = cdr_bury.step(npc, job, tg)
+	if not over then return end
+	cdr_settings.log("%s (%d) stops burying body %d: %s", npc:name(), npc:id(), job.body_id, why)
+	end_job(npc, st, false)
 end
 
 -- The body flies onto fire f from where it is. Returns true when it did.
@@ -1738,7 +1761,7 @@ function burn_step(npc, st, job, tg)
 		job.throw_at = job.motion and tg + BURN.throw_ms or tg
 	end
 	if n and tg < job.throw_at then return end
-	if n then n, why = cdr_burn.start(body) end
+	if n then n, why = cdr_burn.start(body, npc:character_community()) end
 	cdr_settings.log("%s (%d) %s", npc:name(), npc:id(), n and sformat("lit body %d, fire %d", job.body_id, n)
 		or sformat("did not light body %d: %s", job.body_id, why))
 	if n then job.lit = true return end
@@ -1888,6 +1911,7 @@ function act_cdr:execute()
 	local tg = time_global()
 	if job.phase == "burn" then return burn_step(npc, st, job, tg) end
 	if job.phase == "warm" then return warm_step(npc, st, job, tg) end
+	if job.phase == "bury" then return bury_step(npc, st, job, tg) end
 	if job.phase == "toss" then return toss_step(npc, st, job, tg) end
 	if job.phase == "heave" then return heave_step(npc, st, job, tg) end
 	if job.flung then -- the small body has left the hand: the arm follows through

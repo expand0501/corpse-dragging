@@ -83,11 +83,32 @@
 	<string id="ui_mcm_corpse_dragging_burn_title">
 		<text>Burning bodies</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_bury_title">
+		<text>Burying</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burying">
+		<text>Bury neutral and friendly stalkers</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burying_desc">
+		<text>NPCs bury the bodies of stalkers their own faction is not hostile to: they dig beside the body and throw the earth on it. The loot goes with the body. Enemies, zombified stalkers and mutants are burned. Off = everybody is burned.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_dig_time">
+		<text>Digging time (seconds)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_dig_time_desc">
+		<text>How long an NPC digs for one grave. An interrupted grave is finished later by another NPC of the camp.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_grave_time">
+		<text>Grave stays (minutes)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_grave_time_desc">
+		<text>Real minutes a grave stays before it disappears.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burning">
 		<text>Burn dragged bodies</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_burning_desc">
-		<text>NPCs burn the bodies they drag out of a camp. Off = bodies are only dragged out, as in version 1.0. A fire already burning is not put out when you switch it off.</text>
+		<text>NPCs burn the bodies they drag out of a camp and do not bury. Off = these bodies are only dragged out. A fire already burning is not put out when you switch it off.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_radius">
 		<text>Fire radius (m)</text>

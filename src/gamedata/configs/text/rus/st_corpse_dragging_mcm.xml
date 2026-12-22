@@ -83,11 +83,32 @@
 	<string id="ui_mcm_corpse_dragging_burn_title">
 		<text>Сжигание тел</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_bury_title">
+		<text>Погребение</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burying">
+		<text>Хоронить нейтральных и дружественных сталкеров</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_burying_desc">
+		<text>NPC хоронят тела сталкеров, с которыми их группировка не враждует: копают рядом с телом и засыпают его землёй. Вещи остаются с телом. Врагов, зомбированных и мутантов сжигают. Выкл. = сжигают всех.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_dig_time">
+		<text>Время работы лопатой (секунды)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_dig_time_desc">
+		<text>Сколько времени NPC копает одну могилу. Прерванную могилу позже закончит другой NPC лагеря.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_grave_time">
+		<text>Могила остаётся (минуты)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_grave_time_desc">
+		<text>Сколько реальных минут могила остаётся на месте, прежде чем исчезнуть.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burning">
 		<text>Сжигать вытащенные тела</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_burning_desc">
-		<text>NPC сжигают тела, которые вытащили из лагеря. Выкл. = тела только вытаскивают, как в версии 1.0. Уже горящий огонь при выключении не гаснет.</text>
+		<text>NPC сжигают тела, которые вытащили из лагеря и не хоронят. Выкл. = эти тела только вытаскивают. Уже горящий огонь при выключении не гаснет.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_radius">
 		<text>Радиус огня (м)</text>

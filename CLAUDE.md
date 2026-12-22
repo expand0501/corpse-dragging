@@ -25,6 +25,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Flames (Expand 2026-12-22) | Cinematic VFX's, without its smoke and time limit, on the model's burn bones (`start_particles`); our smoke stays | **fixed** (`tools\cdr_flame_particle.py`) |
 | Charred skin (Expand 2026-12-22) | dark after 10 s, cracks red from half the burning time | **fixed** |
 | Warm hands at the fire (Expand 2026-12-19) | on: the NPC that lit the body stays 20-90 s, up to N idle NPCs of its camp within 20 m join, never guards, traders, story NPCs, companions, draggers; a drag, combat or the fire's end stops it; no drag slot. Off: it walks home at once, nobody joins | `warm_hands` (on), `warm_guests` (2, 0-3) **MCM**; rest **fixed** (`cdr_warm.script`) |
+| Burying (Expand 2026-12-22) | neutral and friendly stalkers (to the working NPC's faction) buried, others burned; `cdr_bury.script`, rules per switch at `verdict` | `burying` (on), `dig_time` (40 s), `grave_time` (30 min) **MCM**; rest **fixed** |
 | Per-mutant pull settings | one fixed table by class id, if tests show a type needs it | **fixed** (script) |
 
 "Heavy" defaults (Expand 2026-12-10): heavy = boar, chimera, pseudogiant only; every other type is light; a mutant class without a checkbox is light.
@@ -79,14 +80,14 @@ Dependencies and conflicts: none known.
 
 ## Open items
 
-- Burning: steps 1-7 coded. Flames and two-stage skin (1.3.0, Expand 2026-12-22): not seen in game. **Burying** (Expand 2026-12-22): designed, not coded: `docs\notes.md` "Corpse burying". A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
-- Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. A stalker really looting keeps the body (proven). Snags on `claude_test` about 30 m out at one place (level geometry, inference).
+- Flames and skin (1.3.x) accepted. **Burying** (1.4.0): rough prototype, offline tests only, not seen in game: `docs\notes.md` "Corpse burying". A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Open: hand-warming, ash piles and their tilt, a mutant toss not seen in game; put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
+- Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. Snags on `claude_test` about 30 m out at one place (level geometry?).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed
   branch for base GAMMA untested.
-- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Every mutant type passes in the autotest. Open: an
+- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Open: an
   intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
   (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
 - Reviews (`docs\reviews\`): eighth offline only; ninth: findings 1-7 fixed offline, not seen in game. A body the player is dragging is not protected (readme only, Expand 2026-12-17). Cause unknown: a free helper answering a call late or not at all (7-13 s).
-- Rare, cause unknown: snags, 15 s stand at the first drag, a late giant helper.
+- Rare, cause unknown: snags, 15 s stand at the first drag.
 - Full text of the items above: `docs\history.md`, "Moved from CLAUDE.md (2026-12-22)".
 - Untested by hand: real camp (`props.base`), paved camp, combat interruption, use-key dialog with a dragger, models without `stalker_animation.omf`, `ROAD_WORDS`.

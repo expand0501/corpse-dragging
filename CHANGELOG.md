@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+Prototype of the burying; not played in game yet.
+
+- NPCs bury the bodies of stalkers their own faction is not hostile to: the NPC digs beside the body with a shovel for about 40 seconds, throws the earth on it, a mound grows over it in three stages, then it pats the mound and bows its head. A cross with a gas mask stands on the grave when "Even More Hideout Furnitures" is installed.
+- Enemies, zombified stalkers and mutants are burned as before. A fire no longer spreads to a body that is to be buried, and nobody throws it on one.
+- New MCM options: "Bury neutral and friendly stalkers" (on), "Digging time" (40 s), "Grave stays" (30 minutes).
+
 ## 1.3.1
 
 - Fixed: for the first 15 seconds the game's own burning effect played on the body too (with Particles Cinematic VFX: a burst of black smoke that hid the new flames). The fire no longer puts it on bodies and no longer damages them.

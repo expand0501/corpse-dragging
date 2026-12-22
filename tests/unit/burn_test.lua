@@ -44,6 +44,7 @@ local function world(o)
 			hold_burning = function(id) w.hold[id] = (w.hold[id] or 0) + 1 end,
 		},
 		cdr_warm = { warming = function(id) return w.warming and w.warming[id] or false end, edge = function() return 0.1 end },
+		cdr_bury = { is_spared = function(b, comm) return w.spared ~= nil and w.spared(b, comm) or false end },
 		game = { get_game_time = function() return setmetatable({ s = w.gsec }, CT) end },
 		utils_data = {
 			CTime_to_table = function(ct) return { s = ct.s } end,

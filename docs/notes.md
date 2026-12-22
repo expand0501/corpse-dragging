@@ -227,7 +227,14 @@ spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest o
   Round trip verified 2026-12-09: import with `import_bone_parts=True`; before export give every action the same slot
   name, or all frames export as one static pose.
 
-## Corpse burying (design 2026-12-22, not coded)
+## Corpse burying (design 2026-12-22, prototype in 1.4.0)
+
+Built: `cdr_bury.script` (rules, digging, graves, save), phase "bury" in `cdr_scheme`; motions `cdr_dig.omf` (`tools\cdr_build_dig.py`: dig 3.2 s loop, pat, bowed
+head; prints the shovel's offset); mounds `cdr_mound1-3` (`tools\cdr_build_mound.py`, vanilla texture `grnd\grnd_land_01`); earth particle
+`tools\cdr_dirt_particle.py`. Tilt of the mound from AI map heights, no rays. Differs from the design: no separate patch of dug soil; sounds are vanilla footsteps on
+earth played as they are. The physics boxes of the mounds are 2 cm thin: they appear while the body still lies there.
+
+Design:
 
 Hostile = to the faction of the NPC that does the work, not to the player (**fixed**). Mutant, zombified, hostile stalker: burned.
 Neutral or friendly stalker: buried, never thrown on a fire or lit by one. Switch "burying" **MCM**, on: off = everyone is burned as now.

@@ -519,4 +519,4 @@ def main():
         else: render(name, spec[1] * BIG, VIEWS)
 
 
-main()
+if __name__ == "__main__": main()

@@ -1,11 +1,14 @@
-"""Corpse Dragging: the stalker rig shared by the motion builders that pose the body per frame (cdr_build_fire.py, cdr_build_toss.py).
+"""Corpse Dragging: the stalker rig shared by the motion builders that pose the body per frame (cdr_build_fire.py, cdr_build_toss.py, cdr_build_dig.py).
 
 Importing it loads the actor model and the vanilla motions into an empty Blender scene. +Y = forward, +X = right, m.
 """
-import math, os, sys
+import math, os, struct, sys
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cdr_ogf
 
 EXT = r"F:\Claude Code\external"
 ACTORS = os.path.join(EXT, "unpacked", "meshes", "actors")
@@ -159,3 +162,89 @@ def export(acts, out):
     use(acts[0])
     bpy.ops.xray_export.omf(directory=out, processed=True)
     print("EXPORTED", os.listdir(out))
+
+
+def smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def curve(i, f, KEYS):
+    """Column i of the keys at frame f: cubic through the keys with the slope of their neighbours, so a swing does not stop in its middle."""
+    n = next(k for k in range(len(KEYS) - 1) if KEYS[k][0] <= f <= KEYS[k + 1][0])
+    val = lambda k: np.array(KEYS[k][i], float)
+    def slope(k):
+        if k in (0, len(KEYS) - 1): return val(k) * 0
+        a, b = val(k) - val(k - 1), val(k + 1) - val(k)
+        s = (val(k + 1) - val(k - 1)) / (KEYS[k + 1][0] - KEYS[k - 1][0])
+        return np.where(a * b > 0, s, 0)           # a turning point stays one: no overshoot
+    h = KEYS[n + 1][0] - KEYS[n][0]
+    t = (f - KEYS[n][0]) / h
+    return ((2 * t ** 3 - 3 * t ** 2 + 1) * val(n) + (t ** 3 - 2 * t ** 2 + t) * h * slope(n)
+            + (3 * t ** 2 - 2 * t ** 3) * val(n + 1) + (t ** 3 - t ** 2) * h * slope(n + 1))
+
+
+FEET = {}                              # standing pose of the legs, read once
+
+
+def stand_feet():
+    for s in "lr":
+        ft = "bip01_%s_foot" % s
+        FEET[s] = (P[ft].head.copy(), P[ft].matrix.to_3x3() @ REST[ft].transposed())
+    FEET["hips"] = (P["bip01_pelvis"].matrix.copy(), P["bip01_pelvis"].matrix.to_3x3() @ REST["bip01_pelvis"].transposed())
+
+
+def leg_to(s, ankle, q_hips):
+    th, ca, ft = ("bip01_%s_%s" % (s, n) for n in ("thigh", "calf", "foot"))
+    hip = P[th].head.copy()
+    l1, l2 = (HEAD[ca] - HEAD[th]).length, (HEAD[ft] - HEAD[ca]).length
+    v = ankle - hip; n = min(v.length, (l1 + l2) * 0.998); miss = v.length - n; v.normalize()
+    a = (l1 * l1 - l2 * l2 + n * n) / (2 * n)
+    pole = Vector((0.45 if s == "r" else -0.45, 1, 0)); pole = (pole - v * pole.dot(v)).normalized()     # knees forward and out
+    kn = hip + v * a + pole * math.sqrt(max(0.0, l1 * l1 - a * a))
+    q = q_hips
+    for bone, child, tip in ((th, ca, kn), (ca, ft, hip + v * n)):
+        cur = q @ (HEAD[child] - HEAD[bone]).normalized()
+        q = cur.rotation_difference((tip - P[bone].head).normalized()).to_matrix() @ q
+        set_world(bone, q)
+    set_world(ft, rz(-12 if s == "r" else 12) @ FEET[s][1])
+    return miss
+
+
+def engine_bind():
+    """Bone -> (3x3 columns i j k, position) of the bind pose, from the model's IK data (engine setXYZi, parent * local)."""
+    c = dict(cdr_ogf.chunks(open(MODEL, "rb").read()))
+    b, p = c[13], 4
+    names = []
+    for _ in range(struct.unpack_from("<I", b, 0)[0]):
+        s = []
+        for _ in range(2):
+            e = b.index(b"\0", p); s.append(b[p:e].decode("latin-1").lower()); p = e + 1
+        p += 60
+        names.append(s)
+    b, p, out = c[16], 0, {}
+    for n, parent in names:
+        ver = struct.unpack_from("<I", b, p)[0]
+        p = b.index(b"\0", p + 4) + 1 + 112 + 72 + (4 if ver > 0 else 0)
+        v = struct.unpack_from("<6f", b, p); p += 24 + 16
+        h, pi, bb = -v[1], -v[0], -v[2]
+        m, t = hpb(h, pi, bb), np.array(v[3:6])
+        if parent: pm, pt = out[parent]; m, t = pm @ m, pm @ t + pt
+        out[n] = (m, t)
+    return out
+
+
+def hpb(h, p, b):
+    sh, ch, sp, cp, sb, cb = math.sin(h), math.cos(h), math.sin(p), math.cos(p), math.sin(b), math.cos(b)
+    i = (ch * cb - sp * sh * sb, -cp * sb, sp * ch * sb + sh * cb)
+    j = (sp * sh * cb + ch * sb, cp * cb, sh * sb - sp * ch * cb)
+    k = (-cp * sh, sp, cp * ch)
+    return np.array((i, j, k)).T
+
+
+def to_hpb(m):
+    i, j, k = m.T
+    return -math.atan2(k[0], k[2]), -math.atan2(-k[1], math.hypot(j[1], i[1])), -math.atan2(i[1], j[1])
+
+
+S = np.array(((1, 0, 0), (0, 0, 1), (0, 1, 0)), float)      # Blender (right, forward, up) <-> engine (right, up, forward)

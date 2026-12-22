@@ -1,0 +1,75 @@
+; Corpse Dragging by Expand - a shovelful of earth (tools\cdr_dirt_particle.py)
+[_effect]
+version = 1
+max_particles = 160
+flags = 1
+action_count = 4
+
+[sprite]
+shader = particles\blend
+texture = cdr\cdr_dirt
+
+[action_0000]
+action_type = 21
+version = 1
+action_name = Source
+flags = 1
+flt_0000 = 0.02
+flt_0001 = 1
+flt_0002 = 1
+flt_0003 = 420
+flt_0004 = 0
+bool_0000 = off
+bool_0001 = on
+
+[domain_action_0000_0000]
+type = 1
+v0 = 0.2, 0.145, 0.1
+v1 = 0.34, 0.26, 0.19
+v2 = 0, 0, 0
+
+[domain_action_0000_0001]
+type = 5
+v0 = 0, 0, 0
+v1 = 0.09, 0, 0
+v2 = 0, 0, 0
+
+[domain_action_0000_0002]
+type = 0
+v0 = 0, 0, 0
+v1 = 0, 0, 0
+v2 = 0, 0, 0
+
+[domain_action_0000_0003]
+type = 1
+v0 = 0.018, 0.018, 0.018
+v1 = 0.065, 0.065, 0.065
+v2 = 0, 0, 0
+
+[domain_action_0000_0004]
+type = 5
+v0 = 0, 0, 0
+v1 = 0.55, 0, 0
+v2 = 0, 0, 0
+
+[action_0001]
+action_type = 10
+version = 1
+action_name = KillOld
+flags = 1
+flt_0000 = 0.75
+bool_0000 = off
+
+[action_0002]
+action_type = 8
+version = 1
+action_name = Gravity
+flags = 1
+vec_0000 = 0, -9.8, 0
+bool_0000 = off
+
+[action_0003]
+action_type = 12
+version = 1
+action_name = Move
+flags = 1

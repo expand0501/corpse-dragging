@@ -6,6 +6,7 @@
 -- bodies within the merge radius (MCM). At most max_fires (MCM) bodies burn at once on the player's level.
 -- Nothing runs per frame: one 1 s check, registered only while a fire or an ash pile exists. The light is a
 -- script_light: the engine plays its animation itself (Level.cpp, ScriptLights), no Lua per frame.
+-- luacheck: globals cdr_bury
 
 local FIRE_SEC = "cdr_fire"
 local LIGHT_ANIM = "koster_00" -- campfire light animation (zone_campfire.ltx idle_light_anim)
@@ -80,13 +81,14 @@ local waiting    -- body id -> when it catches fire from a fire within the merge
 local ended      -- places where a fire has just turned to ash: bodies waiting near one take over its slot (spread)
 local quick      -- body id -> true: a thrown body that found somebody standing at it (the tossers): looks again in QUICK_MS, not SPREAD_MS
 local flown      -- body id -> true: thrown onto a fire; where it lies decides (spread), not where it was let go (not saved)
+local lit_by     -- body id -> faction of the NPC that lit the fire it catches (not saved)
 local heirs      -- body id -> true: it waited for a slot next to a fire that ended; it may still catch fire without a fire near (not saved)
 local next_n
 local tick_ms
 local ticking
 
 local function reset_state()
-	fires, by_body, live, waiting, guarded, ended, heirs, flown, burnt, quick = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	fires, by_body, live, waiting, guarded, ended, heirs, flown, burnt, quick, lit_by = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	next_n, tick_ms, ticking = 1, 0, false
 end
 reset_state()
@@ -96,7 +98,7 @@ local tick -- forward
 local function set_ticking(on)
 	if on == ticking then return end
 	ticking = on
-	if not on then waiting, ended, heirs, flown, burnt, quick = {}, {}, {}, {}, {}, {} end
+	if not on then waiting, ended, heirs, flown, burnt, quick, lit_by = {}, {}, {}, {}, {}, {}, {} end
 	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
 end
 
@@ -183,7 +185,7 @@ local function stop_visuals(n)
 end
 
 -- Saved positions are level coordinates: smoke and light only for fires on the player's level.
-local function on_this_level(f)
+function on_this_level(f)
 	local actor = db.actor
 	local gg = game_graph()
 	if not (actor and gg and f.gv and gg:valid_vertex_id(f.gv)) then return false end
@@ -207,7 +209,7 @@ end
 
 -- alife_release returns false for a dead NPC or mutant without a squad (vanilla _g.script): release it directly then.
 -- dead_only: a living creature with this id is somebody else's (vanilla release_body_manager frees our body's id on a level change).
-local function release(id, sec, dead_only)
+function release(id, sec, dead_only)
 	local se = id and alife_object(id)
 	if not se or (sec and se:section_name() ~= sec) then return end
 	if dead_only and se.alive and se:alive() then return end
@@ -570,7 +572,9 @@ local function spread(now)
 			cdr_bodies.each_known(function(id)
 				local body = not by_body[id] and not burnt[id] and not waiting[id] and level.object_by_id(id)
 				local p = body and fire_point(body)
-				if p and (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= r2 then waiting[id] = now end
+				if p and (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= r2 and not cdr_bury.is_spared(body, f.comm) then
+					waiting[id], lit_by[id] = now, f.comm
+				end
 			end)
 		end
 	end
@@ -608,7 +612,8 @@ local function spread(now)
 					waiting[id] = now + (quick[id] and QUICK_MS or SPREAD_MS) -- somebody stands there: it waits, and looks again (shortcut: no give-up time); the tossers of a thrown body walk off within seconds
 				else
 					waiting[id], heirs[id], quick[id] = nil, nil, nil
-					local fire, why = start(body)
+					local fire, why = start(body, lit_by[id])
+					lit_by[id] = nil
 					cdr_settings.log("burn: fire spreads to body %d: %s", id, fire and ("fire " .. fire) or why)
 				end
 			end
@@ -686,7 +691,7 @@ tick = function()
 end
 
 -- Heading of the body's long axis (pelvis to head) for the ash pile; the object's direction when a bone is missing.
-local function body_yaw(body)
+function body_yaw(body)
 	if cdr_settings.bone_id(body, "bip01_pelvis") and cdr_settings.bone_id(body, "bip01_head") then
 		local d = body:bone_position("bip01_head"):sub(body:bone_position("bip01_pelvis"))
 		if d.x * d.x + d.z * d.z > 0.01 then return d:getH() end
@@ -778,8 +783,9 @@ spawn_zone = function(pos, lv, gv, radius)
 	return se_zone
 end
 
+-- comm: faction of the NPC that lights it (saved: whom the fire may spread to, cdr_bury.is_spared).
 -- Lights a fire on a dead, online body. Returns the fire number, or nil and why not.
-function start(body)
+function start(body, comm)
 	local v = cdr_settings.get()
 	if not v.burning then return nil, "burning off" end
 	if not body or body:alive() or not (IsStalker(body) or IsMonster(body)) then return nil, "not a dead body" end
@@ -803,7 +809,7 @@ function start(body)
 		t0 = utils_data.CTime_to_table(game.get_game_time()),
 		burn_s = v.burn_s * tf, ash_s = v.ash_s * tf,
 		x = pos.x, y = pos.y, z = pos.z, r = v.fire_radius, lv = lv, gv = gv,
-		gy = gy, yaw = yaw, pitch = pitch, roll = roll,
+		gy = gy, yaw = yaw, pitch = pitch, roll = roll, comm = comm,
 	}
 	fires[n] = f
 	by_body[id] = n
