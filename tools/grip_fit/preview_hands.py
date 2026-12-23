@@ -2,7 +2,7 @@
 import sys, os
 T = r"F:\Claude Code\mods\corpse-dragging\tools"
 pu, yl, out = float(sys.argv[-3]), float(sys.argv[-2]), sys.argv[-1]
-src = open(os.path.join(T, "cdr_build_dig.py"), encoding="utf-8").read()
+src = open(os.path.join(T, "cdr_shaft_grip.py"), encoding="utf-8").read()
 src = src.replace("os.path.dirname(os.path.abspath(__file__))", repr(T))
 src = src.split("acts = [build(")[0]
 exec(compile(src, "dig", "exec"))
@@ -22,7 +22,7 @@ print('ARM', (HEAD['bip01_r_forearm']-HEAD['bip01_r_upperarm']).length+(HEAD['bi
 for f in FR:
     use(act); scn.frame_set(f); print('F', f, 'shoulders', *[tuple(round(c,2) for c in P['bip01_%s_upperarm'%q].head) for q in 'rl'], 'wrists', *[tuple(round(c,2) for c in P['bip01_%s_hand'%q].head) for q in 'rl'], 'hip', tuple(round(c,2) for c in P['bip01_pelvis'].head))
 rows = []
-views = [((0.9, 4, 1.4), None), ((-4, 1.6, 1.4), None)]
+views = [((0.9, 4, 1.4), None), ((-4, 1.6, 1.4), None), ((4, 1.6, 1.8), None)]
 HC = Vector((0,0,0))
 for loc, _ in views:
     cam.location = loc

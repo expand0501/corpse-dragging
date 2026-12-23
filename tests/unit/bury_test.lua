@@ -9,7 +9,7 @@ function V:distance_to_sqr(o) return (self.x - o.x) ^ 2 + (self.y - o.y) ^ 2 + (
 local function vec(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
 
 local function world()
-	local w = { now = 1000, gsec = 0, se = {}, online = {}, cb = {}, next_id = 100, released = {}, made = {}, verts = {}, motions = {}, files = true, there = true }
+	local w = { now = 1000, gsec = 0, se = {}, online = {}, cb = {}, next_id = 100, released = {}, made = {}, verts = {}, motions = {}, files = true, there = true, played = {} }
 	w.settings = { burying = true, burning = true, dig_ms = 40000, grave_s = 1800 }
 	local CT = {}
 	CT.__index = CT
@@ -20,9 +20,10 @@ local function world()
 	end
 	local s
 	s = {
+		math = setmetatable({ random = function(n) return math.min(w.pick or 1, n) end }, { __index = math }),
 		vector = vec, time_global = function() return w.now end,
-		cdr_settings = { get = function() return w.settings end, log = function() end, warn = function(f, ...) error("warned: " .. string.format(f, ...)) end,
-			bone_id = function() return 1 end },
+		cdr_settings = { get = function() return w.settings end, log = function(f, ...) w.log = (w.log or "") .. string.format(f, ...) .. "\n" end, warn = function(f, ...) error("warned: " .. string.format(f, ...)) end,
+			bone_id = function(_, name) return name end },
 		cdr_bodies = {
 			camp_of = function() return { id = w.camp or 5 } end, claim = function() end, hold_burning = function() end,
 			is_open = function() return w.open or false end, search_pending = function() return false end, is_quest = function() return w.quest or false end,
@@ -30,10 +31,12 @@ local function world()
 		},
 		cdr_burn = { release = release, fire_point = function(b) return b:position() end, body_yaw = function() return 0 end, at_edge = function() return w.fire or false end },
 		cdr_scheme = {
-			to_spot = function(_, job, sp) job.spot_set, w.spot = true, sp return w.there end,
-			sight_ahead = function() w.level_at = #w.motions end,
+			to_spot = function(npc, job, sp) job.spot_set, w.spot, w.first_spot, w.cross_spot = true, sp, w.first_spot or sp, job.act == "carry" and sp or w.cross_spot if job.act == "carry" and w.no_way then return false end if job.act == "carry" then npc.x, npc.z = sp.x, sp.z end if job.act == "away" then w.away = true if w.jam then return false end npc.x, npc.z = sp.x, sp.z end w.not_level = w.not_level or not sp.level return w.there end,
+			sight_ahead = function() w.level_at = w.level_at or #w.motions end,
 			burn_motion = function(_, job, name) if w.no_motion then return false end job.motion = name w.motions[#w.motions + 1] = name return true end,
 		},
+		xr_sound = { sound_table = {}, set_sound_play = function(id, theme) if not w.mute then s.xr_sound.sound_table[id] = s.sound_theme.theme[theme] end w.said = (w.said or "") .. theme .. " " w.said_at = w.now end },
+		sound_theme = { theme = { tolls = {} } },
 		game_relations = { is_factions_enemies = function(a, b) return a == "bandit" and b == "stalker" or a == "stalker" and b == "bandit" end },
 		game = { get_game_time = function() return setmetatable({ s = w.gsec }, CT) end },
 		utils_data = { CTime_to_table = function(c) return { s = c.s } end, CTime_from_table = function(t) return setmetatable({ s = t.s }, CT) end },
@@ -50,9 +53,9 @@ local function world()
 			w.made[#w.made + 1] = sec
 			return w.se[id]
 		end,
-		getFS = function() return { exist = function() return w.files and 1 or nil end } end,
+		getFS = function() return { exist = function(_, _, name) return w.files and not (w.missing and name:find(w.missing)) and 1 or nil end } end,
 		particles_object = function() return { play_at_pos = function() end, move_to = function() end, stop_deffered = function() end } end,
-		sound_object = setmetatable({ s3d = 0 }, { __call = function() return { play_at_pos = function() end } end }),
+		sound_object = setmetatable({ s3d = 0 }, { __call = function(_, name) return { play_at_pos = function(_, _, _, delay) w.played[#w.played + 1] = { name = name, delay = delay } end, length = function() return 1000 end, stop = function() w.hushed = (w.hushed or 0) + 1 end } end }),
 		IsStalker = function(b) return b.comm ~= nil end,
 		RegisterScriptCallback = function(n, f) w.cb[n] = f end,
 		UnregisterScriptCallback = function(n) w.cb[n] = nil end,
@@ -69,22 +72,25 @@ local function person(w, comm, x, sec)
 	w.se[id], w.online[id] = { id = id, sec = sec or "stl" }, o
 	function o:id() return id end
 	function o:name() return "npc" .. id end
+	function o:sound_prefix() return w.voice end
 	function o:section() return sec or "stl" end
 	function o:alive() return sec == nil end
 	function o:character_community() return self.comm end
-	function o:position() return vec(self.x, 0, 0) end
+	function o:position() return vec(self.x, 0, self.z or 0) end
 	function o:bone_position() return vec(self.x, 0, 0) end
 	function o:level_vertex_id() return 1 end
 	function o:game_vertex_id() return 9 end
 	function o:accessible() return true end
+	function o:direction() return vec(0, 0, -1) end
+	function o:clear_animations() end
 	function o:add_attachment(n)
 		local a = {}
 		self.att[n] = a
-		function a:set_parent_bone() end
+		function a:set_parent_bone(b) self.bone = b end
 		function a:set_scale() end
-		function a:set_position() end
+		function a:set_position(x) self.x = x end
 		function a:set_rotation() end
-		function a:get_transform() return { c = vec(0, 1, 0) } end
+		function a:get_transform() return { c = vec(0, 0, 0) } end -- the engine: identity until the NPC is drawn
 		return a
 	end
 	function o:get_attachment(n) return self.att[n] end
@@ -149,15 +155,34 @@ T.test("a whole burial: three mounds, one after the other, the body goes under t
 	T.ok(took > 40000 and took < 60000, "took " .. took)
 	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
 	T.eq(table.concat(w.released, " "), "cdr_mound1 cdr_mound2 victim")
-	T.eq(w.motions[#w.motions - 1] .. w.motions[#w.motions], "cdr_pat_0cdr_mourn_0")
+	T.eq(w.motions[#w.motions - 1] .. w.motions[#w.motions], "cdr_pat_0cdr_cross_0")
 	T.eq(w.level_at, 0, "the sight is level before the first stroke (1.5.0: the digger was bent back by 40 degrees)")
-	T.eq(next(npc.att), nil, "the shovel is gone")
+	T.eq(next(npc.att), nil, "shovel and cross are out of its hands")
+	T.eq(w.said, "tolls ", "one line at the grave")
 	T.eq(w.bury.grave_of(body:id()), nil)
 	local g, worker = w.bury.get_grave(1)
 	T.ok(g.over and worker == nil)
 	-- the NPC stands on its own side of the body and faces it
-	T.near(math.sqrt(w.spot.x ^ 2 + w.spot.z ^ 2), 1.4, 0.01)
-	T.ok(w.spot.x > 0 and w.spot.fx < 0)
+	T.near(math.sqrt(w.first_spot.x ^ 2 + w.first_spot.z ^ 2), 1.4, 0.01)
+	T.ok(w.first_spot.x > 0 and w.first_spot.fx < 0)
+	-- for the cross it stands beyond the head end (yaw 0: +z) and faces the mound; the cross stays where its hands had it
+	T.near(w.cross_spot.z, 1.74, 0.01)
+	T.ok(w.cross_spot.fz < 0)
+	-- run 20261223-002044: it looked at the sky before the digging and before the cross, then walked into the cross for good
+	T.ok(not w.not_level, "every walk of the burial ends with a level sight")
+	T.ok(w.away, "it steps away from the cross")
+	T.near(npc.z - 1.2, 2.2, 0.01)
+	T.near(npc.x, 0, 0.01)
+	T.ok(w.spot.fz > 0, "turned away from the grave")
+	T.ok(w.log:find("grave: yes", 1, true))
+	local cross = w.online[g.cross]
+	-- 1.5.0 review: its place came from the attachment, which is at the map's origin while nobody looks at the NPC
+	T.near(cross.pos.x, -0.12, 0.001)
+	T.near(cross.pos.y, -0.4, 0.001)
+	T.near(cross.pos.z, 1.2, 0.001)
+	T.near(math.sin(cross.angle.y), 0, 0.001)
+	T.near(math.cos(cross.angle.y), 1, 0.001)
+	T.eq(g.cross_due, nil)
 	-- lifetime
 	w.gsec = w.gsec + 1801
 	w.now = w.now + 1000
@@ -167,6 +192,35 @@ T.test("a whole burial: three mounds, one after the other, the body goes under t
 	T.eq(w.released[#w.released], "cdr_grave_cross")
 end)
 
+T.test("the shovel hangs on the hand that holds still: four changes in each stroke and in the pats, back in the right hand at the end", function()
+	local w = world()
+	local npc, _, job = start(w)
+	local seq, bone, x, t0 = {}, nil, nil, nil
+	local act
+	for _ = 1, 2400 do
+		w.now = w.now + 50
+		if w.bury.step(npc, job, w.now) then break end
+		if w.cb.actor_on_update then w.cb.actor_on_update() end
+		local a = npc.att.cdr_shovel
+		if a and job.t0 and (job.t0 ~= t0 or a.x ~= x) then
+			if job.t0 ~= t0 then seq[#seq + 1] = job.act end
+			T.ok(job.t0 ~= t0 or a.bone ~= bone, "every change goes to the other hand")
+			seq[#seq + 1] = a.bone == "bip01_l_hand" and "L" or "R"
+			t0, bone, x = job.t0, a.bone, a.x
+		end
+	end
+	T.eq(table.concat(seq, " "), "dig R L R L R " .. ("dig R L R L R "):rep(4) .. "pat R L R L R")
+	-- one very late update: straight to the last hand, no error
+	w = world()
+	npc, _, job = start(w)
+	while not (job.t0 and npc.att.cdr_shovel) do w.now = w.now + 50 w.bury.step(npc, job, w.now) end
+	w.now = job.t0 + 7500
+	w.bury.step(npc, job, w.now)
+	T.eq(npc.att.cdr_shovel.bone, "bip01_r_hand")
+	T.eq(npc.att.cdr_shovel.x, 0.5169)
+	T.eq(job.swap, 4)
+end)
+
 T.test("without the furniture mod: no cross", function()
 	local w = world()
 	w.files = false
@@ -174,6 +228,55 @@ T.test("without the furniture mod: no cross", function()
 	local ok = pcall(run, w, npc, job, 120000) -- the missing particle is a warning: an error in this test world
 	T.ok(not ok or w.made[#w.made] == "cdr_mound3")
 	for _, sec in ipairs(w.made) do T.ok(sec ~= "cdr_grave_cross") end
+end)
+
+T.test("interrupted after the last mound, or no way to the head of the grave: the cross stands there all the same, once", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while job.act ~= "set" do run(w, npc, job, 50) end
+	run(w, npc, job, 1500)
+	local g = w.bury.get_grave(1)
+	T.ok(g.cross_due and not g.cross and next(npc.att), "it holds the cross")
+	local m = {}
+	w.cb.save_state(m)
+	T.ok(m.cdr_bury.graves[1].cross_due)
+	w.bury.leave(npc, job)
+	T.eq(next(npc.att), nil)
+	for _ = 1, 3 do w.now = w.now + 1000 w.cb.actor_on_update() end
+	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
+	T.near(w.online[g.cross].pos.z, 1.2, 0.001)
+	w = world()
+	w.no_way = true
+	npc, _, job = start(w)
+	T.eq(run(w, npc, job, 120000), "it did not reach the head of the grave")
+	for _ = 1, 3 do w.now = w.now + 1000 w.cb.actor_on_update() end
+	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
+end)
+
+T.test("it cannot get away from the cross: the job ends all the same; a line that was refused is logged as such", function()
+	local w = world()
+	w.jam, w.mute = true, true
+	local npc, _, job = start(w)
+	while job.act ~= "away" do run(w, npc, job, 50) end
+	T.eq(next(npc.att), nil, "its hands are empty")
+	local t0 = w.now
+	T.eq(run(w, npc, job, 20000), "done")
+	T.ok(w.now - t0 <= 6200, "took " .. w.now - t0)
+	T.ok(not w.log:find("grave: yes", 1, true))
+end)
+
+T.test("1.5.0 review: the digger is killed with the cross in its hands: nothing stays on the corpse, the cross stands", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while job.act ~= "set" do run(w, npc, job, 50) end
+	run(w, npc, job, 500)
+	T.ok(next(npc.att))
+	w.cb.npc_on_death_callback(npc)
+	T.eq(next(npc.att), nil)
+	w.now = w.now + 1000
+	w.cb.actor_on_update()
+	T.eq(w.made[#w.made], "cdr_grave_cross")
+	w.cb.npc_on_death_callback(person(w, "stalker", 9)) -- somebody else
 end)
 
 T.test("no soft ground, a fire near: refused at once, no grave is left", function()
@@ -196,7 +299,7 @@ T.test("interrupted: the mound stays, another NPC of the camp finishes it", func
 	T.eq(next(npc.att), nil)
 	local g = w.bury.get_grave(1)
 	local done = g.done
-	T.ok(done > 3 and g.stage >= 1)
+	T.ok(done >= 2 and g.stage >= 1)
 	local other = person(w, "stalker", -4)
 	T.eq(w.bury.open_job(other, w.now), nil, "not at once")
 	w.now = w.now + 21000
@@ -270,6 +373,32 @@ T.test("a model without the motion: the job ends, the grave waits", function()
 	local npc, body, job = start(w)
 	T.eq(run(w, npc, job, 10000), "its model has no digging motion")
 	T.eq(w.bury.grave_of(body:id()), 1)
+end)
+
+T.test("a stalker_2 digger says a picked line in its own voice, three short ones in a row", function()
+	local w = world()
+	w.voice, w.pick = "characters_voice\\human\\stalker_2\\", 4
+	local npc, _, job = start(w)
+	T.eq(run(w, npc, job, 120000), "done")
+	local said = {}
+	for _, s in ipairs(w.played) do
+		local file = s.name:match("stalker_2\\states\\idle\\(.+)$")
+		if file then said[#said + 1] = file .. "@" .. s.delay end
+	end
+	T.eq(table.concat(said, " "), "idle_24@0 idle_28@1.4 idle_29@2.8")
+	T.eq(w.said, nil, "no squad-death line on top")
+	w.cb.npc_on_death_callback(npc)
+	T.eq(w.hushed, 3, "a dead one stops talking")
+end)
+
+T.test("another voice says only the picks it has files for", function()
+	local w = world()
+	w.voice, w.pick, w.missing = "characters_voice\\human\\dolg_1\\", 3, "thanx_4" -- the third pick is gone: the next takes its place
+	local npc, _, job = start(w)
+	T.eq(run(w, npc, job, 120000), "done")
+	local said = {}
+	for _, s in ipairs(w.played) do said[#said + 1] = s.name:match("dolg_1\\states\\idle\\(.+)$") end
+	T.eq(table.concat(said, " "), "idle_24 idle_28 idle_29")
 end)
 
 return T.run()

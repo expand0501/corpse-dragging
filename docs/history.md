@@ -1768,3 +1768,65 @@ Full text of the lines shortened there.
   intermittent approach takeover ("another action took over"), and a helper that once walked away from the body
   (runs and causes: `docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
 - Must look natural (Expand 2026-12-12): each NPC stands at the feet with its hand on its foot from the first moment of the drag; never a grab from the head end or at a distance.
+
+### Run 20261222-225554 (1.5.0 before its build, live link, `Claude Test`, save `claude_test`, Quark): bury: PASS (11 checks), no `[CDR]` error
+
+Pictures: `reports\corpse-dragging-shots\20261222-225554-front.jpg`, `-side.jpg`, `-cross.jpg`. Verified by eye: trunk bent forward, both hands closed around the shaft, right foot on
+the blade, blade sinks into the ground, earth flies off at the throw, bowed head with both hands on the shovel, body lies still under all three mounds (0.00 m).
+Seen: the cross appears together with mound 3, while the last stroke is still to come (9 of 10 done). Not judged: whether the pats touch the mound (no side view of them); the lifted blade passes very
+close to the body and the mound's edge. Not tested: distance per place kind, real camp, interruption, save/load, base GAMMA. Files of PDA Expanded changed during the run (another session), no effect seen.
+
+### Run 20261223-002044 (1.5.0 before its build, live link, `Claude Test`, save `claude_test`, Quark): bury: FAIL (12 checks passed, 1 failed: `line_said`), no `[CDR]` error
+
+Pictures: `reports\corpse-dragging-shots\20261223-002044-*.jpg` (dig-front, dig-side, pats, cross-set, stuck-at-cross, sky-before-dig, sky-before-cross).
+Verified by eye: the blade touches the mound at the pats; the cross is in both hands, then stands at the head of the grave. Cross and motion checks passed, body moved 0.00 m.
+`line_said` is a wrong check, not proof of silence: `xr_sound.set_sound_play` returns the theme's `snd_obj`, which NPC themes never have, so it is nil for every NPC (verified in
+`sound_theme.script`). Whether the line was heard is unknown.
+Expand's verdict, not accepted: looks at the sky before the digging and before the cross; hands unnatural and too high on the shaft; odd body position; after setting the cross the NPC
+is stuck, walking into it. Causes and next steps: `reports\handoff\handoff-20261223-0040-cdr-1.5.0-shovel-posture.md`.
+
+## Shovel technique, sky look, stuck at the cross (2026-12-23, offline only, no launch)
+
+- `to_spot`: `s.level`; `cdr_bury`: act `away` after the cross, `say` proves the line by `xr_sound.sound_table`. New unit tests; autotest check `clear_of_cross`.
+- Dig, pat and mourn motions rebuilt: `BESIDE`/`UNDER` places moved into the keys, `back()` with the bend in the hips, wider stance, prying, elbow tables solved again. Farthest missed wrist 12 mm.
+  Pictures: `reports\corpse-dragging-shots\shovel-technique-*`. Shovel offset unchanged.
+
+## Fling: the right hand flipped after the release (2026-12-23, offline only)
+
+- `cdr_fling_0`: the hand turned by about 180 degrees between frames 34-35 and back between 38-39. Cause (verified): `fling()` in `tools\cdr_build_toss.py` switched the thumb's reference axis at `d.y` 0.8; fixed: thumb = right axis x finger direction.
+- Rebuilt in `external\out\toss\stalker_bandit1a.omf`, **not copied to `src`** (waits for Expand's yes to the picture `reports\corpse-dragging-shots\fling-hand-before-after.png`). Compared with the old file: the four toss and heave motions are identical; in the fling only the right hand changed. Not run in game.
+- Seen, not changed: in the downswing (frames 22-24) the elbow rises outward and the forearm turns up to 52 degrees in one frame.
+
+### Second look (2026-12-23): hands swapped
+
+Expand rejected the pictures `shovel-technique-*`: the lower (right) wrist turned by 180 degrees at the change of grip. His rule: left hand low, under the shaft, all the time, right hand higher, from the
+right side. A first draft with swapped hands had the right wrist folded back by 150 degrees; the wrist check missed it (fixed: `whole`). Poses then searched by `tools\grip_fit\7_pose_search.py`.
+Pictures: `reports\corpse-dragging-shots\left-hand-under-*`. When he accepts, together: copy `external\out\dig\stalker_bandit1a.omf` to `cdr_dig.omf` and set in `cdr_bury.script`
+`SHOVEL_HAND = "bip01_r_hand"`, `SHOVEL_POS = { 0.1776, -1.1856, -0.021 }`, `SHOVEL_ROT = { -98.76, 4.46, -0.8 }`.
+
+### Third look (2026-12-23): right hand under the shaft too
+
+Expand on `left-hand-under-*`: better, but the right hand holds the shaft "like a flashlight"; it must come from the side, and its fingers must go below the shaft, not above it.
+Tried and dropped (never sent): from the side with the fingers over the top (thumb toward the handle, turn 80); fingers below with the old deep lean (elbow lifted like a wing, shaft in the chest).
+Now: thumb toward the blade, turn 65, lean 18-39 instead of 33-58, knees deeper, lower hand 0.92-0.95 m from the tip (hands about 25 cm apart). Shaft clear of the trunk. Whole wrist bend at most about 54 (right), 52 (left); sideways up to 41, over the check's warning line of 30.
+Pictures: `reports\corpse-dragging-shots\right-hand-under-*`. When he accepts: copy `external\out\dig\stalker_bandit1a.omf` to `cdr_dig.omf` and set in `cdr_bury.script`
+`SHOVEL_HAND = "bip01_r_hand"`, `SHOVEL_POS = { -0.0003, 1.187, 0.0401 }`, `SHOVEL_ROT = { -18.79, -0.01, 175.47 }` (these replace the values of the second look).
+
+### Fourth look (2026-12-23): more swing in the throw
+
+Expand on `right-hand-under-*`: "better, but need to add more swing in the part with dirt throw onto grave".
+Only the five keys of `cdr_dig_0` between frames 70 and 126 (now 78, 93, 105, 111, 118) and the elbow tables changed. Wind-up at 93: weight on the rear foot, chest 32 degrees left, blade low beside the left leg; then
+hips, chest and blade swing forward, up and across, the earth leaves at 105 as before, follow-through at 111 (chest 17 right, blade 0.89 m high, turned 26). Blade path from wind-up to follow-through (key to key) about 1.1 m (before 0.35), chest turn 49 degrees (before 12).
+Tried and dropped: hips back in the follow-through (right wrist 52 sideways: the grip was too far ahead of the shoulder; the hips now go forward), blade at 0.93-0.97 m (hands and shaft end at the mouth).
+Checks: right wrist whole 53, sideways 40; left 62 (at the wind-up, before 52), sideways 36; no shaft in the trunk (every 6th frame); no missed target. Length, STAB, THROW and the shovel offsets are unchanged, so the values to set in `cdr_bury.script` (third look) still hold.
+Pictures: `reports\corpse-dragging-shots\swing-*`. Not copied to `src`, not seen in game.
+
+### Fifth look (2026-12-23): dig rebuilt from Expand's clip
+
+Expand sent a clip (`gemini_generated_video_99f7196a.mp4`, a man digging a hole) as the model for the shovel handling; the earth goes onto the body. `tools\cdr_build_dig.py` rewritten: dig 8.0 s, pat 4.6 s, bowed head 4.0 s.
+Replaces the rules of the second and third look: the hands change their grip as in the clip (`docs\notes.md`, "Dig from the clip").
+Measured: dig right wrist at most 45 degrees (whole bend), left 31; pat 53 for a moment at the change of grip; left hand misses its place by 3 cm for a moment at about 3.6 s, otherwise 1 cm or less.
+Pictures: `reports\corpse-dragging-shots\dig-from-clip-*`. Old builder, omf and sheets: `D:\Claude Mods\corpse-dragging\dig-before-20261223\`. Not seen in game.
+
+Accepted by Expand the same day and put into `src`. For the timed hand changes both hands now hold still around each change, so dig became 8.17 s and pat 5.27 s after the pictures Expand saw.
+Final numbers: dig right wrist 45, left 39, pat 54 and 50 degrees; left hand up to 4 cm off its place at 3.6 s in the dig, in the pats when it lets go; shovel shift of 2 cm for two frames before the third change in the pats. Unit tests pass (new one for the hand changes), `gamma-reviewer`: no findings.

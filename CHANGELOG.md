@@ -2,12 +2,14 @@
 
 ## 1.5.0
 
-Not played in game yet.
+Burial checked in an automatic game run (2026-12-22, 11 of 11 checks); the drop distances are not played yet.
 
 - The drop distance has three sliders now: permanent faction bases, camps (villages, farms, buildings, outposts) and campfires. Defaults: 50 m, 50 m and 30 m (before: 30 m everywhere). A distance you had set before stays as the one for camps.
 - The bases are listed in `configs\misc\cdr_bases.ltx`; other mods can change the list with DLTX.
-- Burying: the growing mound no longer throws the body out of the grave, and the first earth lies on the body instead of under it (not checked in game yet).
-- Digging: the NPC bends over its work again. The game leaned its back by about 40 degrees toward its look target, so the blade never reached the ground and the foot missed it. New digging, patting and bowed-head motions: both hands close around the shaft with natural fingers and wrists, the foot stands on the blade, the shovel is a little shorter (1.3 m) (not checked in game yet).
+- Burying: the growing mound no longer throws the body out of the grave, and the first earth lies on the body instead of under it.
+- Digging: the NPC bends over its work again. The game leaned its back by about 40 degrees toward its look target, so the blade never reached the ground and the foot missed it. New digging, patting and bowed-head motions, modelled on a video of a man digging: the NPC presses the blade in with its foot and body weight, changes its grip one hand after the other, levers the earth out, stands up and throws it on the body with a turn of hips and chest. One stroke takes 8 s instead of 4 s, so a grave takes about half as many strokes; the digging time as a whole stays as set (not checked in game yet).
+- The NPC sets the cross itself: after the pats it walks to the head of the grave, presses the cross into the ground, bows its head and says a line. The NPC says one of 12 lines picked for graves, in its own voice; a voice without these recordings says the squad-death line. Before, the cross appeared by itself while the NPC was still digging. When the NPC is interrupted, the cross stands there all the same (not checked in game yet).
+- The NPC no longer looks up at the sky before it digs and before it sets the cross, and it steps away from the cross afterwards instead of walking into it (not checked in game yet).
 
 ## 1.4.1
 

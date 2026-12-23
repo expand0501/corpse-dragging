@@ -1,9 +1,14 @@
-"""Corpse Dragging: build the burial motions cdr_dig_0 (one stroke with the shovel: set it down, press
-the blade in with the right foot, lift, throw forward; first pose = last), cdr_pat_0
-(two pats on the mound) and cdr_mourn_0 (stands with the shovel, head bowed). +Y = forward (to the body), +X = right.
+"""Corpse Dragging: build the burial motions cdr_dig_0 (one stroke with the shovel, first pose = last), cdr_pat_0 (two pats on the mound) and cdr_mourn_0
+(stands with the shovel, head bowed). Reference: Expand's clip of a digging man (2026-12-23), phase table in docs\\notes.md "Dig from the clip".
 
-The shovel (vanilla dynamics\\workshop_room\\lopata, 1.95 m, scaled) is rigid on the right hand, which holds the shaft low; the left one
-holds it high. The script prints its attachment offset and the middle of the blade for cdr_bury.script.
+Two frames: the keys are in the DIGGER's frame (+Y = where his feet point, +X = his right); the finished pose is turned by FACE, because the clip's man
+throws to his left and the body lies straight ahead of the NPC (+Y of the motion).
+
+Hands, as in the clip. Pressing: both hands on the upright shaft from the side, thumbs up. Then the right hand turns over the end of the shaft (thumb toward the
+blade), after that the left one takes the shaft from below (thumb toward the blade): lever, lift, throw. On the way back both change again. One hand always
+holds the shovel: SWAPS lists when the attachment has to change its bone (cdr_bury.script), with the offset on each.
+
+Nothing about the arms is tuned by hand: solve() chooses the place of the palm around the shaft and the elbow for the straightest wrist (dynamic programming).
 
 Run (portable Blender in F:\\Claude Code\\external):
   blender.exe --background --python cdr_build_dig.py            -> preview sheets in external\\out\\dig
@@ -12,76 +17,84 @@ Run (portable Blender in F:\\Claude Code\\external):
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cdr_rig import *
+from mathutils import Quaternion
 
 SHOVEL = os.path.join(EXT, "unpacked", "anomaly", "meshes", "dynamics", "workshop_room", "lopata.ogf")
 OUT = os.path.join(EXT, "out", "dig")
 os.makedirs(OUT, exist_ok=True)
-SCALE = 0.67
-GRIP_R, GRIP_L = 0.92, 1.21            # m from the tip of the blade along the shaft
-# Hands (2026-12-22, tools\grip_fit): the fingers are the game's own fist around a rifle's front grip, opened to fit this shaft; the shaft
-# lies in it where no finger is off it by more than 2 mm. The elbow bends only around its hinge, the forearm does not twist (so in all
-# vanilla motions). TURN: degrees around the shaft from the earth side to the palm; the right hand's is fixed (the shovel is rigid on it).
-# ELBOW: degrees the elbow swings from straight down to the outside. Both chosen so that wrist and shoulder stay near poses of vanilla motions.
+SCALE = 0.75                           # 1.46 m long, as in the clip
+TOP = 1.37                             # m from the tip of the blade: the right hand
+FACE = -65                             # degrees: the digger's frame in the motion's frame
 FIST = ("norm_torso_10_idle_1", 40, 0.8)
 SHAFT = (-0.046, -0.062, 0.084, 0.030)  # left hand: slant toward the fingers and the palm side, m along the fingers, m under the palm
 HINGE = {"r": Vector((0.382, -0.001, 0.921)).normalized(), "l": Vector((0.251, 0.002, -0.967)).normalized()}
-TURN_R = 90
-ELBOW_R = {
-    "cdr_dig_0": [(0, 70), (9, 70), (18, 70), (27, 69), (36, 55), (45, 50), (54, 50), (63, 53), (72, 60), (81, 63), (90, 71), (99, 80), (108, 91), (117, 75), (126, 70)],
-    "cdr_pat_0": [(0, 70), (9, 51), (18, 50), (27, 50), (36, 50), (45, 49), (54, 41), (63, 33), (66, 31)],
-    "cdr_mourn_0": [(0, 31), (9, 27), (18, 20), (27, 20), (36, 20), (45, 20), (54, 20), (63, 20), (72, 20), (81, 20), (90, 20), (99, 20), (108, 20), (117, 20), (120, 20)],
-}
-TURN_L = {
-    "cdr_dig_0": [(0, 297), (9, 285), (18, 285), (27, 285), (36, 285), (45, 285), (54, 285), (63, 302), (72, 343), (81, 365), (90, 375), (99, 375), (108, 373), (117, 344), (126, 297)],
-    "cdr_pat_0": [(0, 297), (9, 323), (18, 330), (27, 332), (36, 343), (45, 333), (54, 300), (63, 262), (66, 257)],
-    "cdr_mourn_0": [(0, 257), (9, 255), (18, 255), (27, 255), (36, 255), (45, 255), (54, 255), (63, 255), (72, 255), (81, 255), (90, 255), (99, 255), (108, 255), (117, 255), (120, 255)],
-}
-ELBOW_L = {
-    "cdr_dig_0": [(0, 25), (9, 23), (18, 20), (27, 20), (36, 17), (45, 10), (54, 10), (63, 10), (72, 6), (81, -9), (90, -11), (99, -10), (108, -5), (117, 10), (126, 25)],
-    "cdr_pat_0": [(0, 25), (9, 30), (18, 30), (27, 30), (36, 30), (45, 30), (54, 30), (63, 30), (66, 30)],
-    "cdr_mourn_0": [(0, 30), (9, 56), (18, 69), (27, 70), (36, 70), (45, 70), (54, 70), (63, 70), (72, 70), (81, 70), (90, 70), (99, 70), (108, 70), (117, 70), (120, 70)],
-}
-STANCE = {"l": (-0.16, 0.20), "r": (0.17, -0.14)}   # ankles: right, forward
-UP = Vector((0, 0.6, 1))               # the side of the blade that carries the earth
-
-# frame, hips (right, forward, down), hips yaw, lean, yaw of the chest (+ = left), tip of the blade, shaft (tip to handle), roll of the blade
-DIG_KEYS = [
-    (0,   (0.00, -0.03, 0.09),   0, 34,   4, (0.18, 0.70, 0.10), (-0.14, -0.34, 0.93), 0),
-    (8,   (-0.03, -0.01, 0.06), -2, 31,   2, (0.14, 0.64, 0.14), (-0.08, -0.24, 0.97), 0),
-    (14,  (-0.05, 0.02, 0.10),  -2, 40,   0, (0.12, 0.62, -0.03), (-0.06, -0.20, 0.98), 0),
-    (27,  (-0.06, 0.05, 0.08),  -4, 39,   0, (0.12, 0.62, -0.04), (-0.06, -0.20, 0.98), 0),
-    (39,  (0.00, 0.08, 0.22),   -4, 51,  -2, (0.125, 0.63, -0.21), (-0.06, -0.20, 0.98), 0),
-    (45,  (0.00, 0.08, 0.22),   -4, 51,  -2, (0.125, 0.63, -0.21), (-0.06, -0.20, 0.98), 0),
-    (58,  (-0.03, 0.02, 0.21),  -4, 49,   0, (0.13, 0.66, -0.19), (-0.10, -0.26, 0.96), 0),
-    (68,  (-0.01, -0.03, 0.18), -2, 45,   4, (0.17, 0.74, -0.06), (-0.18, -0.38, 0.91), 0),
-    (76,  (0.00, -0.04, 0.12),  -2, 36,  10, (0.24, 0.90, 0.16), (-0.32, -0.55, 0.77), 0),
-    (86,  (0.00, -0.05, 0.08),  -3, 27,  15, (0.33, 1.04, 0.40), (-0.45, -0.70, 0.55), 0),
-    (94,  (0.01, -0.05, 0.07),  -5, 25,  11, (0.37, 1.02, 0.47), (-0.48, -0.70, 0.53), 0),
-    (102, (-0.02, 0.05, 0.06),   6, 22,  26, (0.16, 1.26, 0.72), (-0.38, -0.85, 0.36), 15),
-    (108, (-0.02, 0.06, 0.06),   7, 22,  29, (0.12, 1.29, 0.78), (-0.36, -0.87, 0.33), 75),
-    (117, (-0.01, 0.00, 0.08),   3, 29,  15, (0.18, 1.00, 0.40), (-0.30, -0.58, 0.76), 25),
-    (126, (0.00, -0.03, 0.09),   0, 34,   4, (0.18, 0.70, 0.10), (-0.14, -0.34, 0.93), 0),
-]
-STAB, THROW = 33, 105                  # frames, 30 per second: the foot drives the blade in, the earth leaves it
-STEP = (13, 27, 45, 59)                # the right foot: leaves the ground, stands on the blade, leaves it, is back
-SHOULDER = (0.286, 0.069)              # m on the blade: its upper edge from the tip, middle of the boot beside the shaft
+SHOULDER = (0.320, 0.077)              # m on the blade: its upper edge from the tip, middle of the boot beside the shaft
 SOLE = Vector((0, 0.065, -0.133))      # from the ankle to the middle of the sole, foot straight
-TOES_DOWN = 8
+EARLY = 5                              # frames before the right hand opens the shovel goes to the left one: the script may be late
+LEAD = 3                               # frames the hips are ahead of trunk and hands
+HIP = 0.6                              # share of the lean that comes from the hips
+EARTH = (-0.7, 0.7, 0.1)               # the side of the blade that carries the earth while it is pressed in
+RIGHT_FOOT = (0.17, -0.05, -22)        # ankle right, forward, degrees the toes point left
+NEAR, WIDE = (-0.17, 0.02, 14), (-0.29, 0.07, 22)   # left foot: beside the blade; for the lift
+
+# frame, hips (right, forward, down), hips yaw, lean, chest yaw (+ = left), tip of the blade, a point the shaft goes through (its handle), earth side, left hand (m from the tip), roll of the blade (degrees, optional)
+DIG_KEYS = [
+    (0, (0.03, 0.0, 0.03), 0, 9, -6, (-0.13, 0.47, 0.07), (0.19, 0.29, 1.38), EARTH, 0.98, 0),
+    (16, (0.03, 0.0, 0.04), 0, 13, -6, (-0.22, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.0, 0),
+    (26, (0.07, 0.0, 0.04), 0, 13, -6, (-0.22, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.0, 0),
+    (42, (0.06, 0.01, 0.05), 2, 14, -6, (-0.22, 0.45, -0.02), (0.15, 0.30, 1.30), EARTH, 1.0, 0),
+    (58, (0.0, 0.05, 0.07), 4, 22, -6, (-0.22, 0.45, -0.10), (0.14, 0.32, 1.22), EARTH, 1.06, 0),
+    (70, (-0.02, 0.07, 0.12), 4, 30, -10, (-0.22, 0.45, -0.19), (0.14, 0.34, 1.13), EARTH, 1.12, 0),
+    (86, (0.01, 0.03, 0.12), 2, 33, -14, (-0.22, 0.45, -0.19), (0.19, 0.30, 1.12), EARTH, 1.12, 0),
+    (106, (0.0, -0.07, 0.19), -6, 54, -30, (-0.24, 0.49, -0.17), (0.45, 0.14, 0.78), (-0.6, 0.45, 0.6), 1.12, 16),
+    (112, (0.0, -0.07, 0.19), -6, 54, -30, (-0.24, 0.49, -0.17), (0.455, 0.14, 0.765), (-0.6, 0.45, 0.6), 1.12, 16),
+    (123, (0.0, -0.12, 0.21), -6, 60, -32, (-0.27, 0.54, -0.12), (0.48, 0.15, 0.68), (-0.5, 0.35, 0.75), 1.08, 8),
+    (132, (0.01, -0.15, 0.20), -4, 60, -28, (-0.33, 0.55, -0.05), (0.45, 0.12, 0.75), (-0.45, 0.25, 0.9), 0.99, -8),
+    (140, (0.02, -0.13, 0.16), -4, 53, -24, (-0.45, 0.54, 0.06), (0.44, 0.10, 0.83), (-0.4, 0.2, 1.0), 0.95, -12),
+    (152, (0.05, -0.07, 0.08), -4, 34, -20, (-0.63, 0.47, 0.26), (0.42, 0.06, 0.95), (-0.3, 0.1, 1.0), 0.90, 4),
+    (164, (0.07, -0.03, 0.05), -4, 18, -20, (-0.74, 0.41, 0.42), (0.42, 0.14, 0.98), (-0.2, 0.1, 1.0), 0.87, 24),
+    (175, (-0.02, 0.01, 0.05), 12, 15, 10, (-1.04, 0.50, 0.62), (0.22, 0.15, 0.98), (-0.1, 0.3, 1.0), 0.84, 18),
+    (182, (-0.09, 0.03, 0.05), 22, 14, 28, (-1.15, 0.62, 0.79), (0.16, 0.24, 1.02), (0.0, 0.6, 0.9), 0.84, 34),
+    (193, (-0.08, 0.02, 0.05), 20, 13, 24, (-1.10, 0.57, 0.70), (0.13, 0.17, 1.01), (0.0, 0.7, 0.8), 0.84, 40),
+    (204, (-0.03, 0.0, 0.04), 12, 12, 8, (-0.88, 0.50, 0.46), (0.14, 0.16, 1.04), (-0.2, 0.4, 0.95), 0.84, 0),
+    (217, (0.02, 0.0, 0.03), 4, 10, -2, (-0.50, 0.48, 0.22), (0.22, 0.27, 1.27), (-0.6, 0.6, 0.5), 0.84, 0),
+    (223, (0.025, 0.0, 0.03), 2, 10, -4, (-0.37, 0.475, 0.17), (0.21, 0.28, 1.33), (-0.65, 0.65, 0.35), 0.84, 0),
+    (231, (0.03, 0.0, 0.03), 0, 9, -6, (-0.24, 0.47, 0.12), (0.20, 0.29, 1.38), (-0.7, 0.7, 0.2), 0.96, 0),
+    (245, (0.03, 0.0, 0.03), 0, 9, -6, (-0.13, 0.47, 0.07), (0.19, 0.29, 1.38), EARTH, 0.98, 0),
+]
+STAB, THROW = 48, 178                  # frames, 30 per second: the foot drives the blade in, the earth leaves it
+# left foot of the dig: leaves the ground, stands on the blade, leaves it, is on the ground again (wide); steps back to its first place
+STEP, STEP_BACK = (20, 38, 82, 105), (208, 226)
+# changes of grip: hand, from, to (frame)
+DIG_GRIPS = (("r", 89, 107), ("l", 113, 131), ("r", 202, 217), ("l", 223, 237))
 PAT_KEYS = [
-    (0,  (0.00, -0.03, 0.09),  0, 34,   4, (0.18, 0.70, 0.10), (-0.14, -0.34, 0.93), 0),
-    (16, (0.00, 0.00, 0.08),  0, 34,  16, (0.26, 1.19, 0.52), (-0.40, -0.74, 0.54), 0),
-    (23, (0.00, 0.02, 0.17),   0, 51,  14, (0.26, 1.22, 0.29), (-0.38, -0.69, 0.62), 0),
-    (36, (0.00, 0.00, 0.08),  0, 34,  20, (0.17, 1.19, 0.53), (-0.38, -0.75, 0.54), 0),
-    (43, (0.00, 0.02, 0.17),   0, 51,  18, (0.17, 1.22, 0.29), (-0.36, -0.70, 0.62), 0),
-    (66, (0.00, -0.02, 0.06),  0, 18,  -8, (0.29, 0.24, 0.02), (-0.04, -0.09, 0.99), -75),
+    (0, (0.03, 0.0, 0.03), 0, 9, -6, (-0.13, 0.47, 0.07), (0.19, 0.29, 1.38), EARTH, 0.98, 0),
+    (14, (0.03, 0.0, 0.03), 0, 10, -8, (-0.18, 0.47, 0.09), (0.21, 0.27, 1.34), EARTH, 1.04, 0),
+    (40, (0.05, -0.04, 0.05), -4, 18, -20, (-0.58, 0.44, 0.24), (0.37, 0.12, 0.99), (-0.3, 0.2, 0.9), 1.04, 0),
+    (47, (0.05, -0.04, 0.05), -4, 18, -19, (-0.66, 0.44, 0.31), (0.38, 0.13, 0.995), (-0.26, 0.16, 0.95), 1.04, 4),
+    (58, (0.05, -0.03, 0.05), -4, 17, -18, (-0.80, 0.44, 0.44), (0.40, 0.14, 1.00), (-0.2, 0.1, 1.0), 0.90, 10),
+    (68, (-0.02, 0.0, 0.05), 12, 14, 8, (-1.03, 0.52, 0.62), (0.21, 0.20, 1.02), (-0.1, 0.2, 1.0), 0.96, 14),
+    (75, (-0.07, 0.03, 0.12), 14, 30, 10, (-1.10, 0.56, 0.34), (0.17, 0.22, 0.88), (-0.1, 0.2, 1.0), 0.96, 14),
+    (79, (-0.07, 0.03, 0.12), 14, 30, 10, (-1.10, 0.56, 0.34), (0.17, 0.22, 0.88), (-0.1, 0.2, 1.0), 0.96, 14),
+    (90, (-0.02, 0.0, 0.05), 12, 14, 8, (-1.02, 0.48, 0.62), (0.21, 0.19, 1.02), (-0.1, 0.2, 1.0), 0.96, 14),
+    (97, (-0.07, 0.03, 0.12), 14, 30, 8, (-1.08, 0.48, 0.34), (0.17, 0.20, 0.88), (-0.1, 0.2, 1.0), 0.96, 14),
+    (101, (-0.07, 0.03, 0.12), 14, 30, 8, (-1.08, 0.48, 0.34), (0.17, 0.20, 0.88), (-0.1, 0.2, 1.0), 0.96, 14),
+    (114, (-0.02, 0.0, 0.04), 10, 12, 6, (-0.86, 0.49, 0.46), (0.17, 0.20, 1.06), (-0.2, 0.4, 0.95), 0.96, 8),
+    (132, (0.02, 0.0, 0.03), 4, 10, -2, (-0.46, 0.48, 0.22), (0.22, 0.27, 1.27), (-0.6, 0.6, 0.5), 0.96, 0),
+    (146, (0.03, 0.0, 0.03), 0, 9, -6, (-0.22, 0.47, 0.12), (0.20, 0.29, 1.38), (-0.7, 0.7, 0.2), 0.96, 0),
+    (158, (0.03, 0.0, 0.03), 0, 9, -6, (-0.13, 0.47, 0.07), (0.19, 0.29, 1.38), EARTH, 0.98, 0),
 ]
+PATS = (75, 97)
+PAT_GRIPS = (("r", 25, 41), ("l", 47, 61), ("r", 115, 130), ("l", 136, 150))
 MOURN_KEYS = [
-    (0,   (0.00, -0.02, 0.06), 0, 18,  -8, (0.29, 0.24, 0.02), (-0.04, -0.09, 0.99), -75),
-    (24,  (0.00, -0.06, 0.03), 0, 14,  -8, (0.29, 0.24, 0.02), (-0.04, -0.09, 0.99), -75),
-    (105, (0.00, -0.06, 0.03), 0, 15,  -8, (0.29, 0.24, 0.02), (-0.04, -0.09, 0.99), -75),
-    (120, (0.00, -0.06, 0.03), 0, 12,  -6, (0.29, 0.24, 0.02), (-0.04, -0.09, 0.99), -75),
+    (0, (0.03, 0.0, 0.03), 0, 9, -6, (-0.13, 0.47, 0.07), (0.19, 0.29, 1.38), EARTH, 0.98, 0),
+    (18, (0.0, 0.0, 0.04), 0, 9, -6, (-0.10, 0.46, 0.11), (0.17, 0.29, 1.40), EARTH, 0.98, 0),
+    (36, (0.0, 0.0, 0.02), 0, 9, -5, (-0.08, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.06, 0),
+    (70, (0.01, 0.0, 0.025), 0, 12, -5, (-0.08, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.06, 0),
+    (106, (0.015, 0.0, 0.02), 0, 11, -5, (-0.08, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.06, 0),
+    (120, (0.01, 0.0, 0.02), 0, 9, -5, (-0.08, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.06, 0),
 ]
-CLOSE = (4, 20, -0.06)                 # cdr_mourn_0: from and to this frame the left foot steps back beside the right one (m forward)
+MOURN_TURN, MOURN_FACE = ((4, 18), (18, 32)), -25      # he turns to the grave: left foot, right foot (frames), then stands like this
 held = {}
 
 
@@ -115,59 +128,203 @@ def hold(s):
     return (u, p) if s == "l" else (MIRROR @ u, MIRROR @ p)
 
 
-def grip(s, at, u, n, turn, elbow, q_torso):
-    """Arm and closed hand on the shaft at this point, thumb toward the handle. Returns the hand's rotation, the wrist it was meant to reach, the miss."""
-    cl, up, fo, ha = ("bip01_%s_%s" % (s, x) for x in ("clavicle", "upperarm", "forearm", "hand"))
-    gu, gp = hold(s)
-    q_h = square(u, Matrix.Rotation(D(turn), 3, u) @ n) @ square(gu, gp - gu * gp.dot(gu)).transposed()
-    w = at - q_h @ gp
-    set_world(cl, q_torso)
-    sh = P[up].head.copy(); out = (sh - P[cl].head).normalized()
-    far = max(0.0, min(1.0, ((w - sh).length - 0.40) / 0.12))      # the shoulder blade follows a far reach
-    set_world(cl, out.rotation_difference((out + (w - sh).normalized() * 0.35 * far).normalized()).to_matrix() @ q_torso)
-    sh = P[up].head.copy()
-    a0, f0 = HEAD[fo] - HEAD[up], HEAD[ha] - HEAD[fo]
-    l1, l2 = a0.length, f0.length
-    v = w - sh; r = min(v.length, (l1 + l2) * 0.985); miss = v.length - r; v.normalize()
+
+# ---- arms ----
+nz = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
+V3 = lambda v: np.array(v, float)
+PHI, PSI = np.radians(np.arange(0, 360, 10)), np.radians(np.arange(-30, 101, 10))
+
+
+def turn(k, a):
+    """Rotations about the axes k (..., 3) by the angles a (...)."""
+    k, a = np.broadcast_arrays(nz(V3(k)), V3(a)[..., None]); a = a[..., 0]
+    K = np.zeros(a.shape + (3, 3)); x, y, z = k[..., 0], k[..., 1], k[..., 2]
+    K[..., 0, 1], K[..., 0, 2], K[..., 1, 0], K[..., 1, 2], K[..., 2, 0], K[..., 2, 1] = -z, y, z, -x, -y, x
+    s, c = np.sin(a)[..., None, None], np.cos(a)[..., None, None]
+    return np.eye(3) + s * K + (1 - c) * K @ K
+
+
+def sqr(a, b):
+    a, b = np.broadcast_arrays(a, b); a = nz(a); c = nz(np.cross(a, b))
+    return np.stack((a, np.cross(c, a), c), -1)
+
+
+ap = lambda m, v: (m @ v[..., None])[..., 0]
+ARM = {}
+for s_ in "lr":
+    h = {k: V3(HEAD["bip01_%s_%s" % (s_, k)]) for k in ("clavicle", "upperarm", "forearm", "hand", "finger1", "finger2")}
+    th = np.radians(np.arange(-45, 150, 1.0))
+    a0, f0 = h["forearm"] - h["upperarm"], h["hand"] - h["forearm"]
+    ang = np.arccos(np.clip(ap(turn(V3(HINGE[s_]), th), nz(f0)) @ nz(a0), -1, 1)); lo = ang.argmin()
+    f1, f2 = h["finger1"] - h["hand"], h["finger2"] - h["hand"]
+    t = nz(f1 - f2); fi = nz(f1 + f2); fi = nz(fi - t * (fi @ t)); n_ = np.cross(fi, t) * (1 if s_ == "l" else -1)      # fingers, palm side, thumb side
+    gu, gp = (V3(v) for v in hold(s_))
+    ARM[s_] = dict(cu=h["upperarm"] - h["clavicle"], a0=a0, f0=f0, th=th[lo:], ang=ang[lo:], axes=(fi, n_, t), gu=gu, gp=gp, side=1 if s_ == "r" else -1)
+
+
+def reach(s, cl, qt, w, psi):
+    """Arm to the wrist point w (..., 3), elbow turned by psi from "back and down" to the outside. Clavicle, upper arm, forearm rotations, elbow, miss."""
+    A = ARM[s]
+    out = ap(qt, A["cu"]); sh = cl + out; d = w - sh
+    far = np.clip((np.linalg.norm(d, axis=-1) - 0.40) / 0.12, 0, 1)[..., None]
+    o = nz(out); g = nz(o + nz(d) * 0.35 * far)
+    ax = np.cross(o, g); an = np.arcsin(np.clip(np.linalg.norm(ax, axis=-1), 0, 1))
+    qc = turn(ax + 1e-9, an) @ qt
+    sh = cl + ap(qc, A["cu"]); v = w - sh
+    l1, l2 = np.linalg.norm(A["a0"]), np.linalg.norm(A["f0"])
+    L = np.linalg.norm(v, axis=-1); r = np.minimum(L, (l1 + l2) * 0.985); v = v / L[..., None]
     a = (l1 * l1 - l2 * l2 + r * r) / (2 * r)
-    down = Vector((0, 0, -1)); down = (down - v * down.dot(v)).normalized()
-    side = v.cross(down); side = side if (side.x > 0) == (s == "r") else -side
-    el = sh + v * a + (down * math.cos(D(elbow)) + side * math.sin(D(elbow))) * math.sqrt(max(0.0, l1 * l1 - a * a))
-    A, B = el - sh, sh + v * r - el
-    lo = min(range(-45, 46), key=lambda k: a0.angle(Matrix.Rotation(D(k), 3, HINGE[s]) @ f0))     # the straight arm
-    hi = 150.0                                                      # bend of the hinge that opens the arm this far
-    for _ in range(30):
-        mid = (lo + hi) / 2
-        if a0.angle(Matrix.Rotation(D(mid), 3, HINGE[s]) @ f0) < A.angle(B): lo = mid
-        else: hi = mid
-    bend = Matrix.Rotation(D(lo), 3, HINGE[s])
-    q_up = square(A, B) @ square(a0, bend @ f0).transposed()
-    set_world(up, q_up); set_world(fo, q_up @ bend); set_world(ha, q_h)
+    ref = ap(qt, V3((0, -1, -0.45)))
+    e1 = nz(ref - v * (ref * v).sum(-1, keepdims=True)); e2 = np.cross(v, e1); e2 = e2 * np.where((e2 * ap(qt, V3((A["side"], 0, 0)))).sum(-1, keepdims=True) > 0, 1, -1)
+    p = e1 * np.cos(psi)[..., None] + e2 * np.sin(psi)[..., None]
+    el = sh + v * a[..., None] + p * np.sqrt(np.maximum(0, l1 * l1 - a * a))[..., None]; wr = sh + v * r[..., None]
+    UA, FA = nz(el - sh), nz(wr - el)
+    t = np.interp(np.arccos(np.clip((UA * FA).sum(-1), -1, 1)), A["ang"], A["th"])
+    B = turn(V3(HINGE[s]), t)
+    U = sqr(UA, FA) @ np.swapaxes(sqr(np.broadcast_to(A["a0"], UA.shape), ap(B, A["f0"])), -1, -2)
+    return qc, U, U @ B, el, L - r, sh
+
+
+def wrist(s, F, Q):
+    """Degrees: whole bend, flexion (+ = toward the palm), sideways (+ = toward the thumb), turn of the forearm (0 palm down ... 90 thumb up ... 170 palm up)."""
+    fi, pa, th = ARM[s]["axes"]; R = np.swapaxes(F, -1, -2) @ Q; fa = nz(ARM[s]["f0"])
+    whole, fl, sd = (np.degrees(x) for x in (np.arccos(np.clip(ap(R, fi) @ fa, -1, 1)), np.arcsin(np.clip(ap(R, pa) @ fa, -1, 1)), np.arcsin(np.clip(ap(R, th) @ fa, -1, 1))))
+    q = np.stack((R[..., 2, 1] - R[..., 1, 2], R[..., 0, 2] - R[..., 2, 0], R[..., 1, 0] - R[..., 0, 1]), -1) @ fa
+    tw = np.degrees(2 * np.arctan2(q, 1 + np.trace(R, axis1=-2, axis2=-1))) * ARM[s]["side"]
+    return whole, -fl, -sd, np.where(tw < -100, tw + 360, tw)
+
+
+over = lambda x, lim, k: (np.maximum(0, x - lim) / k) ** 2
+
+
+def tilt(s, slant):
+    """Direction of the shaft in the hand, turned across the palm by so many degrees: a fist holds a stick a little diagonally."""
+    A = ARM[s]; return ap(turn(A["axes"][1], np.radians(slant)), A["gu"])
+
+
+def palm(s, S0, g, thumb, phi, slant=0):
+    """Hand rotation and wrist point for a palm on the shaft; phi: from the earth side around the shaft to the shaft seen from the wrist."""
+    tip, u, n = S0; A = ARM[s]
+    Q = sqr(u * thumb, ap(turn(u, phi), n)) @ sqr(tilt(s, slant), A["gp"]).T
+    return Q, tip + u * np.asarray(g)[..., None] - ap(Q, A["gp"])
+
+
+def costs(s, body, S0, g, thumb, slant):
+    """frames x PHI x PSI."""
+    ex = lambda v, k: V3(v).reshape((len(v), 1, 1) + (3,) * k)
+    cl, qt = ex([b[s] for b in body], 1), ex([b["q"] for b in body], 2)
+    sh0 = tuple(ex([x[i] for x in S0], 1) for i in range(3))
+    phi, psi = PHI[None, :, None], PSI[None, None, :]
+    Q, w = palm(s, sh0, V3(g)[:, None, None], thumb, phi, slant)
+    w = np.broadcast_to(w, (len(g), len(PHI), len(PSI), 3)); psi = np.broadcast_to(psi, w.shape[:3])
+    qc, U, F, el, miss, sh = reach(s, cl, qt, w, psi)
+    wh, fl, sd, tw = wrist(s, F, np.broadcast_to(Q, F.shape))
+    e = ap(np.swapaxes(np.broadcast_to(qt, F.shape), -1, -2), el - sh); side = e[..., 0] * ARM[s]["side"]
+    return (over(wh, 25, 8) + over(abs(sd), 8, 7) + over(abs(fl), 20, 8) + over(-tw, 0, 12) + over(tw, 150, 12) + ((tw - 70) / 90) ** 2
+            + over(-side, 0.0, 0.03) + over(np.degrees(psi), 60, 12) + over(el[..., 2] - sh[..., 2], -0.12, 0.04) + ((np.degrees(psi) - 35) / 60) ** 2 * 0.4 + over(miss, 0, 0.004))
+
+
+def path(C, step, first=None, last=None):
+    """Cheapest way through the costs C (frames x states); step: states x states."""
+    c = C[0] + (0 if first is None else np.where(np.arange(C.shape[1]) == first, 0, 1e6)); bk = []
+    for x in C[1:]:
+        m = c[:, None] + step; bk.append(m.argmin(0)); c = m.min(0) + x
+    if last is not None: c = c + np.where(np.arange(C.shape[1]) == last, 0, 1e6)
+    o = [int(c.argmin())]
+    for k in bk[::-1]: o.append(int(k[o[-1]]))
+    return o[::-1]
+
+
+def soft(x, w=2.0):
+    k = np.exp(-0.5 * (np.arange(-6, 7) / w) ** 2); k /= k.sum()
+    return np.convolve(np.concatenate(([x[0]] * 6, x, [x[-1]] * 6)), k, "valid")
+
+
+DPSI = np.degrees(PSI[:, None] - PSI[None]); DPHI = np.degrees(PHI[:, None] - PHI[None]); DPHI = (DPHI + 180) % 360 - 180
+SPSI = (DPSI / 10) ** 2 * 1.5
+SL = ((DPHI[:, None, :, None] / 10) ** 2 * 6 + (DPSI[None, :, None, :] / 10) ** 2 * 1.5).reshape(len(PHI) * len(PSI), -1)
+SLANTS, SLANT = (-21, -14, -7, 0, 7, 14, 21), {}   # degrees the shaft lies diagonally in the fist: the best one per grip
+FIXED = {}                             # right hand: thumb -> palm on the shaft (index of PHI), the same in all motions: the shovel is rigid on it
+
+
+def phases(s, last, grips, loop):
+    """Stretches of one grip: thumb, frames (of a loop: across its end)."""
+    ch = [(a, b) for h_, a, b in grips if h_ == s]
+    if not ch: return [(1, list(range(last + 1)))]
+    if loop: return [(1, list(range(ch[1][1], last)) + list(range(0, ch[0][0] + 1))), (-1, list(range(ch[0][1], ch[1][0] + 1)))]
+    return [(1, list(range(0, ch[0][0] + 1))), (-1, list(range(ch[0][1], ch[1][0] + 1))), (1, list(range(ch[1][1], last + 1)))]
+
+
+START = {}
+
+
+def solve(name, last, grips, loop, body, S0, low):
+    """Both arms of all frames: clavicle, upper arm, forearm, hand rotations, how far the fingers are open."""
+    out = {}
+    for s in "rl":
+        g = [TOP] * (last + 1) if s == "r" else low
+        ph = phases(s, last, grips, loop); st = {}
+        for i, (thumb, fr) in enumerate(ph):
+            tried = {}
+            for k in SLANTS if (s, thumb) not in SLANT else (SLANT[s, thumb],):
+                C = costs(s, [body[f] for f in fr], [S0[f] for f in fr], [g[f] for f in fr], thumb, k); m = C.min(2)
+                tried[k] = (float((m + m ** 2 / 40).sum(0).min()) if s == "r" else float(m.min(1).sum()), C)
+            SLANT[s, thumb] = k = min(tried, key=lambda k: tried[k][0]); C = tried[k][1]
+            if "plan" in sys.argv and s == "r":
+                print("  cost by palm angle (columns) and frame"); print("      ", *("%4d" % x for x in np.degrees(PHI)))
+                for f, row in list(zip(fr, C.min(2)))[::8]: print("   %3d" % f, *("%4d" % min(999, x) for x in row))
+            begin = START.get(s) if i == 0 and not loop else None
+            if s == "r":
+                if thumb not in FIXED: FIXED[thumb] = int((C.min(2) + C.min(2) ** 2 / 40).sum(0).argmin())
+                p = path(C[:, FIXED[thumb]], SPSI, begin and begin[1]); a = np.full(len(fr), np.degrees(PHI[FIXED[thumb]])); b = np.degrees(PSI[p])
+            else:
+                p = path(C.reshape(len(fr), -1), SL, begin and begin[0] * len(PSI) + begin[1])
+                a = np.degrees(np.unwrap(PHI[[k // len(PSI) for k in p]])); b = np.degrees(PSI[[k % len(PSI) for k in p]])
+            if loop and i == 0: START[s] = (FIXED[thumb] if s == "r" else p[fr.index(0)] // len(PSI), p[fr.index(0)] % len(PSI))
+            a, b = soft(a), soft(b)
+            if s == "l":                                   # the shovel hangs on this hand while the right one changes: its palm stays where it is
+                for h_, x, y in grips:
+                    if h_ != "r": continue
+                    k = V3([min(smooth((fr.index(f) - (fr.index(x) - 17)) / 9), smooth((fr.index(y) + 14 - fr.index(f)) / 8)) if x in fr and y in fr else 0 for f in fr])
+                    if k.any(): a = a + (a[fr.index(x):fr.index(y) + 1].mean() - a) * k
+            for f, x, y in zip(fr, a, b): st[f] = (thumb, x, y)
+            print("  slant %d" % SLANT[s, thumb], "  %s %s thumb %+d frames %d-%d palm %d..%d elbow %d..%d worst cost %.1f" % (name, s, thumb, fr[0], fr[-1], a.min(), a.max(), b.min(), b.max(), C.reshape(len(fr), -1).min(1).max()))
+        if loop: st[last] = st[0]
+
+        def fixed(f):
+            thumb, a, b = st[f]
+            Q, w = palm(s, S0[f], g[f], thumb, np.radians(a), SLANT[s, thumb])
+            qc, U, F, el, miss, _ = reach(s, body[f][s], body[f]["q"], w, np.radians(b))
+            return dict(qc=qc, U=U, F=F, Q=Q, w=w, psi=b, miss=float(miss), open=0.0)
+        for f in st: out[s, f] = fixed(f)
+        for h_, a, b in grips:
+            if h_ != s: continue
+            A, B = out[s, a], out[s, b]
+            fr = lambda f: np.stack((S0[f][1], S0[f][2], np.cross(S0[f][1], S0[f][2])), -1)
+            wa, wb = fr(a).T @ (A["w"] - S0[a][0]), fr(b).T @ (B["w"] - S0[b][0])
+            ra, rb = (Matrix((X["F"].T @ X["Q"]).tolist()).to_quaternion() for X in (A, B))
+            for f in range(a + 1, b):
+                k = (f - a) / (b - a); e = smooth(k)
+                w = wa + (wb - wa) * e
+                off = w * (0, 1, 1); w = w + off / np.linalg.norm(off) * 0.05 * math.sin(math.pi * k)     # off the shaft, not through it
+                w = S0[f][0] + fr(f) @ w; psi = A["psi"] + (B["psi"] - A["psi"]) * e
+                qc, U, F, el, miss, _ = reach(s, body[f][s], body[f]["q"], w, np.radians(psi))
+                out[s, f] = dict(qc=qc, U=U, F=F, Q=F @ np.array(ra.slerp(rb, e).to_matrix()), w=w, psi=psi, miss=float(miss), open=math.sin(math.pi * k) ** 0.7)
+    return out
+
+
+def close(s, q_h, opened):
     for row in JOINTS:
         for j in row:
-            m = FINGERS[j]
+            m = FINGERS[j].to_quaternion().slerp(Quaternion(), 0.75 * opened).to_matrix()
             set_world(j % s, q_h @ (m if s == "l" else MIRROR @ m @ MIRROR))
-    miss = (P[ha].head - w).length                                  # as posed, not as planned
-    return q_h, w, miss
-
-
-def step_to(f, tip, u, n, q_hips):
-    """Right leg of the dig: on the ground, or on the right shoulder of the blade, where it goes down with it."""
-    k = smooth((f - STEP[0]) / (STEP[1] - STEP[0])) * (1 - smooth((f - STEP[2]) / (STEP[3] - STEP[2])))
-    side = u.cross(n); side *= 1 if side.x > 0 else -1
-    q_on = rx(-TOES_DOWN) @ rz(-6)
-    on = tip + u * SHOULDER[0] + side * SHOULDER[1] - q_on @ SOLE
-    ankle = Vector((*STANCE["r"], FEET["r"][0].z)).lerp(on, k)
-    ankle.z += 0.12 * math.sin(math.pi * k)                     # over the edge, not through it
-    q = stand_foot("r").to_quaternion().slerp(q_on.to_quaternion(), k).to_matrix()
-    return leg_to("r", ankle, q_hips, q, 0.2 + 0.4 * k)        # the knee stays clear of the forearm
 
 
 TRUNK = {}
 
 
-def in_body(tip, u):
-    """How deep (m) the shaft from the right hand to its end lies in the trunk."""
+def in_body(tip, u, low):
+    """How deep (m) the shaft from the lower hand to its end lies in the trunk."""
     from mathutils.bvhtree import BVHTree
     skin = next(o for o in bpy.data.objects if o.type == "MESH" and "bip01_spine1" in o.vertex_groups)
     if not TRUNK:
@@ -178,104 +335,228 @@ def in_body(tip, u):
     tree = BVHTree.FromPolygons([e.matrix_world @ v.co for v in e.data.vertices], TRUNK["f"])
     deep = 0
     for k in range(12):
-        c = tip + u * (GRIP_R + 0.05 + k * (1.29 - GRIP_R - 0.05) / 11)
+        c = tip + u * (low + k * (1.29 - low) / 11)
         at, normal, _, dist = tree.find_nearest(c)
-        if (c - at).dot(normal) < 0: deep = max(deep, dist)
+        if (c - at).dot(normal) < 0 and all(tree.ray_cast(c, Vector(d))[0] for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))): deep = max(deep, dist)
     return deep
 
 
-def poser(name, keys, bow=0):
+
+# ---- body ----
+def back(lean, hyaw, yaw):
+    """A straight back: the rest of the lean and of the turn is spread over the spine."""
+    q = None
+    for name, k in zip(("bip01_spine", "bip01_spine1", "bip01_spine2"), (0.33, 0.67, 1.0)):
+        q = rz(hyaw + (yaw - hyaw) * k) @ rx(-lean * (HIP + (1 - HIP) * k))
+        set_world(name, q)
+    return q
+
+
+def ground(p, yaw):
+    """Ankle and rotation of a foot flat on the ground."""
+    return Vector((p[0], p[1], HEAD["bip01_l_foot"].z)), rz(yaw)
+
+
+def walk(a, b, k, high):
+    (pa, qa), (pb, qb) = a, b
+    p = pa.lerp(pb, smooth(k)); p.z += high * math.sin(math.pi * max(0, min(1, k)))
+    return p, qa.to_quaternion().slerp(qb.to_quaternion(), smooth(k)).to_matrix()
+
+
+def feet(name, f, tip, u, n):
+    r, l = ground(RIGHT_FOOT, RIGHT_FOOT[2]), ground(NEAR, NEAR[2])
+    if name == "cdr_dig_0" and f > STEP[0]:
+        q = rz(38) @ rx(-10); side = u.cross(n); side *= 1 if side.x < 0 else -1
+        on = tip + u * SHOULDER[0] + side * SHOULDER[1] - q @ SOLE
+        wide = ground(WIDE, WIDE[2])
+        if f <= STEP[2]: l = walk(l, (on, q), (f - STEP[0]) / (STEP[1] - STEP[0]), 0.10)
+        elif f <= STEP[3]: l = walk((on, q), wide, (f - STEP[2]) / (STEP[3] - STEP[2]), 0.06)
+        else: l = walk(wide, l, (f - STEP_BACK[0]) / (STEP_BACK[1] - STEP_BACK[0]), 0.05)
+    if name == "cdr_mourn_0":                              # in the turned frame a planted foot turns the other way
+        done = facing(name, f) - FACE
+        for s, p0 in (("l", NEAR), ("r", RIGHT_FOOT)):
+            a, b = MOURN_TURN[0 if s == "l" else 1]
+            old = ground(tuple(rz(-done) @ Vector((p0[0], p0[1], 0)))[:2], p0[2] - done)
+            new = ground(tuple(rz(MOURN_FACE - FACE - done) @ Vector((p0[0] * 0.85, 0.0, 0)))[:2], p0[2] + MOURN_FACE - FACE - done)
+            w = walk(old, new, (f - a) / (b - a), 0.05)
+            if s == "l": l = w
+            else: r = w
+    return {"l": l, "r": r}
+
+
+def facing(name, f):
+    return FACE + (MOURN_FACE - FACE) * smooth((f - MOURN_TURN[0][0]) / (MOURN_TURN[1][1] - MOURN_TURN[0][0])) if name == "cdr_mourn_0" else FACE
+
+
+def shovel(f, keys):
+    tip, h, e = (V3(curve(i, f, keys)) for i in (5, 6, 7))
+    u = nz(h - tip); n = nz(e - u * (e @ u))
+    return tip, u, turn(u, np.radians(float(curve(9, f, keys)))) @ n if len(keys[0]) > 9 else n
+
+
+def lower(name, f, keys):
+    """Hips, trunk, head, legs. Returns torso rotation and both clavicles."""
+    hips, hyaw, lean, yaw = (curve(i, f, keys) for i in range(1, 5))
+    last = keys[-1][0]
+    hips = curve(1, (f + LEAD) % last if name == "cdr_dig_0" else min(f + LEAD, last), keys)
+    hyaw, lean, yaw = float(hyaw), float(lean), float(yaw)
+    q_hips = rz(hyaw) @ rx(-lean * HIP)
+    mat = (q_hips @ REST["bip01_pelvis"]).to_4x4()
+    mat.translation = HEAD["bip01_pelvis"] + Vector((hips[0], hips[1], -hips[2]))
+    P["bip01_pelvis"].matrix = mat; bpy.context.view_layer.update()
+    tip, u, n = (Vector(v) for v in shovel(f, keys))
+    miss = max(leg_to(s, a, q_hips, q, 0.2 + (0.35 if s == "l" and a.z > 0.2 else 0.0)) for s, (a, q) in feet(name, f, tip, u, n).items())
+    q = back(lean, hyaw, yaw)
+    # the eyes follow the blade, a little ahead of it; a bowed head at the grave
+    far = (f + 5) % last if name == "cdr_dig_0" else min(f + 5, last)
+    look = Vector(shovel(far, keys)[0]) - P["bip01_neck"].head; look.z = min(look.z, -0.3)
+    hy, hp = math.degrees(math.atan2(-look.x, look.y)), math.degrees(math.atan2(-look.z, math.hypot(look.x, look.y)))
+    hy = yaw + max(-40, min(40, (hy - yaw) * 0.8)); hp = max(lean + 4, min(lean + 34, hp * 0.85))
+    if name == "cdr_mourn_0":
+        b = smooth((f - 30) / 26) * (1 - 0.5 * smooth((f - 108) / 12)); hp += (lean + 36 + 1.5 * math.sin(f / 11) - hp) * b; hy += (yaw - hy) * b
+    set_world("bip01_neck", rz(yaw + (hy - yaw) * 0.45) @ rx(-(lean + (hp - lean) * 0.45)))
+    set_world("bip01_head", rz(hy) @ rx(-hp))
+    return dict(q=V3(q), l=V3(P["bip01_l_clavicle"].head), r=V3(P["bip01_r_clavicle"].head)), miss
+
+
+ARMS, STATS = {}, {}
+
+
+def poser(name, keys, grips):
+    last = keys[-1][0]
+    S0 = [shovel(f, keys) for f in range(last + 1)]; low = [float(curve(8, f, keys)) for f in range(last + 1)]
+
+    def prepare():
+        body = []
+        for f in range(last + 1):
+            for pb in P: pb.rotation_euler, pb.location = STAND[pb.name]
+            bpy.context.view_layer.update(); body.append(lower(name, f, keys)[0])
+        ARMS[name] = solve(name, last, grips, name == "cdr_dig_0", body, S0, low)
+
     def pose(f):
-        if not FEET: stand_feet()
-        hips, hyaw, lean, yaw, tip, u, roll = (curve(i, f, keys) for i in range(1, 8))
-        hyaw, lean, yaw, roll = (float(v) for v in (hyaw, lean, yaw, roll))
-        pb = P["bip01_pelvis"]
-        q_hips = rz(hyaw) @ rx(-lean * 0.3) @ FEET["hips"][1]
-        mat = (q_hips @ REST["bip01_pelvis"]).to_4x4()
-        mat.translation = FEET["hips"][0].translation + Vector((hips[0], hips[1], -hips[2]))
-        pb.matrix = mat; bpy.context.view_layer.update()
-        miss = 0
-        for s in "l" if name == "cdr_dig_0" else "lr":
-            at = Vector((*STANCE[s], FEET[s][0].z))
-            if s == "l" and name == "cdr_mourn_0":
-                k = smooth((f - CLOSE[0]) / (CLOSE[1] - CLOSE[0]))
-                at.y += (CLOSE[2] - at.y) * k
-                at.z += 0.05 * math.sin(math.pi * k)
-            miss = max(miss, leg_to(s, at, q_hips, None, 0.2))
-        q = spine(lean, yaw)
-        b = bow * smooth(f / 24) * (1 - smooth((f - 100) / 18))
-        set_world("bip01_neck", rz(yaw) @ rx(-lean * 0.8 - 6 - b * 0.5))
-        set_world("bip01_head", rz(yaw * 1.2) @ rx(-lean * 0.7 - 14 - b))
-        tip, u = Vector(tip), Vector(u).normalized()
-        n = (UP - u * UP.dot(u)).normalized()
-        n0, n = n, Matrix.Rotation(D(roll), 3, u) @ n              # n0: without the roll, for the left hand, which may turn on the shaft
-        q_h, wr, m1 = grip("r", tip + u * GRIP_R, u, n, TURN_R, float(curve(1, f, ELBOW_R[name])), q)
-        wrist = P["bip01_r_hand"].head.copy()
-        tip = tip + wrist - wr                                  # as reached: the shovel is there, the left hand follows it
-        _, _, m2 = grip("l", tip + u * GRIP_L, u, n0, float(curve(1, f, TURN_L[name])), float(curve(1, f, ELBOW_L[name])), q)
-        held[name, f] = (tip, u, n, q_h, wrist)
+        if name not in ARMS: prepare()
+        for pb in P: pb.rotation_euler, pb.location = STAND[pb.name]
+        bpy.context.view_layer.update()
+        _, miss = lower(name, f, keys)
+        worst = miss
+        for s in "rl":
+            a = ARMS[name][s, f]
+            for bone, k in (("clavicle", "qc"), ("upperarm", "U"), ("forearm", "F"), ("hand", "Q")): set_world("bip01_%s_%s" % (s, bone), Matrix(a[k].tolist()))
+            close(s, Matrix(a["Q"].tolist()), a["open"])
+            real = (P["bip01_%s_hand" % s].head - Vector(a["w"])).length; worst = max(worst, real)
+            STATS.setdefault((name, s), []).append((f, *(float(x) for x in wrist(s, a["F"], a["Q"])), real))
+        tip, u, n = S0[f]
         if f % 6 == 0:
-            deep = in_body(tip, u)
-            if deep > 0.02: print("  %s %d shaft %.2f m in the body" % (name, f, deep))
-        if name == "cdr_dig_0": miss = max(miss, step_to(f, tip, u, n, q_hips))
-        if name == "cdr_dig_0" and f in (*STEP, STAB, 39): print("  dig %d: tip of the blade %.2f m over the ground" % (f, tip.z))
-        if max(m1, m2, miss) > 0.02 and f % 6 == 0: print("  %s %d missed: right %.2f left %.2f legs %.2f" % (name, f, m1, m2, miss))
-        return max(miss, m1, m2)
+            deep = in_body(Vector(tip), Vector(u), low[f] + 0.1)
+            if deep > 0.02 or miss > 0.02: print("  %s %d shaft %.2f m in the body, legs miss %.3f" % (name, f, deep, miss))
+        R = rz(facing(name, f)).to_4x4()
+        P["bip01_pelvis"].matrix = R @ P["bip01_pelvis"].matrix; bpy.context.view_layer.update()
+        R = np.array(R.to_3x3())
+        held[name, f] = (R @ tip, R @ u, R @ n)
+        return worst
     return pose
 
 
+def offset(name, f, s):
+    """Engine: position and rotation (degrees) of the shovel on the hand bone at this frame."""
+    use(bpy.data.actions[name]); bpy.context.scene.frame_set(f); bpy.context.view_layer.update()
+    m, t = shovel_matrix(name, f)
+    pb = P["bip01_%s_hand" % s]; bm = BIND["bip01_%s_hand" % s][0]
+    hand = S @ np.array(delta(pb.name)) @ S @ bm
+    o, pos = hand.T @ m, hand.T @ (t - S @ np.array(pb.head))
+    r = to_hpb(o); assert np.abs(hpb(*r) - o).max() < 1e-4
+    return pos, np.degrees(r)
+
+
 def shovel_matrix(name, f):
-    """Engine axes: rotation (model y = shaft, z = earth side) and position of the tip, hand rotation, wrist."""
-    tip, u, n, q_h, w = held[name, f]
-    j, k = S @ np.array(u), S @ np.array(n)
-    return np.array((np.cross(j, k), j, k)).T, S @ np.array(tip), q_h, S @ np.array(w)
+    """Engine axes: rotation (model y = shaft, z = earth side) and position of the tip."""
+    tip, u, n = held[name, f]
+    j, k = S @ u, S @ n
+    return np.array((np.cross(j, k), j, k)).T, S @ tip
 
 
-SETS = (("cdr_dig_0", DIG_KEYS, 0, (0, 8, 14, 20, 27, 33, 39, 45, 52, 59, 68, 84, 105, 117)), ("cdr_pat_0", PAT_KEYS, 0, (0, 16, 23, 36, 43, 54, 66)),
-        ("cdr_mourn_0", MOURN_KEYS, 32, (0, 12, 24, 60, 105, 120)))
-acts = [build(n, k, poser(n, k, bow)) for n, k, bow, _ in SETS]
-bm = engine_bind()["bip01_r_hand"][0]
-for name, f in (("cdr_dig_0", STAB), ("cdr_dig_0", THROW), ("cdr_pat_0", 23), ("cdr_mourn_0", 60)):
-    m, t, q_h, w = shovel_matrix(name, f)
-    hand = S @ np.array(q_h) @ S @ bm
-    o, pos = hand.T @ m, hand.T @ (t - w)
-    r = to_hpb(o)
-    assert np.abs(hpb(*r) - o).max() < 1e-4
-    print("SHOVEL %s %d: position %s rotation %s" % (name, f, np.round(pos, 4), np.round(np.degrees(r), 2)))
-print("STAB %d ms, THROW %d ms, lengths %s" % (STAB / 30 * 1000, THROW / 30 * 1000, [round((k[-1][0]) / 30 * 1000) for _, k, _, _ in SETS]))
+SETS = (("cdr_dig_0", DIG_KEYS, DIG_GRIPS), ("cdr_pat_0", PAT_KEYS, PAT_GRIPS), ("cdr_mourn_0", MOURN_KEYS, ()))
+if "dig" in sys.argv: SETS = SETS[:1]                  # a quick look at the stroke alone
+if "plan" in sys.argv:                                 # only the arms, as numbers
+    for n, k, g in SETS:
+        poser(n, k, g)(0)
+        for s in "rl":
+            for f in range(0, k[-1][0] + 1, 8):
+                a = ARMS[n][s, f]; print("   %s %s %3d whole %3d flex %3d side %3d turn %3d elbow out %3d miss %.3f" % (n, s, f, *wrist(s, a["F"], a["Q"]), a["psi"], a["miss"]))
+    sys.exit()
+acts = [build(n, k, poser(n, k, g)) for n, k, g in SETS]
+for (n, s), rows in STATS.items():
+    r = np.array(rows)
+    print("WRIST %s %s: whole max %d (frame %d), flexion %d..%d, sideways %d..%d, forearm turn %d..%d, miss %.3f" % (n, s, r[:, 1].max(), r[r[:, 1].argmax(), 0], r[:, 2].min(), r[:, 2].max(), r[:, 3].min(), r[:, 3].max(), r[:, 4].min(), r[:, 4].max(), r[:, 5].max()))
+    if "table" in sys.argv:
+        for x in rows[::6]: print("   %3d whole %3d flex %3d side %3d turn %3d miss %.3f" % x)
+BIND = engine_bind()
+for name, keys, grips in SETS:
+    sw = [(0, "r")]
+    for h, a, b in grips:
+        if h == "r": sw += [(max(a - EARLY, 0), "l"), (b + 2, "r")]
+    for f, s in sw:
+        p, r = offset(name, f, s)
+        print("SWAP %s %d ms bip01_%s_hand pos { %s } rot { %s }" % (name, round(f / 30 * 1000), s, ", ".join("%.4f" % x for x in p), ", ".join("%.2f" % x for x in r)))
+        for g in range(max(f - 2, 0), min(f + 5, keys[-1][0]) + 1):       # both hands must hold still this long
+            p2, r2 = offset(name, g, s); d = np.linalg.norm(p2 - p); w = np.degrees(np.arccos(np.clip((np.trace(hpb(*np.radians(r)).T @ hpb(*np.radians(r2))) - 1) / 2, -1, 1)))
+            if d > 0.01 or w > 1.5: print("   not rigid at frame %d: %.3f m, %.1f degrees" % (g, d, w))
+            o = "l" if s == "r" else "r"; a1, a2 = offset(name, f, o), offset(name, g, o)
+            if f and np.linalg.norm(a1[0] - a2[0]) > 0.015: print("   the other hand moves at frame %d: %.3f m" % (g, np.linalg.norm(a1[0] - a2[0])))
+print("PATS", [round(f / 30 * 1000) for f in PATS]); print("STAB %d ms, THROW %d ms, lengths %s" % (STAB / 30 * 1000, THROW / 30 * 1000, [round((k[-1][0]) / 30 * 1000) for _, k, _ in SETS]))
 keep_only(acts)
 if "export" in sys.argv: export(acts, OUT)
 
+# ---- pictures ----
 src = cdr_ogf.submeshes(SHOVEL)[0]
 me = bpy.data.meshes.new("shovel"); me.from_pydata([tuple(v) for v in src["pos"].tolist()], [], src["tri"].tolist())
 sho = bpy.data.objects.new("shovel", me); bpy.context.scene.collection.objects.link(sho); sho.color = (0.6, 0.3, 0.1, 1)
-bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 1.35, 0.12)); body = bpy.context.active_object
+bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 1.4, 0.12)); body = bpy.context.active_object
 body.scale = (1.8, 0.45, 0.24); body.color = (0.3, 0.4, 0.3, 1)
+bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, 0)); bpy.context.active_object.color = (0.25, 0.22, 0.2, 1)
 scn = bpy.context.scene
 scn.render.engine = "BLENDER_WORKBENCH"
-scn.display.shading.color_type = "OBJECT"
-scn.render.resolution_x, scn.render.resolution_y = 380, 420
+scn.display.shading.color_type = "OBJECT"; scn.display.shading.show_cavity = True
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); scn.collection.objects.link(cam); scn.camera = cam
-cam.data.type = "ORTHO"; cam.data.ortho_scale = 2.5
-views = [((6, 0.5, 0.85), (math.pi / 2, 0, math.pi / 2)), ((4, 5, 3.2), None), ((-4, 5, 2.4), None)]
-for act, (name, _, _, frames) in zip(acts, SETS):
-    use(act)
-    rows = []
-    for loc, rot in views:
-        cam.location = loc
-        cam.rotation_euler = rot or (Vector(loc) - Vector((0, 0.5, 0.75))).to_track_quat("Z", "Y").to_euler()
-        row = []
-        for f in frames:
-            scn.frame_set(f)
-            m, t, _, _ = shovel_matrix(name, f)
-            w = Matrix((S @ (m * SCALE)).tolist()).to_4x4(); w.translation = Vector((S @ t).tolist())
-            sho.matrix_world = w
-            path = os.path.join(OUT, "_f.png"); scn.render.filepath = path
-            bpy.ops.render.render(write_still=True)
-            img = bpy.data.images.load(path, check_existing=False)
-            row.append(np.array(img.pixels[:]).reshape(420, 380, 4)); bpy.data.images.remove(img)
-        rows.insert(0, np.concatenate(row, 1))
-    a = np.concatenate(rows, 0)
-    sheet = bpy.data.images.new("s", a.shape[1], a.shape[0]); sheet.pixels = a.astype(np.float32).ravel()
-    sheet.filepath_raw = os.path.join(OUT, name + ".png"); sheet.file_format = "PNG"; sheet.save()
-    print("SHEET", sheet.filepath_raw)
+cam.data.type = "ORTHO"
+
+
+def shot(name, f, where, look, scale, size):
+    """where, look: digger's frame."""
+    use(bpy.data.actions[name]); scn.frame_set(f)
+    m, t = shovel_matrix(name, f)
+    w = Matrix((S @ (m * SCALE)).tolist()).to_4x4(); w.translation = Vector((S @ t).tolist()); sho.matrix_world = w
+    R = rz(FACE); a, b = R @ Vector(where), R @ Vector(look)
+    cam.location = a; cam.rotation_euler = (a - b).to_track_quat("Z", "Y").to_euler(); cam.data.ortho_scale = scale
+    scn.render.resolution_x, scn.render.resolution_y = size
+    path_ = os.path.join(OUT, "_f%d.png" % os.getpid()); scn.render.filepath = path_
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(path_, check_existing=False); r = np.array(img.pixels[:]).reshape(size[1], size[0], 4); bpy.data.images.remove(img)
+    return r
+
+
+def sheet(name, rows):
+    a = np.concatenate([np.concatenate(r, 1) for r in rows[::-1]], 0)
+    im = bpy.data.images.new("s", a.shape[1], a.shape[0]); im.pixels = a.astype(np.float32).ravel()
+    im.filepath_raw = os.path.join(OUT, name + ".png"); im.file_format = "PNG"; im.save(); print("SHEET", im.filepath_raw)
+
+
+FRONT, SIDE = ((-0.5, 5, 1.5), (-0.25, 0.2, 0.85)), ((-4.5, 1.5, 1.6), (-0.2, 0.2, 0.85))
+if "movie" in sys.argv:                                # every second frame: front, side, hands (MO = the motion)
+    which = os.environ.get("MO", "cdr_dig_0"); to = os.path.join(OUT, "movie_" + which); os.makedirs(to, exist_ok=True)
+    for f in range(0, dict((n, k) for n, k, _ in SETS)[which][-1][0], 2):
+        tip, u, n = held[which, f]; c = rz(-FACE) @ Vector(tip + u * 1.1)
+        np.save(os.path.join(to, "%03d.npy" % f), (np.concatenate([shot(which, f, *FRONT, 2.2, (480, 540)), shot(which, f, *SIDE, 2.2, (480, 540)),
+            shot(which, f, c + Vector((-0.6, 4, 0.7)), c, 0.95, (480, 540))], 1)[::-1, :, 2::-1] * 255).astype(np.uint8))
+    print("MOVIE", to)
+elif "nopics" not in sys.argv:
+    fr = [int(x) for x in os.environ.get("FR", "0,18,38,58,72,87,98,106,116,124,134,145,157,170,178,190,200,213,224,232").split(",")]
+    which = os.environ.get("MO", "cdr_dig_0")
+    for k in range(0, len(fr), 5):
+        part = fr[k:k + 5]
+        rows = [[shot(which, f, *v, 2.3, (400, 420)) for f in part] for v in (FRONT, SIDE)]
+        near = []
+        for f in part:
+            tip, u, n = held[which, f]; c = rz(-FACE) @ Vector(tip + u * 1.08)
+            near.append(shot(which, f, c + Vector((-0.6, 4, 0.7)), c, 0.95, (400, 420)))
+        sheet("%s_%d" % (which, k // 5), rows + [near])

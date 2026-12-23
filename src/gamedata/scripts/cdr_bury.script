@@ -1,20 +1,47 @@
 -- Corpse Dragging by Expand - burying bodies (1.4.0, prototype).
 -- The NPC that dragged a neutral or friendly stalker out digs beside the body with a shovel and throws the earth on it: a mound grows over
--- it in three stages (own models, tools\cdr_build_mound.py), the body (inventory included) is released under the last one, a cross with a
--- gas mask is set at its head when the furniture mod that holds that model is installed. Friend or enemy is asked for the NPC's faction, not
+-- it in three stages (own models, tools\cdr_build_mound.py), the body (inventory included) is released under the last one. When the
+-- furniture mod that holds the model of a cross with a gas mask is installed, the NPC sets it at the head of the grave (cdr_cross_0). Then it
+-- bows its head and says a line. Friend or enemy is asked for the NPC's faction, not
 -- the player's. Interrupted: the mound stays as it is, an idle NPC of the same camp finishes it later.
 -- The digging runs in the NPC's action (cdr_scheme, phase "bury"). Everything else is one 1 s check, registered only while a grave exists.
 -- Times in game time and saved in m_data, as for the fires (cdr_burn).
 
-local SHOVEL, SHOVEL_MODEL, HAND = "cdr_shovel", "dynamics\\workshop_room\\lopata.ogf", "bip01_r_hand" -- vanilla model
+local SHOVEL, SHOVEL_MODEL = "cdr_shovel", "dynamics\\workshop_room\\lopata.ogf" -- vanilla model
+local LEFT, RIGHT = "bip01_l_hand", "bip01_r_hand"
 -- Printed by tools\cdr_build_dig.py: offset on the hand bone, degrees. The model's origin is the tip of the blade.
-local SHOVEL_SCALE = 0.67
-local SHOVEL_POS = { 0.1575, -0.9164, -0.0141 }
-local SHOVEL_ROT = { -173.86, 1.93, 4.1 }
+local SHOVEL_SCALE = 0.75
+local SHOVEL_POS, SHOVEL_ROT = { 0.5169, -1.2990, -0.0558 }, { -82.32, 17.74, -5.11 } -- right hand, thumb up: start and end of every motion
+local LIFT_POS, LIFT_ROT = { 0.4799, 1.3135, -0.0072 }, { 65.71, 15.48, -173.90 } -- right hand, turned over the end of the shaft
 -- ms, the motions of cdr_dig.omf (tools\cdr_build_dig.py): their length, when the foot drives the blade in, when the earth leaves it, the two pats
 local DIG, PAT, MOURN = "cdr_dig_0", "cdr_pat_0", "cdr_mourn_0"
-local DIG_MS, STAB_MS, THROW_MS, PAT_MS, MOURN_MS = 4200, 1100, 3500, 2200, 4000
-local PATS = { 767, 1433 }
+local DIG_MS, STAB_MS, THROW_MS, PAT_MS, MOURN_MS = 8167, 1600, 5933, 5267, 4000
+local PATS = { 2500, 3233 }
+-- Both hands change their grip in turn, so the shovel hangs on the one that holds still: ms, hand, offset (the SWAP lines of the builder).
+-- The builder keeps both hands still for some frames around each of these times: a late update does not show.
+local SWAPS = {
+	[DIG] = {
+		{ 2800, LEFT, { 0.2911, 1.1011, 0.0260 }, { 108.14, 10.08, 176.96 } }, { 3633, RIGHT, LIFT_POS, LIFT_ROT },
+		{ 6567, LEFT, { 0.3359, -0.8009, -0.0235 }, { 38.84, -13.44, -11.40 } }, { 7300, RIGHT, SHOVEL_POS, SHOVEL_ROT },
+	},
+	[PAT] = {
+		{ 667, LEFT, { 0.2765, 1.0225, 0.0256 }, { 110.43, 9.95, 176.56 } }, { 1433, RIGHT, LIFT_POS, LIFT_ROT },
+		{ 3667, LEFT, { 0.3715, -0.9153, -0.0300 }, { 26.41, -10.69, -14.01 } }, { 4400, RIGHT, SHOVEL_POS, SHOVEL_ROT },
+	},
+}
+-- ms, the motion of cdr_cross.omf (tools\cdr_build_cross.py): length, the three pushes, when the cross stands by itself, when the head is down
+local SET, SET_MS, PUSHES, STANDS_MS, BOWED_MS = "cdr_cross_0", 8000, { 1133, 1867, 2600 }, 2900, 4700
+local MOURN_BOWED_MS = 800
+local WORDS = "tolls"  -- vanilla voice theme: what stalkers say when one of their squad has died
+-- Lines picked by ear (Expand, 2026-12-23) on stalker_2; every voice says those it has files for, a voice with none says WORDS. One entry per grave, a list is said in a row.
+local IDLE, THANX, LOOT = "states\\idle\\idle_", "help\\wounded_thanx\\thanx_", "states\\loot\\loot_"
+local LINES = {
+	{ "fight\\post_combat_wait\\relax_1" }, { THANX .. "2" }, { THANX .. "4" },
+	{ IDLE .. "24", IDLE .. "28", IDLE .. "29" },
+	{ LOOT .. "good_2" }, { LOOT .. "bad_3" },
+	{ IDLE .. "8" }, { IDLE .. "11" }, { IDLE .. "13" }, { IDLE .. "15" }, { IDLE .. "17" }, { IDLE .. "20" },
+}
+local LINE_GAP = 0.4 -- s between the files of one entry
 local POUR_MS = 220   -- the earth leaves the blade this long
 local LAND_MS = 350   -- after that it lies on the mound: the stroke counts
 local REST_MS = 1500  -- the body comes to rest before its place is measured
@@ -32,6 +59,12 @@ local HALF_X, HALF_Z = 1.2, 0.6     -- m: where the ground is measured for the t
 local SLOPE_MAX = 0.5
 local CROSS, CROSS_FILE = "cdr_grave_cross", "dynamics\\decor\\grave1.ogf" -- model of "Even More Hideout Furnitures" (facelessez), not shipped
 local CROSS_DIST, CROSS_SINK = 1.2, 0.40 -- m from the middle of the mound, m into the ground
+-- Printed by tools\cdr_build_cross.py: the cross on the hand bone while the NPC sets it; m from the NPC's feet to it
+local CROSS_ITEM, CROSS_REACH, CROSS_SIDE = "cdr_cross", 0.54, 0.12 -- side: the model's origin is beside its post
+local CROSS_POS, CROSS_ROT = { -0.5868, -0.5059, -1.4236 }, { 65.08, -10.53, 79.52 }
+local CROSS_WALK_MS = 12000 -- to the head of the grave; later than that the cross just stands there
+-- Away from the cross before the job ends: from right behind it the NPC walked into it for good (run 20261223-002044). m from the cross: to there, done at; ms
+local AWAY_DIST, AWAY_DONE, AWAY_MS = 2.2, 1.6, 6000
 local DIRT = "cdr\\cdr_dirt"        -- own particle, tools\cdr_dirt_particle.py
 local THROW_UP, THROW_SPEED = 0.7, 1.6 -- m/s
 local SOUNDS = { -- vanilla
@@ -43,10 +76,10 @@ local TICK_MS, FREE_MS = 1000, 5000 -- FREE_MS: the old mound and the body go wh
 local NO_VERTEX = 4294967295
 local HALF_PI = math.pi / 2
 local DATA_VERSION = 1
-local sqrt, sin, cos, atan, abs, max, min = math.sqrt, math.sin, math.cos, math.atan, math.abs, math.max, math.min
+local sqrt, sin, cos, atan, atan2, abs, max, min = math.sqrt, math.sin, math.cos, math.atan, math.atan2, math.abs, math.max, math.min
 
 local graves     -- saved: number -> { body, body_sec, camp (smart id), n = strokes needed, done, stage, x, y, z, yaw, lv, gv, mound, mound_sec, old, old_sec,
-                 -- cross, cover = the body goes when the last mound is there, over = finished, lost = the body lies elsewhere, t0 (CTime table), life_s }
+                 -- cross, cross_due = it is not set yet, cover = the body goes when the last mound is there, over = finished, lost = the body lies elsewhere, t0 (CTime table), life_s }
 local by_body    -- body id -> grave number, until the body is covered
 local workers    -- grave number -> NPC id (not saved)
 local again      -- grave number -> when the next NPC may go on (not saved)
@@ -55,6 +88,7 @@ local spared     -- body id -> true: its dragger chose the grave; no fire takes 
 local next_n, tick_ms, ticking
 local has_dirt, has_cross
 local sounds = {}
+local voices = {} -- npc id -> the sounds of its line at the grave: held so they are not collected, stopped if it dies
 
 local function reset_state()
 	graves, by_body, workers, again, free_at, spared = {}, {}, {}, {}, {}, {}
@@ -136,15 +170,22 @@ local function spawn_mound(g, sec)
 	return se
 end
 
-local function spawn_cross(g)
+local function cross_there()
 	if has_cross == nil then has_cross = getFS():exist("$game_meshes$", CROSS_FILE) ~= nil end
-	if not has_cross then return end
-	local dx, dz = -sin(g.yaw), cos(g.yaw) -- pelvis -> head
-	local x, z = g.x + dx * CROSS_DIST, g.z + dz * CROSS_DIST
-	local y = height_at(x, g.y, z, vector()) or g.y
-	local se = alife_create(CROSS, vector():set(x, y - CROSS_SINK, z), g.lv, g.gv)
+	return has_cross
+end
+
+-- p, yaw: where the NPC has set it; without them at the head of the grave.
+local function spawn_cross(g, p, yaw)
+	g.cross_due = nil
+	if not cross_there() then return end
+	if not p then
+		local x, z = g.x - sin(g.yaw) * CROSS_DIST, g.z + cos(g.yaw) * CROSS_DIST -- pelvis -> head
+		p = vector():set(x, (height_at(x, g.y, z, vector()) or g.y) - CROSS_SINK, z)
+	end
+	local se = alife_create(CROSS, p, g.lv, g.gv)
 	if se then
-		se.angle = vector():set(0, g.yaw, 0)
+		se.angle = vector():set(0, yaw or g.yaw, 0)
 		g.cross = se.id
 	end
 end
@@ -183,8 +224,8 @@ local function clear_under(n, g)
 	by_body[g.body], spared[g.body] = nil, nil
 	g.over = true
 	g.t0 = utils_data.CTime_to_table(game.get_game_time())
-	spawn_cross(g)
-	cdr_settings.log("bury %d: body %d is under the ground%s", n, g.body, g.cross and ", with a cross" or "")
+	g.cross_due = cross_there() or nil
+	cdr_settings.log("bury %d: body %d is under the ground", n, g.body)
 end
 
 local function end_grave(n, g)
@@ -220,6 +261,8 @@ tick = function()
 			if level.object_by_id(g.mound) or now >= free_at[n] then clear_under(n, g) end
 		elseif g.old or g.cover then
 			free_at[n] = now + FREE_MS -- saved in the middle of it
+		elseif g.cross_due and not workers[n] then
+			spawn_cross(g) -- the NPC was interrupted or went offline before it set the cross
 		elseif not workers[n] and gt:diffSec(utils_data.CTime_from_table(g.t0)) >= g.life_s then
 			end_grave(n, g)
 		end
@@ -272,10 +315,77 @@ local function spot(npc, g)
 			local x, z = tx + nx * DIST, tz + nz * DIST
 			local v, y = cell(npc, p, x, g.y, z)
 			if v and not cdr_burn.at_edge(p:set(x, y, z), 1) then
-				return { x = x, y = y, z = z, v = v, lx = tx, lz = tz, fx = -nx, fz = -nz }
+				return { x = x, y = y, z = z, v = v, lx = tx, lz = tz, fx = -nx, fz = -nz, level = true }
 			end
 		end
 	end
+end
+
+-- Where the NPC stands to set the cross: beyond it, facing the mound. nil: no place.
+local function cross_spot(npc, g)
+	local ax, az = -sin(g.yaw), cos(g.yaw)
+	local p, far = vector(), CROSS_DIST + CROSS_REACH
+	local x, z = g.x + ax * far, g.z + az * far
+	local v, y = cell(npc, p, x, g.y, z)
+	if not v or cdr_burn.at_edge(p:set(x, y, z), 1) then return end
+	return { x = x, y = y, z = z, v = v, lx = g.x, lz = g.z, fx = -ax, fz = -az, level = true }
+end
+
+-- A place away from the cross the NPC has just set: straight behind its back, else to one side. nil: no place.
+local function away_spot(npc)
+	local np, d, p = npc:position(), npc:direction(), vector()
+	local cx, cz = np.x + d.x * CROSS_REACH, np.z + d.z * CROSS_REACH
+	for _, a in ipairs({ 0, 0.8, -0.8 }) do -- rad
+		local dx, dz = -d.x * cos(a) + d.z * sin(a), -d.z * cos(a) - d.x * sin(a)
+		local x, z = cx + dx * AWAY_DIST, cz + dz * AWAY_DIST
+		local v, y = cell(npc, p, x, np.y, z)
+		if v and not cdr_burn.at_edge(p:set(x, y, z), 1) then
+			return { x = x, y = y, z = z, v = v, lx = x + dx, lz = z + dz, fx = dx, fz = dz, level = true, cx = cx, cz = cz }
+		end
+	end
+end
+
+-- One of LINES in the NPC's own voice, among those it has files for. False when it has none.
+local function say_line(npc)
+	local prefix = npc:sound_prefix()
+	if not prefix then return false end
+	local fs, have = getFS(), {}
+	for i = 1, #LINES do
+		local names = {}
+		for _, file in ipairs(LINES[i]) do
+			if fs:exist("$game_sounds$", prefix .. file .. ".ogg") then names[#names + 1] = prefix .. file end
+		end
+		if names[1] then have[#have + 1] = names end
+	end
+	if not have[1] then return false end
+	local entry = have[math.random(#have)]
+	local p, list, delay = npc:position(), {}, 0
+	local pos = vector():set(p.x, p.y + 1.6, p.z)
+	for i = 1, #entry do
+		local snd = sound_object(entry[i])
+		snd:play_at_pos(npc, pos, delay, sound_object.s3d)
+		delay = delay + snd:length() / 1000 + LINE_GAP
+		list[i] = snd
+	end
+	voices[npc:id()] = list
+	cdr_settings.log("%s (%d) says a line at the grave: %s", npc:name(), npc:id(), entry[1])
+	return true
+end
+
+local function hush(npc_id)
+	local list = voices[npc_id]
+	if not list then return end
+	for i = 1, #list do list[i]:stop() end
+	voices[npc_id] = nil
+end
+
+local function say(npc)
+	if say_line(npc) then return end
+	if not (xr_sound and sound_theme and sound_theme.theme and sound_theme.theme[WORDS]) then return end
+	local id = npc:id()
+	xr_sound.set_sound_play(id, WORDS) -- returns nil for every NPC theme; the theme in sound_table is the proof (rawequal: luabind objects have no ==)
+	local now = xr_sound.sound_table and xr_sound.sound_table[id]
+	cdr_settings.log("%s (%d) says a line at the grave: %s", npc:name(), id, now and rawequal(now, sound_theme.theme[WORDS]) and "yes" or "no (it has none, or says something else)")
 end
 
 local function play_sound(npc, kind, p)
@@ -289,21 +399,48 @@ local function play_sound(npc, kind, p)
 	if snd then snd:play_at_pos(npc, vector():set(p.x, p.y, p.z), 0, sound_object.s3d) end
 end
 
-local function show_shovel(npc, job)
-	job.shovel = true
-	local bone = cdr_settings.bone_id(npc, HAND)
-	local att = bone and npc:add_attachment(SHOVEL, SHOVEL_MODEL)
-	if not att then return end
+local function place(att, bone, pos, rot)
 	att:set_parent_bone(bone)
-	att:set_scale(SHOVEL_SCALE)
-	att:set_position(SHOVEL_POS[1], SHOVEL_POS[2], SHOVEL_POS[3])
-	att:set_rotation(SHOVEL_ROT[1], SHOVEL_ROT[2], SHOVEL_ROT[3])
+	att:set_position(pos[1], pos[2], pos[3])
+	att:set_rotation(rot[1], rot[2], rot[3])
 end
 
+local function attach(npc, hand, item, model, scale, pos, rot)
+	local bone = cdr_settings.bone_id(npc, hand)
+	local att = bone and npc:add_attachment(item, model)
+	if not att then return end
+	att:set_scale(scale)
+	place(att, bone, pos, rot)
+end
+
+local function show_shovel(npc, job)
+	job.shovel = true
+	attach(npc, RIGHT, SHOVEL, SHOVEL_MODEL, SHOVEL_SCALE, SHOVEL_POS, SHOVEL_ROT)
+end
+
+-- t: ms since the motion began. Moves the shovel to the hand that holds it now; job.swap = how many changes are done.
+local function swap_hand(npc, job, t)
+	local list = SWAPS[job.motion]
+	local n = job.swap
+	while list and list[n + 1] and t >= list[n + 1][1] do n = n + 1 end
+	if n == job.swap then return end
+	job.swap = n
+	local s = list[n]
+	local att, bone = npc:get_attachment(SHOVEL), cdr_settings.bone_id(npc, s[2])
+	if att and bone then place(att, bone, s[3], s[4]) end
+end
+
+local function hide(npc, job)
+	if job.shovel then npc:remove_attachment(SHOVEL) end
+	if job.cross then npc:remove_attachment(CROSS_ITEM) end
+	job.shovel, job.cross = nil, nil
+end
+
+-- The engine moves an attachment only while the NPC is drawn; before that it is at the map's origin.
 local function blade(npc, g)
 	local att = npc:get_attachment(SHOVEL)
 	local c = att and att:get_transform().c
-	return c and vector():set(c.x, c.y, c.z) or vector():set(g.x, g.y + 0.6, g.z)
+	return c and (c.x - g.x) ^ 2 + (c.z - g.z) ^ 2 < 16 and vector():set(c.x, c.y, c.z) or vector():set(g.x, g.y + 0.6, g.z)
 end
 
 local function throw_earth(npc, job, g)
@@ -329,7 +466,7 @@ end
 local function enter(npc, job, n, tg)
 	job.phase, job.grave, job.next_send, job.still_ms, job.there, job.motion = "bury", n, 0, nil, nil, nil
 	job.act, job.rest_at, job.walk_until = "rest", tg + REST_MS, tg + REST_MS + WALK_MS
-	job.deadline = job.walk_until + graves[n].n * DIG_MS * 1.3 + PAT_MS + MOURN_MS + 10000
+	job.deadline = job.walk_until + graves[n].n * DIG_MS * 1.3 + PAT_MS + max(MOURN_MS, CROSS_WALK_MS + SET_MS + AWAY_MS) + 10000
 	workers[n] = npc:id()
 	cdr_bodies.claim(job.body_id, npc:id())
 end
@@ -381,8 +518,7 @@ end
 function leave(npc, job)
 	local n = job.grave
 	stop_earth(job)
-	if job.shovel then npc:remove_attachment(SHOVEL) end
-	job.shovel = nil
+	hide(npc, job)
 	if workers[n] == npc:id() then workers[n] = nil end
 	local g = graves[n]
 	if not g or g.over or g.cover then return end
@@ -394,6 +530,43 @@ end
 local function forget(npc_id)
 	for n, id in pairs(workers) do
 		if id == npc_id then workers[n], again[n] = nil, time_global() + AGAIN_MS end
+	end
+end
+
+-- After the pats: to the head of the grave with the cross. Without a cross or a place for it the NPC bows its head where it stands.
+local function after_pats(npc, job, g, tg)
+	local s = g.cross_due and cross_spot(npc, g)
+	job.t0 = nil
+	if not s then
+		if g.cross_due then spawn_cross(g) end
+		job.act = "mourn"
+		return
+	end
+	hide(npc, job)
+	npc:clear_animations()
+	job.act, job.spot, job.motion, job.there, job.still_ms, job.next_send, job.walk_until = "carry", s, nil, nil, nil, 0, tg + CROSS_WALK_MS
+end
+
+-- The motion with the cross is over: a few steps away from it. Returns true when the job is over at once (no place).
+local function step_away(npc, job, tg)
+	local s = away_spot(npc)
+	hide(npc, job)
+	if not s then return true end
+	npc:clear_animations()
+	job.act, job.spot, job.motion, job.there, job.still_ms, job.next_send, job.walk_until = "away", s, nil, nil, nil, 0, tg + AWAY_MS
+end
+
+-- The cross in the hands gives way to the one that stays, at the place where the motion sets it (not from the attachment: see blade).
+local function set_cross_step(npc, job, g, t)
+	if PUSHES[job.ev + 1] and t >= PUSHES[job.ev + 1] then
+		job.ev = job.ev + 1
+		local p, d = npc:position(), npc:direction()
+		play_sound(npc, "pat", vector():set(p.x + d.x * CROSS_REACH, p.y, p.z + d.z * CROSS_REACH))
+	elseif g.cross_due and t >= STANDS_MS then
+		local p, d = npc:position(), npc:direction()
+		spawn_cross(g, vector():set(p.x + d.x * CROSS_REACH + d.z * CROSS_SIDE, p.y - CROSS_SINK, p.z + d.z * CROSS_REACH - d.x * CROSS_SIDE), atan2(d.x, -d.z))
+	elseif job.cross and not g.cross_due and (g.cross and level.object_by_id(g.cross) or t >= STANDS_MS + 1500) then
+		hide(npc, job)
 	end
 end
 
@@ -433,6 +606,21 @@ function step(npc, job, tg)
 		show_shovel(npc, job)
 		job.act, job.t0 = "dig", nil
 	end
+	if job.act == "carry" then
+		if not cdr_scheme.to_spot(npc, job, job.spot, tg) then
+			if tg > job.walk_until then return true, "it did not reach the head of the grave" end -- the 1 s check sets the cross
+			return false
+		end
+		cdr_scheme.sight_ahead(npc)
+		job.cross = true
+		attach(npc, RIGHT, CROSS_ITEM, CROSS_FILE, 1, CROSS_POS, CROSS_ROT)
+		job.act, job.t0 = "set", nil
+	end
+	if job.act == "away" then
+		local s, p = job.spot, npc:position()
+		if (p.x - s.cx) ^ 2 + (p.z - s.cz) ^ 2 >= AWAY_DONE * AWAY_DONE or tg > job.walk_until or cdr_scheme.to_spot(npc, job, s, tg) then return true, "done" end
+		return false
+	end
 	if not job.t0 then
 		if job.act == "dig" then
 			if by_body[g.body] == n and not in_place(g, body) then
@@ -441,10 +629,11 @@ function step(npc, job, tg)
 			end
 			cdr_bodies.claim(job.body_id, npc:id()) -- the claim runs out by itself
 		end
-		if not cdr_scheme.burn_motion(npc, job, job.act == "dig" and DIG or job.act == "pat" and PAT or MOURN) then return true, "its model has no digging motion" end
-		job.t0, job.ev = tg, 0
+		if not cdr_scheme.burn_motion(npc, job, job.act == "dig" and DIG or job.act == "pat" and PAT or job.act == "set" and SET or MOURN) then return true, "its model has no digging motion" end
+		job.t0, job.ev, job.swap = tg, 0, 0
 	end
 	local t = tg - job.t0
+	if job.shovel then swap_hand(npc, job, t) end
 	if job.act == "dig" then
 		if job.ev == 0 and t >= STAB_MS then
 			job.ev = 1
@@ -470,10 +659,18 @@ function step(npc, job, tg)
 			job.ev = job.ev + 1
 			play_sound(npc, "pat", blade(npc, g))
 		elseif t >= PAT_MS then
-			job.act, job.t0 = "mourn", nil
+			after_pats(npc, job, g, tg)
 		end
-	elseif t >= MOURN_MS then
-		return true, "done"
+	else
+		local set = job.act == "set"
+		if set then set_cross_step(npc, job, g, t) end
+		if not job.said and t >= (set and BOWED_MS or MOURN_BOWED_MS) then
+			job.said = true
+			say(npc)
+		end
+		if t >= (set and SET_MS or MOURN_MS) then
+			if not set or step_away(npc, job, tg) then return true, "done" end
+		end
 	end
 	return false
 end
@@ -516,10 +713,24 @@ local function on_npc_net_destroy(npc)
 	forget(npc:id())
 end
 
+-- A digger that is killed: its corpse can stay online for long, so the grave is given up and its hands are emptied here.
+local function on_npc_death(npc)
+	local id = npc:id()
+	hush(id)
+	for _, worker in pairs(workers) do
+		if worker == id then
+			npc:remove_attachment(SHOVEL)
+			npc:remove_attachment(CROSS_ITEM)
+			return forget(id)
+		end
+	end
+end
+
 function on_game_start()
 	RegisterScriptCallback("save_state", save_state)
 	RegisterScriptCallback("load_state", load_state)
 	RegisterScriptCallback("actor_on_first_update", on_first_update)
 	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
 	RegisterScriptCallback("npc_on_net_destroy", on_npc_net_destroy)
+	RegisterScriptCallback("npc_on_death_callback", on_npc_death)
 end

@@ -26,6 +26,7 @@ Goal: NPCs drag dead bodies out of bases and camps, with their own drag animatio
 | Charred skin (Expand 2026-12-22) | dark after 10 s, cracks red from half the burning time | **fixed** |
 | Warm hands at the fire (Expand 2026-12-19) | on: the NPC that lit the body stays 20-90 s, up to N idle NPCs of its camp within 20 m join, never guards, traders, story NPCs, companions, draggers; a drag, combat or the fire's end stops it; no drag slot. Off: it walks home at once, nobody joins | `warm_hands` (on), `warm_guests` (2, 0-3) **MCM**; rest **fixed** (`cdr_warm.script`) |
 | Burying (Expand 2026-12-22) | neutral and friendly stalkers (to the working NPC's faction) buried, others burned; `cdr_bury.script`, rules per switch at `verdict` | `burying` (on), `dig_time` (40 s), `grave_time` (30 min) **MCM**; rest **fixed** |
+| Line at the grave (Expand 2026-12-23) | all voices, all factions (Expand 2026-12-23): one of 12 lines picked on `stalker_2`, by file name (`LINES` in `cdr_bury`; idle_24+28+29 in a row; files a voice lacks are left out); a voice with none: vanilla theme `tolls` | **fixed** (script) |
 | Per-mutant pull settings | one fixed table by class id, if tests show a type needs it | **fixed** (script) |
 
 "Heavy" defaults (Expand 2026-12-10): heavy = boar, chimera, pseudogiant only; every other type is light; a mutant class without a checkbox is light.
@@ -75,7 +76,7 @@ Dependencies and conflicts: none known.
 
 ## Open items
 
-- **Burying** (1.5.0, not built): motions, shovel grip, mounds and distance per place kind rebuilt after run 20261222-154229, offline tests only: next is the `bury` run. `docs\notes.md` "Corpse burying", `tools\grip_fit\README.md`.
+- **Burying** (1.5.0, not built): run 20261223-002044, look not accepted by Expand. Fixed offline 2026-12-23, not seen in game: sky look, stuck at the cross, `line_said`. New motion from Expand's clip accepted and in `src` 2026-12-23 (Blender only); the shovel changes hands by `SWAPS`: `docs\notes.md` "Dig from the clip". Open: distance per place kind, interruption, save/load, base GAMMA. `docs\history.md` (that run), `docs\notes.md` "Corpse burying", `tools\grip_fit\README.md`.
 - Burning: flames and skin (1.3.x) accepted. A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Not seen in game: hand-warming, ash piles and their tilt, a mutant toss. Put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
 - Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. Snags on `claude_test` about 30 m out at one place (level geometry?).
 - Base GAMMA run (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); drag-speed

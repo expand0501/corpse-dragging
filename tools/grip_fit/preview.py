@@ -2,7 +2,7 @@
 import sys, os
 T = r"F:\Claude Code\mods\corpse-dragging\tools"
 pu, yl, out = float(sys.argv[-3]), float(sys.argv[-2]), sys.argv[-1]
-src = open(os.path.join(T, "cdr_build_dig.py"), encoding="utf-8").read()
+src = open(os.path.join(T, "cdr_shaft_grip.py"), encoding="utf-8").read()
 src = src.replace("os.path.dirname(os.path.abspath(__file__))", repr(T))
 src = src.split("acts = [build(")[0]
 exec(compile(src, "dig", "exec"))

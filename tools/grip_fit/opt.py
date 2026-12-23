@@ -48,11 +48,21 @@ def hand(s,gr,sg,phi,u,n):
     gu,gp=grip(gr,s);gq=nz(gp-gu*(gp@gu)) # from wrist to shaft
     tgt=rot(u,phi)@n
     return np.array([u*sg,tgt,np.cross(u*sg,tgt)]).T@np.array([gu,gq,np.cross(gu,gq)]),gp
+def bend(s,F,Q):   # degrees: whole angle of the wrist, flexion (17 is the middle of vanilla motions), sideways
+    f,n,t=[v if s=="l" else v*[-1,1,1] for v in (Fg,N,T0)];fa=nz(F@F0[s])
+    return [np.degrees(a) for a in (np.arccos(np.clip(fa@(Q@f),-1,1)),np.arcsin(fa@(Q@n)),np.arcsin(fa@(Q@t)))]
+def twist(s,F,Q):  # degrees the hand is turned about the forearm: the rig has it in the wrist, a body in the forearm. 0 = palm down (bind pose, fully
+    q=q2(F.T@Q);a=(np.degrees(2*np.arctan2(q[1:]@nz(F0[s]),q[0]))+180)%360-180   # pronated), 90 = thumb up, 170 = palm up (fully supinated)
+    return a if s=="r" else -a
+# b[0] counts too (ev): a hand folded back by 150 degrees has small angles in the other two
+def comfort(b,tw): # free: 15 sideways, 25 around the middle, forearm 15 short of both ends of its turn
+    tw=tw+360 if tw<-100 else tw
+    return (max(0,abs(b[2])-15)/12)**2+(max(0,abs(b[1]-5)-25)/14)**2+(max(0,15-tw,tw-155)/15)**2
 PHI=np.radians(np.arange(0,360,15));PSI=np.radians(np.arange(-20,111,10))
 def ev(s,e,gr,sg,phi,psi,G,full=False):
     u,n,tip,sh,sp=[np.array(e[k]) for k in("u","n","tip",s,"sp")]
     Q,gp=hand(s,gr,sg,phi,u,n);w=tip+u*G-Q@gp
     U,F,el,miss=arm(s,sh,w,psi)
     dh=nn(q2(F.T@Q),VH[s]);du=nn(q2(sp.T@U),VU[s])
-    c=(dh/12)**2+(du/25)**2+(max(miss,0)/.02)**2+max(0,(el[2]-sh[2])/.05)**2
-    return (c,dh,du,miss,el.round(2)) if full else c
+    b=bend(s,F,Q);c=comfort(b,twist(s,F,Q))+(max(0,b[0]-45)/12)**2+(dh/40)**2+(du/25)**2+(max(miss,0)/.02)**2+max(0,(el[2]-sh[2])/.05)**2
+    return (c,b[0],du,miss,el.round(2)) if full else c

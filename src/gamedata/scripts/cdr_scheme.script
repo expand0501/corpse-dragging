@@ -1494,7 +1494,8 @@ function leave_spot(npc, job)
 	job.spot_set = nil
 end
 
--- Walks to its end of the body and turns to it. Returns true once it stands there.
+-- Walks to its end of the body and turns to it. Returns true once it stands there. s.level: it looks straight ahead while it turns (the
+-- burial: the sight bends the spine, see sight_ahead); without it 1.2 m above the point it turns to (tosses, throws).
 function to_spot(npc, job, s, tg)
 	local npos = npc:position()
 	local off = sqrt((npos.x - s.x) ^ 2 + (npos.z - s.z) ^ 2)
@@ -1506,7 +1507,7 @@ function to_spot(npc, job, s, tg)
 		npc:set_desired_position(vector():set(s.x, s.y, s.z)) -- the exact place, not the middle of the AI map cell
 		job.spot_set = true
 		if there then
-			state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = vector():set(s.lx, s.y + 1.2, s.lz) })
+			state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = vector():set(s.lx, s.level and npos.y or s.y + 1.2, s.lz) })
 		else
 			-- a helper called from far away runs (run 20261219-000500: walking, it was 5.9 m short of its spot after the 20 s wait)
 			state_mgr.set_state(npc, off > 6 and "run" or "walk_noweap")

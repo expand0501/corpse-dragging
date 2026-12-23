@@ -149,8 +149,8 @@ def fling(f):
     set_world("bip01_neck", rz(yaw * 0.5) @ rx(-lean * 0.5 - 4))
     set_world("bip01_head", rz(yaw * 0.15) @ rx(-6))                      # looks at the fire
     d = Vector(d).normalized()
-    up = Vector((0, 1, 0)) if abs(d.y) < 0.8 else Vector((0, 0, 1))
-    _, far = arm_to("r", tuple(wrist), tuple(d), tuple(up), fist, q)
+    thumb = Vector((1, 0, 0)).cross(d)      # ahead when the hand hangs, up when it points ahead: turns with the fingers, never flips
+    _, far = arm_to("r", tuple(wrist), tuple(d), tuple(thumb), fist, q)
     miss = max(miss, far)
     hang = mirrored(HANG_R)
     _, far = arm_to("l", tuple(left), hang[1], hang[2], 0.5, q)

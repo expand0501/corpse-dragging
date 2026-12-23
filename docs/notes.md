@@ -230,16 +230,30 @@ spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest o
 ## Corpse burying (design 2026-12-22, prototype in 1.4.0)
 
 Built: `cdr_bury.script` (rules, digging, graves, save), phase "bury" in `cdr_scheme`; motions `cdr_dig.omf` (`tools\cdr_build_dig.py`: dig 4.2 s loop with the
-right foot on the blade (1.4.1: `STEP`, `step_to`; the foot follows the blade as the hands reach it), pat, bowed head; prints the shovel's offset); mounds `cdr_mound1-3` (`tools\cdr_build_mound.py`, vanilla texture `grnd\grnd_land_01`); earth particle
+left foot on the blade (1.4.1: `STEP`, `step_to`; the foot follows the blade as the hands reach it), pat, bowed head; prints the shovel's offset); mounds `cdr_mound1-3` (`tools\cdr_build_mound.py`, vanilla texture `grnd\grnd_land_01`); earth particle
 `tools\cdr_dirt_particle.py`. Tilt of the mound from AI map heights, no rays. Differs from the design: no separate patch of dug soil; sounds are vanilla footsteps on
 earth played as they are. The physics boxes of the mounds lie 0.6 m below the ground (1.5.0; at the surface, 2 cm thin, they threw the body out: run 20261222-154229): nothing touches them. Stage 1 is a heap on the trunk, higher than a lying body.
 
 Sight and spine (engine, verified 2026-12-22: `sight_manager.cpp` `process_action`, `stalker_animation_callbacks.cpp`): during a script motion the engine still turns
 `bip01_spine1` and `bip01_spine2` by half each of (sight angle - body angle), pitch and yaw. `state_mgr` measures `look_position` from the NPC's **feet**, so a target
 1.2 m up and 1.4 m away bends the trunk back by 40 degrees. A motion shows as built only with the sight level and straight ahead: `cdr_scheme.sight_ahead`.
-`to_spot` (tosses, throws) still aims 1.2 m up: those motions look as Expand saw them in game with that bend; do not level them without a new look.
-Grip: fingers = a vanilla fist (left hand on a rifle's front grip), thumbs toward the handle; elbow only around its hinge, forearm never twisted (measured in all vanilla
-stalker motions). How the values were found and how to redo them: `tools\grip_fit\README.md`. The shovel is rigid on the right hand.
+`to_spot` (tosses, throws) still aims 1.2 m up: those motions look as Expand saw them in game with that bend; do not level them without a new look. The burial's spots carry `level = true`: `to_spot` then aims at foot height (run 20261223-002044: he looked at the sky while turning).
+Grip: fingers = a vanilla fist (left hand on a rifle's front grip), thumbs toward the blade; elbow only around its hinge, forearm never twisted (measured in all vanilla
+stalker motions). How the values were found and how to redo them: `tools\grip_fit\README.md`. The shovel is rigid on the right hand (end of the shaft).
+Hands (Expand 2026-12-23, replaces the change of grip, which turned the wrist by 180 degrees): LEFT hand low, under the shaft, palm up, all the time; RIGHT hand at the end, coming from the right side, fingers below the shaft too (not above it).
+The shaft therefore stays slanted (at least 30 degrees off the vertical), its end before the right side of the chest; left foot in front and on the blade.
+Human limits, not only vanilla poses, decide the arms (vanilla poses alone allowed a wrist bent 90 degrees): sideways 30, flexion 60, forearm between palm down and palm up.
+`tools\grip_fit\6_wrist_check.py` measures a built omf. Dig, pat, bowed head: whole bend at most 54 degrees, sideways up to 41.
+The lower hand's place is a key column (0.92-0.95 m from the tip; top hand 1.19), 60 % of the lean comes from the hips (`HIP`), the hips run 3 frames ahead (`LEAD`).
+
+Stuck at the cross (run 20261223-002044; inference from the baseline engine, not proven): the cross is an AI obstacle, but the masked AI map cells (`ai_obstacle::inside`: the box, half a cell
+more, any corner of a cell) reach over the NPC's own cell 0.54 m behind it. `can_build_restricted_path` then finds no way out of the masked cells and the old path, straight through the cross, stays.
+Hence act `away` in `cdr_bury`: at least 1.6 m from the cross before the job ends.
+
+Cross (2026-12-22): `cdr_cross.omf` (`tools\cdr_build_cross.py`, 8 s: three pushes, head down at 4.7 s). The NPC stands beyond the head end, facing the mound; the cross is an attachment
+until 2.9 s, then the world object takes its place at the same point. Saved flag `cross_due`: a cross nobody has set (interrupted, offline, no way) is put there by the 1 s check. Without the
+model the NPC bows its head with the shovel (`cdr_mourn_0`). Line: every voice plays one of Expand's picks (2026-12-23, `LINES`) through `sound_object` (no mouth movement, no NPC Subtitles text); a voice with none of the files: vanilla voice theme `tolls`, which the engine plays when a squad member dies (`ai_stalker_misc.cpp`
+`react_on_member_death`); 4-5 recordings per voice, about 1-2 s, meant for a fight, no subtitle; what they say was not checked. No vanilla theme is about graves.
 
 Design:
 
@@ -253,3 +267,22 @@ soil, the body is released under the last one; then pat, bowed head, cross. Prot
 - Cross (Expand: the one with the gas mask): `dynamics\decor\grave1.ogf` of "385- Even More Hideout Furnitures - facelessez" (base GAMMA, enabled in
   both profiles), checked by its shape; used from that mod, not copied; missing = mound only. No oxygen tank on it.
 - Digging sound: none found by name; vanilla `sounds\material\human\step\earth*.ogg` as a source.
+
+## Dig from the clip (2026-12-23)
+
+The digger stands side-on (`FACE` -65 degrees in the motion), digs in front of himself and throws to his left, onto the body straight ahead of the NPC. Shovel scale 0.75 (1.46 m).
+
+| s | Body | Hands |
+|---|---|---|
+| 0-1.3 | blade set down, weight on the right foot, left foot onto the blade | both on the upright shaft from the side, thumbs up |
+| 1.3-2.8 | foot and body weight press the blade in | same |
+| 2.9-3.6 | foot comes down, wide stance | left holds, RIGHT turns over the end (thumb toward the blade) |
+| 3.6-4.2 | bend in the hips, handle down to the right hip | right holds, LEFT takes the shaft from below |
+| 4.2-5.3 | lever, lift, stand up, weight on the right foot | same |
+| 5.3-6.3 | weight to the left, hips and chest turn, throw (5.77) | same |
+| 6.6-7.7 | back | right changes, then left |
+
+The shovel changes its bone 4 times per dig and per pat: `SWAPS` in `cdr_bury.script` holds the builder's `SWAP` lines (time, hand, offset). After every new export copy these lines, the lengths, `STAB_MS`, `THROW_MS` and `PATS` into the script.
+Both hands hold still for some frames around each change, because the script may be a few frames late. Final times: dig 8167 ms (throw 5933), pat 5267, bowed head 4000; the table above is about 0.2 s early from 3.7 s on.
+40 s of digging are 5 strokes (mounds after 1, 3 and 5); there are always at least 3 strokes, so a `dig_time` of 15 or 20 s still takes about 25 s.
+Arms: `solve()` chooses palm angle and elbow per frame by dynamic programming (wrist, forearm turn, elbow, reach); `-- plan` prints them without building.
