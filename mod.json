@@ -1,6 +1,6 @@
 {
   "name": "Corpse Dragging",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "zip": "Corpse_Dragging_by_Expand_{version}",
   "versionFiles": [
     "src/gamedata/scripts/cdr_settings.script",

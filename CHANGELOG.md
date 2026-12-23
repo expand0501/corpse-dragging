@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.3
+
+- Fix: walking onto an ash pile could kill you and play loud collision sounds. Ash piles no longer collide with the ground, you, NPCs or mutants. Piles already in your save are fixed too.
+
 ## 1.2.2
 
 - Fix: the enemy check added in 1.2.1 filled the console and log with red "CScriptEntity : cannot access class member Alive!" errors (it asked items, boxes and anomalies near the NPC whether they are alive). It now looks at the kind of object first. Nothing else changes.

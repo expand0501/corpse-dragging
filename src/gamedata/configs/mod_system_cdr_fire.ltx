@@ -23,6 +23,9 @@ $spawn                  = "physics\cdr_ash"
 class                   = O_PHYS_S
 visual                  = dynamics\cdr\cdr_ash
 fixed_bones             = link
+; No contact with the ground, the player, NPCs and mutants. The engine gives a fixed body a mass of 100,000 t: pushed by the ground
+; even a little, it killed whoever touched it and played loud collision sounds (player report on 1.2.2).
+ignore_collision        = map,obj,npc
 ; read by the engine for every physics object (vanilla physic_object: 60); nothing else uses it here
 remove_time             = 60
 

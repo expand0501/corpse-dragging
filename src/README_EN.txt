@@ -1,4 +1,4 @@
-Corpse Dragging 1.2.2 by Expand
+Corpse Dragging 1.2.3 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
