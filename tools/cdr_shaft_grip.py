@@ -108,8 +108,9 @@ def hold(s):
     return (u, p) if s == "l" else (MIRROR @ u, MIRROR @ p)
 
 
-def grip(s, at, u, n, turn, elbow, q_torso, thumb=1):
-    """Arm and closed hand on the shaft at this point, thumb toward the handle (-1: the blade). Returns the hand's rotation, the wrist it was meant to reach, the miss."""
+def grip(s, at, u, n, turn, elbow, q_torso, thumb=1, pole=None, k=0):
+    """Arm and closed hand on the shaft at this point, thumb toward the handle (-1: the blade). Returns the hand's rotation, the wrist it was meant to reach, the miss.
+    pole, k: where the elbow points instead, and how much of it: for a hanging arm, whose `elbow` has no down to count from."""
     cl, up, fo, ha = ("bip01_%s_%s" % (s, x) for x in ("clavicle", "upperarm", "forearm", "hand"))
     gu, gp = hold(s)
     q_h = square(u * thumb, Matrix.Rotation(D(turn), 3, u) @ n) @ square(gu, gp - gu * gp.dot(gu)).transposed()
@@ -125,7 +126,9 @@ def grip(s, at, u, n, turn, elbow, q_torso, thumb=1):
     a = (l1 * l1 - l2 * l2 + r * r) / (2 * r)
     down = Vector((0, 0, -1)); down = (down - v * down.dot(v)).normalized()
     side = v.cross(down); side = side if (side.x > 0) == (s == "r") else -side
-    el = sh + v * a + (down * math.cos(D(elbow)) + side * math.sin(D(elbow))) * math.sqrt(max(0.0, l1 * l1 - a * a))
+    out = down * math.cos(D(elbow)) + side * math.sin(D(elbow))
+    if k: pole = Vector(pole); out = (out.lerp((pole - v * pole.dot(v)).normalized(), k)); out = (out - v * out.dot(v)).normalized()
+    el = sh + v * a + out * math.sqrt(max(0.0, l1 * l1 - a * a))
     A, B = el - sh, sh + v * r - el
     lo = min(range(-45, 46), key=lambda k: a0.angle(Matrix.Rotation(D(k), 3, HINGE[s]) @ f0))     # the straight arm
     hi = 150.0                                                      # bend of the hinge that opens the arm this far

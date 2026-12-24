@@ -406,6 +406,12 @@ function hold_burning(body_id)
 	if body and not body:alive() and bs.corpse_already_selected ~= FIRE_HOLD then take_loot_flag(body_id, FIRE_HOLD) end
 end
 
+-- A grave that kept looters away is given up: the body may be looted again. Not one that burns.
+function unhold_burning(body_id)
+	local bs = db.storage[body_id]
+	if bs and bs.corpse_already_selected == FIRE_HOLD and not cdr_burn.is_burning(body_id) then bs.corpse_already_selected = nil end
+end
+
 -- May a fire spread to this dead body? Not to story, task-target and quest-item bodies, nor to one being dragged now.
 function may_burn(body, now)
 	local id = body:id()

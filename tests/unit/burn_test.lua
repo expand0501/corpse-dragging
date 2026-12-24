@@ -867,6 +867,17 @@ T.test("throw: a thrown body catches fire from the fire without being lit by any
 	T.eq(w.burn.is_burning(far_id), false)
 end)
 
+T.test("burying review 3: a thrown body's fire has the faction of the fire it went onto, so it spares the same ones", function()
+	local w = world()
+	w.burn.start(body(w), "stalker") -- fire at x 1
+	local near, near_id = body(w, nil, 3)
+	w.known[near_id] = nil
+	w.burn.thrown(near)
+	for _ = 1, 6 do tick(w, 1) end
+	local f = w.burn.fire_of(near_id)
+	T.eq(f.comm, "stalker")
+end)
+
 T.test("review 10-2: a thrown body is lit even when its fire turns to ash while it flies", function()
 	local w = world()
 	w.burn.start(body(w)) -- fire at x 1, burns 60 s

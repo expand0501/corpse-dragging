@@ -34,8 +34,8 @@ Burying (MCM, on by default; off = everybody is burned):
   - Neutral and friendly stalkers are buried, seen from the faction of the NPC that does the work, not from yours. Enemies,
     zombified stalkers and mutants are burned.
   - The NPC digs beside the body for about 40 s (MCM) and throws the earth on it until a mound covers it. The body and
-    everything on it are gone then, so loot what you want first. A cross with a gas mask is set on the grave when "Even
-    More Hideout Furnitures" by facelessez (part of GAMMA) is installed. The grave stays 30 minutes (MCM).
+    everything on it are gone then, so loot what you want first. A cross with a gas mask is set on the grave.
+    The grave stays 30 minutes (MCM).
   - No soft ground outside the camp: the body is only dragged out. An interrupted grave is finished later by another NPC of the camp.
 
 Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only dragged out):
@@ -57,7 +57,7 @@ Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only d
     of those is used.
   - The fire light size, brightness and shadows are in MCM.
 
-Credits: the flame textures and effects are from Particles Cinematic VFX, used with its author's permission.
+Credits: the grave cross model is by facelessez, from "Even More Hideout Furnitures"; used with permission. The flame textures and effects are from Particles Cinematic VFX, used with its author's permission.
 
 Install: MO2, any priority.
 Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance for faction bases (50 m by default), camps (50 m) and campfires (30 m), off-pavement drop, drag

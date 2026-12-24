@@ -559,6 +559,20 @@ function let_go(body)
 	on_drop(body, false)
 end
 
+-- The faction of the nearest fire here that has one: a body thrown or put down at a fire brought none with it (lit_by), and its
+-- own fire must not spread to those the first one spares (cdr_bury.is_spared).
+local function comm_near(p)
+	local best, comm
+	for n, l in pairs(live) do
+		local f = fires[n]
+		if l.here and f and f.comm then
+			local d = (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2
+			if not best or d < best then best, comm = d, f.comm end
+		end
+	end
+	return comm
+end
+
 -- Every SPREAD_MS while a fire burns (first look SPREAD_MS after it started or after a load), it looks at the game's list of dead bodies. A body in reach waits
 -- here until a fire slot is free, as long as a fire burns within the merge radius.
 local function spread(now)
@@ -612,7 +626,7 @@ local function spread(now)
 					waiting[id] = now + (quick[id] and QUICK_MS or SPREAD_MS) -- somebody stands there: it waits, and looks again (shortcut: no give-up time); the tossers of a thrown body walk off within seconds
 				else
 					waiting[id], heirs[id], quick[id] = nil, nil, nil
-					local fire, why = start(body, lit_by[id])
+					local fire, why = start(body, lit_by[id] or comm_near(fire_point(body)))
 					lit_by[id] = nil
 					cdr_settings.log("burn: fire spreads to body %d: %s", id, fire and ("fire " .. fire) or why)
 				end

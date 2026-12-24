@@ -7,9 +7,13 @@ Burial checked in an automatic game run (2026-12-22, 11 of 11 checks); the drop 
 - The drop distance has three sliders now: permanent faction bases, camps (villages, farms, buildings, outposts) and campfires. Defaults: 50 m, 50 m and 30 m (before: 30 m everywhere). A distance you had set before stays as the one for camps.
 - The bases are listed in `configs\misc\cdr_bases.ltx`; other mods can change the list with DLTX.
 - Burying: the growing mound no longer throws the body out of the grave, and the first earth lies on the body instead of under it.
-- Digging: the NPC bends over its work again. The game leaned its back by about 40 degrees toward its look target, so the blade never reached the ground and the foot missed it. New digging, patting and bowed-head motions, modelled on a video of a man digging: the NPC presses the blade in with its foot and body weight, changes its grip one hand after the other, levers the earth out, stands up and throws it on the body with a turn of hips and chest. One stroke takes 8 s instead of 4 s, so a grave takes about half as many strokes; the digging time as a whole stays as set (not checked in game yet).
-- The NPC sets the cross itself: after the pats it walks to the head of the grave, presses the cross into the ground, bows its head and says a line. The NPC says one of 12 lines picked for graves, in its own voice; a voice without these recordings says the squad-death line. Before, the cross appeared by itself while the NPC was still digging. When the NPC is interrupted, the cross stands there all the same (not checked in game yet).
+- Digging: the NPC bends over its work again. The game leaned its back by about 40 degrees toward its look target, so the blade never reached the ground and the foot missed it. New digging, patting and bowed-head motions, modelled on a video of a man digging: the NPC presses the blade in with its foot and body weight, changes its grip one hand after the other, levers the earth out, stands up and throws it on the body with a turn of hips and chest. Earth lies on the blade from the ground to the throw. One stroke takes 8 s instead of 4 s, so a grave takes about half as many strokes; the digging time as a whole stays as set (not checked in game yet).
+- The NPC sets the cross itself: after the pats it walks to the head of the grave, takes the cross out from behind its hip, sets it into the ground with both hands, presses it in three times, rocks it to feel that it sits tight, bows its head and says a line. The NPC says one of 12 lines picked for graves, in its own voice; a voice without these recordings says the squad-death line. Before, the cross appeared by itself while the NPC was still digging. When the NPC is interrupted, the cross stands there all the same (not checked in game yet).
 - The NPC no longer looks up at the sky before it digs and before it sets the cross, and it steps away from the cross afterwards instead of walking into it (not checked in game yet).
+
+- Fix from 1.2.3 (deadly ash piles), here for the grave mounds and the cross too: you and NPCs can walk through the cross now (not checked in game yet).
+- The grave cross now comes with the mod (model by facelessez, from "Even More Hideout Furnitures", used with permission), so that mod is no longer needed.
+- Fixes from a code review (not checked in game yet): a body you open while its grave is being finished is not taken from under the window; NPCs that cannot reach a grave or finish it no longer delete it or return every 20 s; NPCs from farther in the camp go on with a grave; a fire started by a thrown body spares friendly stalkers; a body whose grave is given up can be looted again; graves on other levels no longer count; the digger is not called away while it finishes.
 
 ## 1.4.1
 
@@ -34,6 +38,12 @@ Prototype of the burying; not played in game yet.
 
 - New flames on burning bodies: those of Particles Cinematic VFX, without the black smoke and without dying down after 4 seconds. They hang on the bones of the body, as on a burning stalker, start on the back and spread to one more bone each second, and move with the body.
 - The charred skin has two stages: dark at first, then with red cracks from half the burning time on. Stalkers have larger cracks than before.
+
+## 1.2.3
+
+Hotfix built from 1.2.2 (branch `hotfix-1.2.3`).
+
+- Fix: walking onto an ash pile could kill you and play loud collision sounds. Ash piles no longer collide with the ground, you, NPCs or mutants. Piles already in your save are fixed too.
 
 ## 1.2.2
 

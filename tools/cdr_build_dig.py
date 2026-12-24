@@ -20,6 +20,7 @@ from cdr_rig import *
 from mathutils import Quaternion
 
 SHOVEL = os.path.join(EXT, "unpacked", "anomaly", "meshes", "dynamics", "workshop_room", "lopata.ogf")
+SOIL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "gamedata", "meshes", "dynamics", "cdr", "cdr_soil.ogf")
 OUT = os.path.join(EXT, "out", "dig")
 os.makedirs(OUT, exist_ok=True)
 SCALE = 0.75                           # 1.46 m long, as in the clip
@@ -62,7 +63,7 @@ DIG_KEYS = [
     (231, (0.03, 0.0, 0.03), 0, 9, -6, (-0.24, 0.47, 0.12), (0.20, 0.29, 1.38), (-0.7, 0.7, 0.2), 0.96, 0),
     (245, (0.03, 0.0, 0.03), 0, 9, -6, (-0.13, 0.47, 0.07), (0.19, 0.29, 1.38), EARTH, 0.98, 0),
 ]
-STAB, THROW = 48, 178                  # frames, 30 per second: the foot drives the blade in, the earth leaves it
+STAB, THROW, LOAD = 48, 178, 118                  # frames, 30 per second: the foot drives the blade in, the earth leaves it
 # left foot of the dig: leaves the ground, stands on the blade, leaves it, is on the ground again (wide); steps back to its first place
 STEP, STEP_BACK = (20, 38, 82, 105), (208, 226)
 # changes of grip: hand, from, to (frame)
@@ -503,6 +504,7 @@ for name, keys, grips in SETS:
             if d > 0.01 or w > 1.5: print("   not rigid at frame %d: %.3f m, %.1f degrees" % (g, d, w))
             o = "l" if s == "r" else "r"; a1, a2 = offset(name, f, o), offset(name, g, o)
             if f and np.linalg.norm(a1[0] - a2[0]) > 0.015: print("   the other hand moves at frame %d: %.3f m" % (g, np.linalg.norm(a1[0] - a2[0])))
+print("TIP height", [(f, round(float(held["cdr_dig_0", f][0][2]), 3)) for f in range(96, 180, 4)])
 print("PATS", [round(f / 30 * 1000) for f in PATS]); print("STAB %d ms, THROW %d ms, lengths %s" % (STAB / 30 * 1000, THROW / 30 * 1000, [round((k[-1][0]) / 30 * 1000) for _, k, _ in SETS]))
 keep_only(acts)
 if "export" in sys.argv: export(acts, OUT)
@@ -511,6 +513,11 @@ if "export" in sys.argv: export(acts, OUT)
 src = cdr_ogf.submeshes(SHOVEL)[0]
 me = bpy.data.meshes.new("shovel"); me.from_pydata([tuple(v) for v in src["pos"].tolist()], [], src["tri"].tolist())
 sho = bpy.data.objects.new("shovel", me); bpy.context.scene.collection.objects.link(sho); sho.color = (0.6, 0.3, 0.1, 1)
+soil = None                                            # the earth on the blade (cdr_build_soil.py), as cdr_bury.script shows it: LOAD_MS .. THROW_MS
+if os.path.exists(SOIL):
+    q = cdr_ogf.submeshes(SOIL)[0]
+    me = bpy.data.meshes.new("soil"); me.from_pydata([tuple(v) for v in q["pos"].tolist()], [], q["tri"].tolist())
+    soil = bpy.data.objects.new("soil", me); scn_ = bpy.context.scene.collection; scn_.objects.link(soil); soil.color = (0.30, 0.2, 0.12, 1)
 bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 1.4, 0.12)); body = bpy.context.active_object
 body.scale = (1.8, 0.45, 0.24); body.color = (0.3, 0.4, 0.3, 1)
 bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, 0)); bpy.context.active_object.color = (0.25, 0.22, 0.2, 1)
@@ -526,6 +533,7 @@ def shot(name, f, where, look, scale, size):
     use(bpy.data.actions[name]); scn.frame_set(f)
     m, t = shovel_matrix(name, f)
     w = Matrix((S @ (m * SCALE)).tolist()).to_4x4(); w.translation = Vector((S @ t).tolist()); sho.matrix_world = w
+    if soil: soil.matrix_world = w; soil.hide_render = not (name == "cdr_dig_0" and LOAD <= f < THROW)
     R = rz(FACE); a, b = R @ Vector(where), R @ Vector(look)
     cam.location = a; cam.rotation_euler = (a - b).to_track_quat("Z", "Y").to_euler(); cam.data.ortho_scale = scale
     scn.render.resolution_x, scn.render.resolution_y = size

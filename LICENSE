@@ -16,4 +16,6 @@ publish a fixed or changed version) if you:
 The summary is for convenience only; the full license text is what applies.
 
 Not covered: S.T.A.L.K.E.R. Anomaly, G.A.M.M.A. and other mods this mod works with or
-refers to. They belong to their authors.
+refers to. They belong to their authors. Also not covered: the grave cross model
+src/gamedata/meshes/dynamics/cdr/cdr_cross.ogf, made by facelessez ("Even More Hideout Furnitures"),
+used with permission.

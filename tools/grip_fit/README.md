@@ -12,3 +12,5 @@ Looking at it: `preview.py -- <pitch up> <yaw left> <out.png>` (0 0 = as built; 
 5. `7_rest.py -- <dir>/rest.json` (Blender), then `python 7_pose_search.py <dir> [thumb turn turn_low]`: searches body, shovel and both arms together for each phase, so that both wrists stay
    nearly straight and the shaft clear of the trunk. The keys of 2026-12-23 come from it. Use it instead of turning a wrist by hand. The whole bend of the wrist counts (`bend`, first value): flexion and
    sideways alone miss a hand folded back by 150 degrees.
+
+`8_cross_arms.py <dir> [r turn, l turn]`: hand turn and elbows of `cdr_cross_0`, from `<dir>/cross.json` (`cdr_build_cross.py -- dump` writes it to `external\out\cross\fit`); needs `st2.json`, `hv.pkl`, `d2.json` in `<dir>`.

@@ -264,6 +264,7 @@ Interrupted: the mound stays, somebody finishes it later. Loot goes with the bod
 The engine cannot open the ground: the NPC throws earth on the body from beside it, a mound grows in 3 stages (own models) over a flat patch of dug
 soil, the body is released under the last one; then pat, bowed head, cross. Prototype first (arms sticking out, slopes).
 - Digging motion: none exists (vanilla, base GAMMA, installed): own, in Blender. Shovel: vanilla `dynamics\workshop_room\lopata.ogf`.
+- Since 2026-12-24 the model ships as `meshes\dynamics\cdr\cdr_cross.ogf` (copy of the file below, permission: Expand).
 - Cross (Expand: the one with the gas mask): `dynamics\decor\grave1.ogf` of "385- Even More Hideout Furnitures - facelessez" (base GAMMA, enabled in
   both profiles), checked by its shape; used from that mod, not copied; missing = mound only. No oxygen tank on it.
 - Digging sound: none found by name; vanilla `sounds\material\human\step\earth*.ogg` as a source.
@@ -284,5 +285,19 @@ The digger stands side-on (`FACE` -65 degrees in the motion), digs in front of h
 
 The shovel changes its bone 4 times per dig and per pat: `SWAPS` in `cdr_bury.script` holds the builder's `SWAP` lines (time, hand, offset). After every new export copy these lines, the lengths, `STAB_MS`, `THROW_MS` and `PATS` into the script.
 Both hands hold still for some frames around each change, because the script may be a few frames late. Final times: dig 8167 ms (throw 5933), pat 5267, bowed head 4000; the table above is about 0.2 s early from 3.7 s on.
+Earth on the blade: `cdr_soil.ogf` is made in the shovel model's space, so it takes the shovel's offset and scale (`LIFT_POS`, `LIFT_ROT`, `SHOVEL_SCALE`); `LOAD_MS` must lie between the second and third change of hands, while the blade is in the ground.
 40 s of digging are 5 strokes (mounds after 1, 3 and 5); there are always at least 3 strokes, so a `dig_time` of 15 or 20 s still takes about 25 s.
 Arms: `solve()` chooses palm angle and elbow per frame by dynamic programming (wrist, forearm turn, elbow, reach); `-- plan` prints them without building.
+
+## The grave cross as an obstacle (2026-12-23, engine source read, nothing tried in game)
+
+Expand: stalkers do not walk around the cross; they are to walk around it (not pass through).
+- `CPhysicObject::is_ai_obstacle` is true by default. A walking stalker (`stalker_movement_manager_obstacles`) takes physics objects near its next 1 s of path
+  (sphere test on `Position` and `Radius`, `moving_objects_static.cpp`), blocks the AI-map cells under the model's bone boxes and rebuilds the path.
+- `grave1.ogf`: bone `link` has a box with half sizes 0.14 x 0.60 x 1.10 m, `link1` an empty one. Not the obvious cause.
+- The new path is dropped without a message when the search does not reach the destination within 4096 nodes (`can_build_restricted_path`).
+- Live session 2026-12-23 (`claude_test`, Quark, one stalker sent across with `cdr_scheme.to_spot`, open ground; control without a cross passed 0.22 m from the spot):
+  - walked around the cross in every pass where the destination lay a few metres or more beyond it: three yaws, sunk 0.4 m, with `cdr_mound3`, routes of 30-60 m
+    (closest 0.9-1.95 m, the 0.9 when starting 0.5 m from it).
+  - destination 0.3 m past the cross or on it: did not arrive, went on far past or away (once each). That the obstacle path fails there and the old path is kept: inference.
+  - not tried: the real grave's surroundings (walls, car), combat or running only, several stalkers at once, a cross that appears on a path already walked.

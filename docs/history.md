@@ -1830,3 +1830,57 @@ Pictures: `reports\corpse-dragging-shots\dig-from-clip-*`. Old builder, omf and 
 
 Accepted by Expand the same day and put into `src`. For the timed hand changes both hands now hold still around each change, so dig became 8.17 s and pat 5.27 s after the pictures Expand saw.
 Final numbers: dig right wrist 45, left 39, pat 54 and 50 degrees; left hand up to 4 cm off its place at 3.6 s in the dig, in the pats when it lets go; shovel shift of 2 cm for two frames before the third change in the pats. Unit tests pass (new one for the hand changes), `gamma-reviewer`: no findings.
+
+### Run 20261223-183546 (1.5.0 before its build, live link, `Claude Test`, save `claude_test`, Quark): bury: FAIL (13 checks passed, 1 failed: `line_said`)
+
+- `line_said`: test bug (verified): the line was said (`idle_17` in the log), the check looked for the old text "grave: yes". Check corrected.
+- Verified by eye (screenshots every 0.35 s, `reports\corpse-dragging-shots\20261223-183546-strokes.jpg`; Expand's own clip of 18:38): the shovel stays in his hands through the strokes seen, no jump at the hand changes; the motion looks as in Blender.
+- Mounds after strokes 1, 3 and 5; the grave took 75 s, body moved 0.00 m.
+- Expand on that clip: "Lacks dirt on shovel head"; nothing else said about the motion.
+
+Added after the run, not seen in game: earth on the blade (`cdr_soil.ogf`, `tools\cdr_build_soil.py`), a second attachment on the right hand from 3933 ms to the throw. Unit tests pass (interrupted and killed with a full blade included); autotest check `earth_on_blade` added.
+Picture: `reports\corpse-dragging-shots\soil-blender.jpg` (heap since then 2 cm lower and shown 0.33 s earlier). Not reviewed by `gamma-reviewer` (one run per version, done before this).
+
+### Run 20261223-190129 (1.5.0 before its build, live link, `Claude Test`, save `claude_test`, Quark): bury: FAIL (13 checks passed, failed: `earth_on_blade`, `clear_of_cross`), no `[CDR]` error
+
+- Verified by eye (`reports\corpse-dragging-shots\20261223-190129-blade.jpg`, first stroke only): the earth sits inside the blade, size and colour fit, it shows from about 3.9 s and is gone when the flying earth starts. Not yet judged by Expand.
+- `earth_on_blade`: test bug (verified from the runner code): 23 samples against a floor of 25; a sample is taken about every 400 ms, not 250, so 2 s of earth on 5 strokes gives about 25 at most. Floor now 3 per stroke; not run since.
+- `clear_of_cross`: mod bug (verified, check and `...-190129-cross.jpg`): the digger stepped away, the job ended, the NPC turned back and stood right behind the cross, 0.19 m from it, for at least 10 s. Cause of the way back (its path runs through the cross): inference.
+- Three `artefact-identification` files changed during the run (not this session); no link to the two failures seen.
+
+## Run 20261223-234004: burying cut short and save/load (1.5.0, not built)
+
+Profile `Claude Test`, save `claude_test`, Quark, live link. All PASS, no `[CDR]` Lua errors in the game log: `bury_interrupt` 14 checks, `bury_death` 13, `bury_save` 2, `bury_load` 12. Each cut came after the first mound (1 of 5 strokes); the second stalker went on with the same count (18.5-19.0 s after the cut, 0.8 s after the load) and finished: body released, one mound, cross. Not covered: a cut at a later stage, during the pats or the cross, by combat; save mid-stroke after more than one stroke. Ten files of `artefact-identification` and `npc-subtitles` changed during the run (another session). Screenshots `reports\shots-cdr-bury-cut`, not judged.
+
+## Burying review fixed (2026-12-24, 1.5.0, not built)
+
+All 10 findings of `docs\reviews\2026-12-24-burying-review.md` fixed; unit tests cover 1-6 and 8-10 (burn 54, bury 25, fuel 4, helpers 52, 0 failed),
+`mod-check` 0 errors. 7: first a warning in both readmes; then the cross model (`grave1.ogf` of facelessez) was copied to `meshes\dynamics\cdr\cdr_cross.ogf` (Expand 2026-12-24,
+permission granted, credited in the readmes), so the dependency, the file check and the warning are gone. A dev save that already holds a cross keeps the old model path. New fixed values in `cdr_bury`: going on with a grave within camp radius + drop distance + 10 m;
+an NPC that failed waits 120 s; walk limit 25 s + 0.5 s per metre. Not reviewed by `gamma-reviewer` (one run per version). Not run in game.
+
+## Run 20261224-041857: bury, for Expand to judge the look (1.5.0, not built)
+
+Profile `Claude Test`, save `claude_test`, Quark, live link. FAIL: 13 checks passed, failed `cross_set_by_hand`, `line_said`; no `[CDR]` Lua error. `earth_on_blade` passed with the corrected floor (24 samples, 5 strokes).
+
+- Verified (game log): the digger stopped with "it did not reach the head of the grave", so it set no cross by hand and said no line; the cross stood all the same. Why it did not get there: unknown.
+- Clips and stroke sheet, about 2 frames a second: `reports\corpse-dragging-shots\20261224-041857-*`. Not yet judged by Expand.
+
+## Cross motion rebuilt (2026-12-24, offline only)
+
+Expand: the old one looks wrong; the NPC is to take the cross out like a guitar or a gun, set it, sway it a little to feel that it sits tight; no glitch before or after.
+
+- Causes in the old motion (verified in the builder): it began and ended in the weapon stance (`norm_idle_0`), not in the stand of an NPC without a weapon (`norm_torso_0_idle_1`), so feet and hips jumped at both ends;
+  the cross was there from the first frame; hands from below the crossbar at face height; the end of the motion and the time the script cleared it were the same moment.
+- New `cdr_cross_0` (`tools\cdr_build_cross.py`, 12.5 s): right hand behind the hip (0.73 s), the cross grows there from 15 % to full size by 1.17 s while it swings out, left foot steps up, both hands on the edges of the post (2.1 s),
+  three pushes (2.57, 3.53, 4.43 s), rocked 3.5 degrees away and back, then less and sideways, until 6.8 s, hands off, foot back, head bowed 9.07-11 s, back in the idle pose at 12.47 s; the motion runs 0.67 s longer so that it never ends by itself.
+- Numbers: fastest joint 272 degrees/s, no flip, right wrist within limits, left wrist up to 34 degrees sideways, no missed grip. Arms solved with `tools\grip_fit\8_cross_arms.py`; pictures `tools\cdr_cross_sheet.py`.
+- Script (staged): `show_cross` (appears, grows around the hand), new times, and a log line with distance and facing when the NPC does not reach the head of the grave (run 20261224-041857: cause still unknown).
+
+### Run 20261224-053148 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury PASS, 15 checks, no `[CDR]` Lua error
+
+Expand's yes to install and test (2026-12-24). `gamma-reviewer`: no findings. Offline tests 135 passed.
+- Verified by eye (window shots every 0.3 s, `reports\corpse-dragging-shots\20261224-053148-*`): standing calmly, hand behind the hip, cross out to the front, both hands on the post, pushes, no visible jump when the world cross takes over, bowed head, calm stand, turns and walks away. The rocking is too small for these pictures to judge.
+- Numbers: 0.06 m off its place, facing 0.97 at the start; 7 s from the end of the pats to the start of the motion, the first ~2 s standing or turned away.
+- Not reproduced: the digger that did not reach the head of the grave (run 20261224-041857). One run proves no rate.
+- The suite's `bury_cross` camera now covers the way there and back, `DATA cross way` lines twice a second.
