@@ -57,7 +57,7 @@ local GRIP_LEN_MIN, GRIP_LEN_MAX = 0.15, 0.8 -- m: limits of the collar -> chest
 local FIT = { drop = 0.9, ki = 3, leak_ms = 2000, imax = 0.8, min_r = 0.8 }
 local HEAD_BONE = "bip01_head" -- debug probe only: the head part is counted on its own
 
--- Per body: stalkers use STALKER, mutants their class row, else MUTANT.default; a missing field comes from BODY_DEFAULT.
+-- Per body: stalkers use STALKER, the kikimora LURKER, mutants their class row, else MUTANT.default; a missing field comes from BODY_DEFAULT.
 -- force = share of the pull; limb_tau = limb damping (ms); grip_share = share of the body mass the grip servo lifts the
 -- collar with; hang = scale on the collar -> chest length the chest hangs behind the hand; min_r = the chest stays at
 -- least this far (m) from the NPC's vertical axis (keeps it out of its legs).
@@ -95,9 +95,13 @@ local MUTANT = {
 	-- bloodsucker, ragdoll mass 92: at 0.5 snagged 2 of 3 (session 8), 1 of 15 (session 10), the body shaking in place
 	[clsid.bloodsucker_s] = { force = 1, limb_tau = 300, grip_share = 0.5, hang = 0.7 },
 }
+-- Kikimora (lurker): told by its section, its class is the chimera's. The chimera's row with full force: ragdoll mass 322
+-- (snork 180); at 0.5 every drag of two of them snagged (14 of 17, 2 interrupted, 1 body gone; player log on 2.0.0, 2026-12-25).
+local LURKER = { force = 1, limb_tau = 300, grip_share = 0.5, hang = 0.7, fit = false }
 do
 	local function fill(row) for k, v in pairs(BODY_DEFAULT) do if row[k] == nil then row[k] = v end end end
 	fill(STALKER)
+	fill(LURKER)
 	for _, row in pairs(MUTANT) do fill(row) end
 end
 
@@ -624,7 +628,7 @@ function start(npc, body, x, y, z, partner, feet)
 	local cls = body:clsid()
 	local legs = partner and feet and TEAM_LEGS[cls] and true or false
 	if partner and not legs then reset() return false, "no legs to hold" end
-	local row = legs and TEAM_LEGS[cls] or IsMonster(body) and (MUTANT[cls] or MUTANT.default) or STALKER
+	local row = legs and TEAM_LEGS[cls] or IsMonster(body) and (held_section:find("lurker", 1, true) and LURKER or MUTANT[cls] or MUTANT.default) or STALKER
 	force_scale, limb_tau, grip_share, chest_min_r, chest_share = row.force, row.limb_tau, row.grip_share, row.min_r, row.chest
 	grip_max = row.grip_max
 	G.break_dist = row.break_dist

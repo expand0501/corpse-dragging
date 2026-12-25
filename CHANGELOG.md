@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1
+
+Update of 2.0.0; there is no 3.0.0.
+
+- NPCs pull a dead kikimora twice as hard, as hard as a snork. Before, it could stay where it lay while the NPC walked off without it, again and again (player report with a log). In automatic game runs the kikimora was dragged away every time; the player's own spot, a railway, could not be reproduced.
+
 ## 2.0.0
 
 First release since 1.2.3: it also contains the unreleased 1.3.0 to 1.5.0, listed below. NPCs now bury neutral and friendly stalkers; enemies and mutants are still burned, with new flames, burnt ground and sounds of its own. Changes since 1.5.0:

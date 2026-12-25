@@ -2162,3 +2162,23 @@ Run 20261225-105910, 1.5.0 in `src` (live link), profile `Claude Test`, save `cl
 
 - Same setup, one launch, 3 min: `burn_mutants` PASS 7, no Lua error naming our scripts. By eye: flames at the boar's snout, head and shoulder in every side view; from above it is covered from end to end.
 - The near flank is still thinner than the fire above the back: there only small, newborn flames are seen, they grow while they rise (inference from the pictures and the effect's sizes).
+
+## Player report: kikimora snags (2.0.0, 2026-12-25)
+
+- Video: the dragger walks off in the drag pose with an empty hand, the body stays (on a railway). Log of a player (Garbage, two Duty stalkers): `lurker_2_normal` and `lurker_2_weak`, 17 drags in 21 min: 14 snagged, 2 interrupted, 1 body gone; also after a load.
+- Verified: the ragdolls of `lurker.ogf`, `lurker2.ogf`, `lurker3.ogf` (vanilla) are identical (177 is the sum in the file; in game the ragdoll weighs 322, as the chimera's); the class is the chimera's, so the pull was 0.5. The snork (180) had needed 1.
+- Inference: the pull was too weak for rails or rough ground. Not ruled out: the ragdoll the engine rebuilds when Immersive Skinning hides the eyes.
+- 3.0.1 (called 2.0.1 until its release): `LURKER` row, force 1, the rest as the chimera's. Not run in game.
+
+## Run 20261226-024724: 2.0.1, kikimora at full force
+
+- `Claude Test`, `claude_test`, Quark, live link, one launch, 8 min: `mutant_lurker` PASS 7, `mutant_lurker_eyes` PASS 8, `mutant_snork_rail` PASS 7, `mutant_chimera` PASS 7, `mutant_lurker_rail` UNCLEAR (test fault: grabbed before the rail lay there). No Lua error naming our scripts.
+- Eyes hidden: the ragdoll keeps 25 parts and mass 322, the seen body and its physics both moved 11.36 m. So hiding the eyes alone does not stop the drag.
+- Held part's distance from its pull point (median / max; snag limit 3.5 m), same mass 322: kikimora at force 1 0.34 / 1.52 and 0.31 / 0.38, chimera at 0.5 0.67 / 2.60. Hand to collar 0.47-0.48 against 0.79. Jitter 0.19-0.20 against 0.17 m/s. No body part inside the NPC after the first seconds.
+- Not proven: the player's snag was never reproduced; a rail or rough ground is untested (the snork may have gone round the short rail).
+
+## Run 20261226-025922: 2.0.1, the rail scenarios reworked
+
+- Same setup, one launch, 4 min. `mutant_lurker_rail` PASS 8: the chest crossed the rail's line 1.16 m from its middle (the rail reaches 2.88 m), 12.2 m moved, held part 0.34 / 0.71 m behind (median / max).
+- `mutant_snork_rail` FAIL `over_the_rail`: the pair went round the rail's end (4.83 m from the middle) and delivered the body; no snag. Test fault, not the mod's: no control value.
+- Not shown: that the boards are solid and stand 15 cm high (no pictures, no height logged; the drag shows no jolt), and that the old force 0.5 fails there.
