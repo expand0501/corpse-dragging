@@ -1,4 +1,4 @@
-Corpse Dragging 1.5.0 by Expand
+Corpse Dragging 2.0.0 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -33,7 +33,7 @@ Rules, short:
 Burying (MCM, on by default; off = everybody is burned):
   - Neutral and friendly stalkers are buried, seen from the faction of the NPC that does the work, not from yours. Enemies,
     zombified stalkers and mutants are burned.
-  - The NPC digs beside the body for about 40 s (MCM) and throws the earth on it until a mound covers it. The body and
+  - The NPC digs beside the body for about 65 s (MCM) and throws the earth on it until a mound covers it. The body and
     everything on it are gone then, so loot what you want first. A cross with a gas mask is set on the grave.
     The grave stays 30 minutes (MCM).
   - No soft ground outside the camp: the body is only dragged out. An interrupted grave is finished later by another NPC of the camp.

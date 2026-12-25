@@ -33,7 +33,7 @@ local function world(o)
 			log = function() end,
 			warn = function(fmt, ...) w.warned[#w.warned + 1] = string.format(fmt, ...) end,
 			bone_id = function(b, name) return b.bones and b.bones[name] and 1 or nil end,
-			BODY_TYPES = { { key = "stalker" }, { key = "dog", cls = { "dog_s" }, ash = "cdr_ash_dog" }, { key = "burer", cls = { "burer_s" } } },
+			BODY_TYPES = { { key = "stalker" }, { key = "dog", cls = { "dog_s" }, ash = "cdr_ash_dog" }, { key = "burer", cls = { "burer_s" } }, { key = "boar", cls = { "boar_s" }, ash = "cdr_ash_hoof" } },
 		},
 		cdr_sound = { play = function(_, kind, p) w.played = w.played or {} w.played[#w.played + 1] = kind w.play_at = p end, fall = function(b, m) w.fell = m end },
 		cdr_bodies = {
@@ -77,7 +77,7 @@ local function world(o)
 			function ray:get_distance() return self.d end
 			return ray
 		end,
-		clsid = { script_stalker = 1, script_actor = 2, dog_s = 10, burer_s = 11 },
+		clsid = { script_stalker = 1, script_actor = 2, dog_s = 10, burer_s = 11, boar_s = 13 },
 		time_global = function() return w.now end,
 		alife_object = function(id) return w.objects[id] end,
 		alife_create = function(sec, pos, lv) local se = new_se(sec) se.pos, se.lv = pos, lv return se end,
@@ -142,13 +142,8 @@ local function body(w, monster, x)
 	w.online[se.id], w.known[se.id] = b, true
 	function b:level_vertex_id() return 5 end
 	function b:clsid() return b.cls or 10 end
-	b.flames, b.hidden = {}, {} -- bone -> effect started on it; bones that are not visible
+	b.hidden = {} -- bones that are not visible
 	function b:bone_visible(bone) return not self.hidden[bone] end
-	function b:start_particles(name, bone)
-		T.ok(self.bones and self.bones[bone] ~= nil, "engine assert: no bone " .. bone)
-		T.ok(not self.hidden[bone], "hidden bone " .. bone)
-		self.flames[bone] = name
-	end
 	b.parts, b.set, b.sets = { { shader = "models\\model_pn", texture = "act\\some_jacket" } }, {}, 0
 	function b:get_default_shaders() return self.parts end
 	function b:set_shader(i, sh, tex) self.set[i] = { sh, tex } self.sets = self.sets + 1 end
@@ -672,39 +667,49 @@ T.test("a body turned to ash is never lit again while its object is still there"
 	T.ok(w.burn.start(b2) ~= nil)
 end)
 
--- Expand 2026-12-22: the flames hang on the bones, as the engine burns anybody; nothing of the mod moves or stops them
-T.test("flames: one more bone each check, only bones the model has, asked for again every check, never on a hidden bone (mutants)", function()
+-- 1.5.1, Expand's picture of a boar, 2026-12-25: mutants burned from inside, the near half of the body hid the flames
+T.test("flames of a mutant: one more each check, around the body, farther out and lower on a thick one, the next bone when spine2 is missing", function()
 	local w = world()
-	local b = body(w, true)
-	b.bones = { bip01_spine = 0, bip01_head = -0.5, bip01_l_calf = 0.9, bip01_r_calf = 0.95 }
-	b.hidden = { bip01_head = true }
-	local n = w.burn.start(b)
-	T.eq(select(4, w.burn.get_fire(n)), 1)
-	T.eq(b.flames.bip01_spine, "cdr\\cdr_body_fire")
-	tick(w, 1)
-	T.eq(select(4, w.burn.get_fire(n)), 2)
-	T.eq(b.flames.bip01_head, nil)
-	for _ = 1, 5 do tick(w, 1) end
-	T.eq(select(4, w.burn.get_fire(n)), 4)
-	T.eq(b.flames.bip01_l_calf, "cdr\\cdr_body_fire")
-	T.eq(b.flames.bip01_r_calf, "cdr\\cdr_body_fire")
-	b.flames = {} -- it was offline: the engine dropped them
-	tick(w, 1)
-	T.eq(b.flames.bip01_spine, "cdr\\cdr_body_fire")
-	T.eq(b.flames.bip01_l_calf, "cdr\\cdr_body_fire")
-	tick(w, 60)
-	T.eq(select(4, w.burn.get_fire(n)), 0)
-	b.flames = {}
-	tick(w, 1)
-	T.eq(next(b.flames), nil) -- ash: not asked for any more
+	local function seen_on(cls, at, hidden)
+		local b = body(w, true)
+		b.cls, b.bones, b.hidden = cls, at, hidden or { bip01_head = true }
+		b.bone_position = function(_, name)
+			local p, v = at[name] or { 0, 0 }, vec(0, 2, 0)
+			v.x, v.z, v.h = p[1], p[2], 0
+			return v
+		end
+		local from = #w.particles
+		local n = w.burn.start(b)
+		T.eq(select(4, w.burn.get_fire(n)), 1)
+		tick(w, 1)
+		T.eq(select(4, w.burn.get_fire(n)), 2)
+		for _ = 1, 8 do tick(w, 1) end
+		local seen = {}
+		for i = from + 1, #w.particles do
+			local p = w.particles[i]
+			if p.name:find("cdr_body_fire", 1, true) and p.on then seen[#seen + 1] = string.format("%s %.2f/%.2f/%.2f", p.name:match("fire(.*)$"), p.at.x, p.at.y, p.at.z) end
+		end
+		table.sort(seen)
+		return table.concat(seen, " ")
+	end
+	T.eq(seen_on(13, { bip01_pelvis = { 0, 0 }, bip01_head = { 0, 0.7 }, bip01_spine = { 0, 0.1 }, bip01_spine1 = { 0, 0.4 } }),
+		"_l -0.52/1.84/0.00 _l -0.52/1.84/0.40 _l 0.00/2.00/0.10 _l 0.52/1.84/0.00 _l 0.52/1.84/0.40")
+	-- 1.5.1, run 20261225-211602: the shoulder and head of a boar stayed nearly bare; the flesh has neither spine1 nor spine2
+	T.eq(seen_on(13, { bip01_pelvis = { 0, 0 }, bip01_head = { 0, 0.7 }, snout = { 0, 1.1 } }, {}),
+		"_l -0.52/1.84/0.00 _l -0.52/1.84/0.70 _l 0.00/2.00/0.70 _l 0.00/2.00/1.10 _l 0.52/1.84/0.00 _l 0.52/1.84/0.70")
+	-- a thin body gets no more of them
+	T.eq(seen_on(11, { hip = { 0, 0 }, head = { 0, 0.7 } }, {}), " -0.32/2.00/0.00  0.00/2.00/0.70  0.32/2.00/0.00")
+	-- a skeleton of its own (hip to head_boss is its length, here along z)
+	T.eq(seen_on(11, { hip = { 0, 0 }, spine = { 0, 0.2 }, spine_1 = { 0, 0.4 }, head_boss = { 0, 0.9 } }),
+		" -0.32/2.00/0.00  -0.32/2.00/0.40  0.00/2.00/0.20  0.00/2.00/0.90  0.32/2.00/0.00  0.32/2.00/0.40")
 end)
 
 -- 1.5.0, run 20261225-120151: stalker models have no [particle_bones], the engine put all flames on the hips as one
 T.test("flames of a stalker: own effects on every body part, moved with it, out when it is offline or ash", function()
 	local w = world()
 	local b, id = body(w)
-	b.bones = { bip01_spine = 0, bip01_head = -0.5, bip01_l_calf = 0.9, bip01_r_calf = 0.95 }
-	b.hidden = { bip01_r_calf = true }
+	b.bones = { bip01_spine = 0, bip01_head = -0.5, bip01_l_foot = 0.9, bip01_r_foot = 0.95 }
+	b.hidden = { bip01_r_foot = true }
 	w.burn.start(b)
 	local function lit()
 		local n, at = 0, {}
@@ -720,7 +725,6 @@ T.test("flames of a stalker: own effects on every body part, moved with it, out 
 	end
 	T.eq(lit(), 1)
 	for _ = 1, 10 do tick(w, 1) end
-	T.eq(next(b.flames), nil) -- not the engine's
 	local n, at = lit()
 	T.eq(n, 3)
 	T.near(at[1], 0.5, 1e-6)
@@ -742,6 +746,27 @@ T.test("flames of a stalker: own effects on every body part, moved with it, out 
 	T.eq(lit(), 0)
 end)
 
+-- 1.5.1, Expand's picture 2026-12-25: the flames stood in the body, which hid them from the side of the player
+T.test("flames of a stalker stand on both sides of the body, a limb's flame away from the other limb", function()
+	local w = world()
+	local b = body(w)
+	local at = { bip01_pelvis = { 0, 0 }, bip01_head = { 0, 0.7 }, bip01_spine2 = { 0, 0.4 }, bip01_l_calf = { -0.1, -0.5 }, bip01_r_calf = { 0.1, -0.5 } }
+	b.bones = at
+	b.bone_position = function(_, name)
+		local p, v = at[name] or { 0, 0 }, vec(0, 2, 0)
+		v.x, v.z, v.h = p[1], p[2], 0 -- lies along z
+		return v
+	end
+	w.burn.start(b)
+	for _ = 1, 14 do tick(w, 1) end
+	local seen = {}
+	for _, p in ipairs(w.particles) do
+		if p.name == "cdr\\cdr_body_fire" and p.on then seen[#seen + 1] = string.format("%.2f/%.2f", p.at.x, p.at.z) end
+	end
+	table.sort(seen)
+	T.eq(table.concat(seen, " "), "-0.32/0.00 -0.32/0.40 -0.42/-0.50 0.00/0.70 0.32/0.00 0.32/0.40 0.42/-0.50")
+end)
+
 T.test("flames: none on a living creature that got the body's id", function()
 	local w = world()
 	local b, id = body(w)
@@ -749,9 +774,11 @@ T.test("flames: none on a living creature that got the body's id", function()
 	w.burn.start(b)
 	local other = body(w)
 	other.bones, other.dead = { bip01_spine = 0 }, false
+	local lit = #w.particles
 	w.online[id] = other
 	tick(w, 1)
-	T.eq(next(other.flames), nil)
+	T.eq(#w.particles, lit)
+	for _, p in ipairs(w.particles) do T.ok(p.name ~= "cdr\\cdr_body_fire" or not p.on, "a flame burns on it") end
 end)
 
 T.test("the fire follows a body that moved more than 0.5 m once it lies still, not with a stalker there; the old zone goes", function()

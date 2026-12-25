@@ -90,5 +90,5 @@ speed = 32.000000
 tex_size = 0.250000, 0.250000
 
 [sprite]
-shader = particles\alpha_add
+shader = cdr_flame
 texture = cdr\cdr_flame

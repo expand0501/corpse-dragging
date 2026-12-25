@@ -1,0 +1,268 @@
+-- Corpse Dragging by Expand: what an NPC says at a grave.
+-- The same file name holds other words in every voice, so each voice has its own list, picked by ear and by text (Expand, 2026-12-25; the words:
+-- docs\grave-lines.md). Voice mods replace recordings under the same name: a file of another length is another line and is never played.
+-- A voice that is not listed, or has none of its recordings, stays silent: the NPC only bows its head.
+
+local IDLE, LOOT = "states\\idle\\idle_", "states\\loot\\loot_"
+local THANX, RELAX = "help\\wounded_thanx\\thanx_", "fight\\post_combat_wait\\relax_"
+
+-- voice -> entries, one per grave; an entry = recordings { file name without its number, number, length in ms }, said one after another
+local LINES = {
+	bandit_1 = {
+		{ { RELAX, 1, 3516 } },
+		{ { LOOT .. "bad_", 2, 4330 } },
+		{ { IDLE, 12, 6992 } },
+		{ { IDLE, 15, 7571 } },
+	},
+	bandit_2 = {
+		{ { RELAX, 1, 3541 } },
+		{ { LOOT .. "bad_", 2, 4775 } },
+		{ { IDLE, 13, 6101 } },
+	},
+	bandit_3 = {
+		{ { RELAX, 1, 3516 } },
+		{ { LOOT .. "bad_", 2, 4330 } },
+		{ { IDLE, 12, 6992 } },
+		{ { IDLE, 15, 7571 } },
+	},
+	bandit_4 = {
+		{ { RELAX, 1, 3541 } },
+		{ { LOOT .. "bad_", 2, 4775 } },
+		{ { IDLE, 13, 6101 } },
+	},
+	build_1 = {
+		{ { LOOT .. "begin_", 1, 1152 } },
+		{ { LOOT .. "begin_", 2, 1667 } },
+		{ { LOOT .. "bad_", 1, 2116 } },
+		{ { LOOT .. "bad_", 2, 1335 } },
+		{ { LOOT .. "bad_", 4, 795 } },
+		{ { LOOT .. "bad_", 5, 1475 } },
+		{ { LOOT .. "bad_", 6, 1881 } },
+	},
+	build_3 = {
+		{ { LOOT .. "begin_", 1, 1152 } },
+		{ { LOOT .. "begin_", 2, 1667 } },
+		{ { LOOT .. "bad_", 1, 2116 } },
+		{ { LOOT .. "bad_", 2, 1335 } },
+		{ { LOOT .. "bad_", 4, 795 } },
+		{ { LOOT .. "bad_", 5, 1475 } },
+		{ { LOOT .. "bad_", 6, 1881 } },
+	},
+	csky_1 = {
+		{ { IDLE, 3, 12532 } },
+		{ { IDLE, 9, 10062 } },
+		{ { IDLE, 13, 8548 } },
+		{ { IDLE, 15, 9324 } },
+	},
+	csky_3 = {
+		{ { IDLE, 3, 12532 } },
+		{ { IDLE, 9, 10062 } },
+		{ { IDLE, 13, 8548 } },
+		{ { IDLE, 15, 9324 } },
+	},
+	dolg_1 = {
+		{ { IDLE, 3, 7541 } },
+		{ { IDLE, 9, 8204 } },
+		{ { IDLE, 11, 5309 } },
+		{ { IDLE, 13, 5084 } },
+		{ { IDLE, 17, 12691 } },
+	},
+	dolg_3 = {
+		{ { IDLE, 3, 7551 } },
+		{ { IDLE, 9, 8214 } },
+		{ { IDLE, 11, 5319 } },
+		{ { IDLE, 13, 5094 } },
+		{ { IDLE, 17, 12701 } },
+		{ { LOOT .. "bad_", 2, 2353 } },
+	},
+	ecolog_1 = {
+		{ { IDLE, 2, 6384 } },
+		{ { IDLE, 7, 6813 } },
+		{ { IDLE, 15, 7625 } },
+	},
+	ecolog_3 = {
+		{ { IDLE, 2, 6384 } },
+		{ { IDLE, 7, 6742 } },
+		{ { IDLE, 15, 7667 } },
+	},
+	freedom_1 = {
+		{ { LOOT .. "begin_", 3, 2931 } },
+		{ { IDLE, 9, 5049 } },
+		{ { IDLE, 14, 11003 } },
+		{ { IDLE, 30, 2630 } },
+		{ { LOOT .. "bad_", 3, 2461 } },
+	},
+	freedom_3 = {
+		{ { LOOT .. "begin_", 3, 2941 } },
+		{ { IDLE, 9, 5059 } },
+		{ { IDLE, 14, 11013 } },
+		{ { IDLE, 30, 2514 } },
+		{ { LOOT .. "bad_", 3, 2471 } },
+	},
+	greh_1 = {
+		{ { LOOT .. "bad_", 1, 2116 } },
+		{ { LOOT .. "bad_", 2, 1335 } },
+	},
+	greh_3 = {
+		{ { LOOT .. "begin_", 1, 1152 } },
+		{ { LOOT .. "begin_", 2, 1667 } },
+		{ { LOOT .. "bad_", 1, 2116 } },
+		{ { LOOT .. "bad_", 2, 1335 } },
+		{ { LOOT .. "bad_", 4, 795 } },
+		{ { LOOT .. "bad_", 5, 1475 } },
+		{ { LOOT .. "bad_", 6, 1881 } },
+	},
+	killer_1 = {
+		{ { IDLE, 11, 16685 } },
+	},
+	killer_2 = {
+		{ { RELAX, 3, 2429 } },
+		{ { RELAX, 4, 2690 } },
+	},
+	killer_3 = {
+		{ { IDLE, 11, 16695 } },
+		{ { LOOT .. "bad_", 1, 2566 } },
+		{ { LOOT .. "bad_", 3, 2655 } },
+	},
+	killer_8 = {
+		{ { IDLE, 7, 5407 } },
+	},
+	military_1 = {
+		{ { IDLE, 1, 3457 } },
+		{ { IDLE, 12, 4171 } },
+		{ { IDLE, 20, 14806 } },
+	},
+	military_3 = {
+		{ { IDLE, 1, 3467 } },
+		{ { IDLE, 12, 4181 } },
+		{ { IDLE, 20, 14806 } },
+	},
+	monolith_3 = {
+		{ { LOOT .. "begin_", 3, 3267 } },
+		{ { IDLE, 3, 2536 } },
+		{ { IDLE, 11, 4292 } },
+		{ { IDLE, 16, 5057 } },
+	},
+	stalker_1 = {
+		{ { LOOT .. "bad_", 3, 3620 } },
+		{ { IDLE, 7, 8946 } },
+		{ { IDLE, 12, 3378 } },
+		{ { IDLE, 15, 3626 } },
+		{ { IDLE, 16, 7462 } },
+		{ { IDLE, 20, 2011 } },
+	},
+	stalker_2 = {
+		{ { THANX, 2, 3324 } },
+		{ { IDLE, 24, 2642 }, { IDLE, 28, 2703 }, { IDLE, 29, 1321 } },
+		{ { LOOT .. "bad_", 3, 3520 } },
+		{ { IDLE, 8, 8505 } },
+		{ { IDLE, 13, 6226 } },
+		{ { IDLE, 15, 4680 } },
+		{ { IDLE, 17, 8417 } },
+	},
+	stalker_3 = {
+		{ { LOOT .. "bad_", 3, 3620 } },
+		{ { IDLE, 7, 8946 } },
+		{ { IDLE, 12, 3378 } },
+		{ { IDLE, 15, 3626 } },
+		{ { IDLE, 16, 7462 } },
+		{ { IDLE, 20, 2011 } },
+	},
+	stalker_4 = {
+		{ { THANX, 2, 3334 } },
+		{ { IDLE, 24, 2652 }, { IDLE, 28, 2713 }, { IDLE, 29, 1331 } },
+		{ { LOOT .. "bad_", 3, 3530 } },
+		{ { IDLE, 8, 8515 } },
+		{ { IDLE, 13, 6236 } },
+		{ { IDLE, 15, 4690 } },
+		{ { IDLE, 17, 8427 } },
+	},
+	woman = {
+		{ { IDLE, 2, 3880 } },
+		{ { IDLE, 12, 2520 } },
+		{ { IDLE, 14, 1071 } },
+	},
+}
+local LENGTH_TOL = 60    -- ms, as NPC Subtitles compares them
+local FILES = 64         -- numbers 0-63 per name, as xr_sound asks for them
+local SOUND_ID = 7815001 -- our key in the NPC's sound player, there only while a line is started; xr_sound counts from 1
+local PRIORITY, MASK = 2, 1 -- as the idle talk of xr_sound; a cry of pain (priority 1) still cuts the line off
+local GAP_MS = 400       -- between the recordings of one entry
+
+local waiting = {} -- npc id -> { entry, i = next recording, at = time_global() }
+
+-- The engine numbers the files of one name by what exists: the bare name, then 0, 1, 2 ... Returns the place of `number` (from 1) and how many there are.
+local function place_of(base, number)
+	local fs, n, at = getFS(), 0, nil
+	if fs:exist("$game_sounds$", base .. ".ogg") then n = 1 end
+	for i = 0, FILES - 1 do
+		if fs:exist("$game_sounds$", base .. i .. ".ogg") then
+			n = n + 1
+			if i == number then at = n end
+		end
+	end
+	return at, n
+end
+
+local function installed(prefix, entry)
+	local fs = getFS()
+	for _, r in ipairs(entry) do
+		local file = prefix .. r[1] .. r[2]
+		if not fs:exist("$game_sounds$", file .. ".ogg") then return false end
+		if math.abs(sound_object(file):length() - r[3]) > LENGTH_TOL then return false end
+	end
+	return true
+end
+
+-- Through the NPC's own sound player: the lips move, and the engine reports the line (on_phrase_callback), which NPC Subtitles shows.
+local function speak(npc, prefix, r)
+	local at, n = place_of(prefix .. r[1], r[2])
+	if not at then return false end
+	local got = npc:add_sound(r[1], FILES, snd_type.talk, PRIORITY, MASK, SOUND_ID) -- the engine puts the voice's folder in front
+	if got == 0 then return false end
+	if got == n then -- another count: the place would be another line
+		npc:set_sound_mask(-1) -- ends its idle talk, which would keep the line out (as sound_theme does)
+		npc:set_sound_mask(0)
+		npc:play_sound(SOUND_ID, 0, 0, 0, 0, at - 1)
+	end
+	npc:remove_sound(SOUND_ID) -- the started line plays on
+	return got == n
+end
+
+-- Says one entry. Returns false when the voice has none that is installed.
+function say(npc)
+	local prefix = npc:sound_prefix()
+	local voice = prefix and prefix:lower():match("human\\([^\\]+)\\$")
+	local have = {}
+	for _, entry in ipairs(voice and LINES[voice] or {}) do
+		if installed(prefix, entry) then have[#have + 1] = entry end
+	end
+	local entry = have[1] and have[math.random(#have)]
+	if not (entry and speak(npc, prefix, entry[1])) then
+		cdr_settings.log("%s (%d) says nothing at the grave: voice %s, %d lines installed", npc:name(), npc:id(), tostring(voice), #have)
+		return false
+	end
+	if entry[2] then waiting[npc:id()] = { entry = entry, i = 2, at = time_global() + entry[1][3] + GAP_MS } end
+	cdr_settings.log("%s (%d) says a line at the grave: %s%s%d", npc:name(), npc:id(), prefix, entry[1][1], entry[1][2])
+	return true
+end
+
+-- From cdr_bury's check (once a second): the next recording of an entry.
+function step(now)
+	for id, w in pairs(waiting) do
+		if now >= w.at then
+			local npc, r = level.object_by_id(id), w.entry[w.i]
+			w.i, w.at = w.i + 1, now + r[3] + GAP_MS
+			if not (npc and npc:alive() and not npc:best_enemy() and speak(npc, npc:sound_prefix(), r)) or not w.entry[w.i] then waiting[id] = nil end
+		end
+	end
+end
+
+-- The engine itself silences an NPC that dies.
+function forget(id)
+	waiting[id] = nil
+end
+
+function reset()
+	waiting = {}
+end

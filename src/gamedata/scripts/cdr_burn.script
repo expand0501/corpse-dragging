@@ -29,18 +29,29 @@ local SLOPE_MAX = 0.6 -- rise per m (31 deg): a pile never tilts more
 local sqrt, cos, sin, tan, atan = math.sqrt, math.cos, math.sin, math.tan, math.atan
 local abs, max, min, floor, ceil, log = math.abs, math.max, math.min, math.floor, math.ceil, math.log
 local SMOKE = "cdr\\cdr_smoke" -- own steady plume (tools\cdr_smoke_particle.py); the vanilla car smoke emits in bursts: 22 particles at most
--- The flames hang on the bones of the body, as the engine burns anybody (entity_alive.cpp StartFireParticles): game_object:start_particles
--- moves a flame with its bone every frame. The first one starts on the back, then one more bone per check. Only the bones of the model's own
--- [particle_bones] list carry a flame (configs\models\capture\*.ltx); any other bone gives it to its nearest listed parent, which burns once.
 local FLAME = "cdr\\cdr_body_fire" -- the flames of Particles Cinematic VFX without its smoke and time limit (tools\cdr_flame_particle.py)
 local FLAME_SIZE = { [ASH_TINY] = "_s", cdr_ash_hoof = "_l", cdr_ash_chimera = "_l", cdr_ash_gigant = "_l" } -- by ash pile; every other: a man's
-local FLAME_BONES = { "bip01_spine", "bip01_spine1", "bip01_pelvis", "bip01_head", "bip01_l_thigh", "bip01_r_thigh", "bip01_l_upperarm", "bip01_r_upperarm",
-	"bip01_l_forearm", "bip01_r_forearm", "bip01_l_calf", "bip01_r_calf",
-	"spine", "spine_1", "chest", "hip", "head", "head_boss" } -- the last row: burer, chimera, pseudogiant
--- Stalker models have no such list (all but a few, vanilla and remodels, read 2026-12-25): the engine would put one single flame on their hips.
--- Their flames are effects of our own at these bones, moved with the body once per check: they trail behind a body that is moved while it burns.
-local MAN_BONES = { "bip01_spine", "bip01_spine2", "bip01_head", "bip01_l_thigh", "bip01_r_thigh", "bip01_l_forearm", "bip01_r_forearm",
-	"bip01_l_calf", "bip01_r_calf" }
+-- Effects of our own at these bones, moved with the body once per check: they trail behind a body that is moved while it burns. (The engine's own
+-- way, start_particles, puts them on the bones the model lists: none on stalkers, and always inside the body.) One more is lit per check.
+-- The flames stand around the body, not in it: seen from any side the near ones hide it (in the body, it hid them; Expand's pictures, 2026-12-25).
+-- { bone, side, other, alt }: side 1 / -1 = to that side of the body's long axis (SIDE); with `other`: a limb, away from the other one, wherever the
+-- two lie; alt = the bone instead when the model lacks the first; thick: only on bodies with the big flames, whose shoulder and head
+-- stayed nearly bare (boar, run 20261225-211602). Bones a model does not have are left out; the last rows: burer, chimera, pseudogiant.
+local FLAMES = {
+	{ "bip01_spine", 0 }, { "bip01_spine2", 1, alt = "bip01_spine1" }, { "bip01_spine2", -1, alt = "bip01_spine1" },
+	{ "bip01_pelvis", 1 }, { "bip01_pelvis", -1 }, { "bip01_head", 0 },
+	{ "bip01_head", 1, thick = true }, { "bip01_head", -1, thick = true }, { "snout", 0, thick = true }, -- the flesh has no spine1 or spine2
+	{ "bip01_l_calf", 1, "bip01_r_calf" }, { "bip01_r_calf", 1, "bip01_l_calf" }, { "bip01_l_foot", 0 }, { "bip01_r_foot", 0 },
+	{ "bip01_l_forearm", 0 }, { "bip01_r_forearm", 0 },
+	{ "spine", 0 }, { "chest", 1, alt = "spine_1" }, { "chest", -1, alt = "spine_1" }, { "hip", 1 }, { "hip", -1 }, { "head", 0 }, { "head_boss", 0 },
+	{ "neck_r", 1, thick = true }, { "neck_r", -1, thick = true }, { "head", 1, thick = true }, { "head", -1, thick = true }, -- chimera, pseudogiant
+	{ "left_foot", 0 }, { "right_foot", 0 }, { "left_forearm", 0 }, { "right_forearm", 0 },
+	{ "l_foot", 0 }, { "r_foot", 0 }, { "hand_l", 0 }, { "hand_r", 0 },
+}
+local LONG_AXIS = { { "bip01_pelvis", "bip01_head" }, { "hip", "head_boss" }, { "hip", "head" } } -- body_yaw; the last two: burer, chimera, pseudogiant
+local MAN_SIDE = 0.32 -- m from the middle: outside a torso (about 0.2 m to each side)
+local SIDE = { [ASH_TINY] = 0.12, cdr_ash_dog = 0.26, cdr_ash_sucker = 0.36, cdr_ash_hoof = 0.52, cdr_ash_chimera = 0.52, cdr_ash_gigant = 0.75 } -- by ash pile
+local SIDE_DROP = 0.8 -- a flame beside a thicker body stands lower than its bone: m per m that it is farther out than a man's
 local FLAME_STEP = 0.03 -- m: a flame is moved when its bone lies this far from it
 local MOVED = 0.5   -- m: the body lies this far from its fire (lit while it still fell, an explosion): the fire zone is placed anew
 local AT_REST = 0.05 -- m between two checks
@@ -94,7 +105,7 @@ local STAGE_BURN, STAGE_ASH = 1, 2
 local fires      -- saved: fire number -> { body, zone, grass (zone), ash, ash_sec, stage, t0 (CTime table), burn_s, ash_s (game s), x, y, z, r (radius), gy (ground y), yaw, pitch, roll }
 local by_body    -- body id -> fire number, while it burns
 local live       -- fire number -> { t0 = CTime, here = on the player's level, smoke = particles_object, light = script_light,
-                 -- flames = names of the bones that burn, bone_i = last bone tried, fx = bone name -> { p = particles_object, x, y, z } (stalkers),
+                 -- flames = entries of FLAMES that burn, bone_i = last one tried, fx = entry -> { p = particles_object, x, y, z },
                  -- zname = the zone's name for the restrictions, bx, by, bz = where the body lay at the last check,
                  -- scan_ms = when it looks for bodies to spread to, held = the player has its body open past the burning time,
                  -- ground = the layers of burnt ground (particles_object), smallest first, warned = their effect is missing (logged once),
@@ -179,7 +190,7 @@ local function start_light(n, f)
 	l.light = lt
 end
 
--- Our own flames (stalkers) go out: the body is ash, gone or offline.
+-- The flames go out: the body is ash, gone or offline.
 local function stop_flames(l)
 	for _, e in pairs(l.fx or {}) do
 		if e.p:playing() then e.p:stop() end
@@ -187,45 +198,58 @@ local function stop_flames(l)
 	l.fx = nil
 end
 
-local function place_flames(l, body, name)
+local function flame_bone(body, m)
+	return cdr_settings.bone_id(body, m[1]) and m[1] or m.alt and cdr_settings.bone_id(body, m.alt) and m.alt
+end
+
+-- Where a flame of FLAMES stands, nil when its bone is hidden (a gore mod took it off). sx, sz = the direction across the body.
+local function flame_point(body, m, sx, sz, dist)
+	local bone, side, other = flame_bone(body, m), m[2], m[3]
+	if not bone or not body:bone_visible(bone) then return end
+	local p = body:bone_position(bone)
+	local x, y, z = p.x, p.y, p.z
+	if side == 0 then return x, y, z end
+	if other and cdr_settings.bone_id(body, other) then
+		local o = body:bone_position(other)
+		if (x - o.x) * sx + (z - o.z) * sz < 0 then side = -side end
+	end
+	return x + sx * side * dist, y - max(0, dist - MAN_SIDE) * SIDE_DROP, z + sz * side * dist
+end
+
+local function place_flames(f, l, body)
 	local fx = l.fx or {}
 	l.fx = fx
-	for _, bone in ipairs(l.flames) do
-		local e = fx[bone]
-		local at = body:bone_visible(bone) and body:bone_position(bone) -- hidden: a gore mod took it off
-		if not at then
+	local h = body_yaw(body)
+	local sx, sz = cos(h), sin(h)
+	local name, dist = FLAME .. (FLAME_SIZE[f.ash_sec] or ""), SIDE[f.ash_sec] or MAN_SIDE
+	for _, m in ipairs(l.flames) do
+		local e = fx[m]
+		local x, y, z = flame_point(body, m, sx, sz, dist)
+		if not x then
 			if e and e.p:playing() then e.p:stop() end
-			fx[bone] = nil
+			fx[m] = nil
 		elseif not e or not e.p:playing() then
 			local p = e and e.p or particles_object(name)
 			if p then
 				p:set_direction(vector():set(0, 1, 0)) -- the effect's up is its z, as start_particles turns it
-				p:play_at_pos(vector():set(at.x, at.y, at.z))
-				fx[bone] = { p = p, x = at.x, y = at.y, z = at.z }
+				p:play_at_pos(vector():set(x, y, z))
+				fx[m] = { p = p, x = x, y = y, z = z }
 			end
-		elseif (at.x - e.x) ^ 2 + (at.y - e.y) ^ 2 + (at.z - e.z) ^ 2 > FLAME_STEP * FLAME_STEP then
-			e.x, e.y, e.z = at.x, at.y, at.z
-			e.p:move_to(vector():set(at.x, at.y, at.z), vector())
+		elseif (x - e.x) ^ 2 + (y - e.y) ^ 2 + (z - e.z) ^ 2 > FLAME_STEP * FLAME_STEP then
+			e.x, e.y, e.z = x, y, z
+			e.p:move_to(vector():set(x, y, z), vector())
 		end
 	end
 end
 
--- One more bone burns; the ones that burn already are asked for again (nothing happens while they play): the engine drops the flames of a
--- body that goes offline. Nobody stops them: they end with the body, which is released when it turns to ash. (stop_particles crashes the
--- engine on a bone that is not in the model's list.)
+-- One more flame is lit; the ones that burn already move with the body.
 local function burn_bones(f, l, body)
-	local man = IsStalker(body)
-	local bones = man and MAN_BONES or FLAME_BONES
-	while l.bone_i < #bones do
+	while l.bone_i < #FLAMES do
 		l.bone_i = l.bone_i + 1
-		local bone = bones[l.bone_i]
-		if cdr_settings.bone_id(body, bone) then l.flames[#l.flames + 1] = bone break end
+		local m = FLAMES[l.bone_i]
+		if flame_bone(body, m) and (not m.thick or FLAME_SIZE[f.ash_sec] == "_l") then l.flames[#l.flames + 1] = m break end
 	end
-	local name = FLAME .. (FLAME_SIZE[f.ash_sec] or "")
-	if man then place_flames(l, body, name) return end
-	for _, bone in ipairs(l.flames) do
-		if body:bone_visible(bone) then body:start_particles(name, bone) end -- hidden (a gore mod took it off): the engine logs an error
-	end
+	place_flames(f, l, body)
 end
 
 local function start_flames(n, f)
@@ -846,11 +870,13 @@ tick = function()
 	if next(guarded) then guard_release() end
 end
 
--- Heading of the body's long axis (pelvis to head) for the ash pile; the object's direction when a bone is missing.
+-- Heading of the body's long axis (pelvis to head) for the ash pile and the flames; the object's direction when a bone is missing.
 function body_yaw(body)
-	if cdr_settings.bone_id(body, "bip01_pelvis") and cdr_settings.bone_id(body, "bip01_head") then
-		local d = body:bone_position("bip01_head"):sub(body:bone_position("bip01_pelvis"))
-		if d.x * d.x + d.z * d.z > 0.01 then return d:getH() end
+	for _, b in ipairs(LONG_AXIS) do
+		if cdr_settings.bone_id(body, b[1]) and cdr_settings.bone_id(body, b[2]) then
+			local d = body:bone_position(b[2]):sub(body:bone_position(b[1]))
+			if d.x * d.x + d.z * d.z > 0.01 then return d:getH() end
+		end
 	end
 	return body:direction():getH()
 end
@@ -894,7 +920,7 @@ function lie_on_ground(x, gy, z, h, hx, hz)
 	return mid, pitch, -atan(sx * cos(pitch))
 end
 
--- Tests and debug: the saved record of fire n (read only), whether its smoke plays now, its light is on, how many bones of the body burn.
+-- Tests and debug: the saved record of fire n (read only), whether its smoke plays now, its light is on, how many flames burn on the body.
 function get_fire(n)
 	local l = live[n]
 	return fires[n], l and l.smoke and l.smoke:playing() or false, l and l.light and l.light.enabled or false, l and l.flames and #l.flames or 0

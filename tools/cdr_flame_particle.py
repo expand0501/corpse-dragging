@@ -85,6 +85,7 @@ def build():
         up = dom(4, 6, three(0, 0, s["up"][0] * k), three(0, 0, s["up"][1] * k), three(s["drift"] * k, 0, 0))  # cylinder
         flame = {**both, **up}
         flame.update(dom(3, 0, zero, three(s["s0"] * k, s["s0"] * k, 0), zero))
+        flame["sprite", "shader"] = "cdr_flame"  # shaders\\r3\\cdr_flame.ps: not faded away in front of the body; the glow keeps the soft one
         flame.update({("action_0004", "vec_0001"): three(s["s1"] * k, s["s1"] * k, 0.001), ("_effect", "max_particles"): room(s["rate"]),
                       ("action_0001", "flt_0003"): "%.6f" % s["rate"], ("frame", "frame_count"): GRID * GRID})
         # vec_0000 = scale, vec_0001 = size of targetsize

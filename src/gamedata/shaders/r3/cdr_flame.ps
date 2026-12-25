@@ -1,0 +1,32 @@
+// Corpse Dragging by Expand: flames on a burning body (tools\cdr_flame_particle.py)
+// The game's own particle.ps fades a flame over about 0.9 m in front of any surface, so only the flames behind the body were seen (run
+// 20261225-181700). With a flame's true depth a thick body still hid the ones beside and in it (boar, run 20261225-210011). Here a flame is full
+// in front of a surface and fades out over THROUGH m behind it: it licks over the body from every side. No depth test in cdr_flame.s for that.
+#include "common.h"
+
+#define THROUGH 0.45
+
+#ifndef USE_MSAA
+#define CDR_LOAD(t, p) t.Load(int3(p, 0))
+#else
+#define CDR_LOAD(t, p) t.Load(int2(p), 0)
+#endif
+
+struct p_flame
+{
+	float2	tc		: TEXCOORD0;
+	float2	at		: TEXCOORD1;
+	float4	color	: COLOR;
+	float4	hpos	: SV_Position;
+};
+
+float4 main(p_flame I) : SV_Target
+{
+	float4	c = I.color * s_base.Sample(smp_base, I.tc);
+	float	depth = CDR_LOAD(s_position, I.hpos.xy).z;
+	if (depth > 0.01)	// the sky has no depth
+		c.a *= saturate((depth - I.at.x) / THROUGH + 1);
+	c.a *= I.at.y * I.at.y;
+	clip(c.a - 0.0001);
+	return c;
+}

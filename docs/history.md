@@ -2123,3 +2123,42 @@ Run 20261225-105910, 1.5.0 in `src` (live link), profile `Claude Test`, save `cl
 ## 2026-12-25: 1.5.0 built
 
 - Expand accepted the soot's look (pictures of 14:24) and asked for the zip. Not played by him yet; plain modded exes cannot be tested for now.
+
+## Run 20261225-145633: burying and fire on the built 1.5.0: 9 PASS, 97 checks, 0 FAIL
+
+- 1.5.0 as in the zip (f57aa08, live link), profile `Claude Test`, save `claude_test`, isolated, Quark, one launch, 25 min: `bury` 21, `bury_row` 2, `bury_interrupt` 14, `bury_death` 13, `bury_save` 2, `bury_load` 15, `burn_long` 9, `drag_burn` 14, `throw_dog` 7. No Lua error naming the mod.
+- Graves of `bury_row` 3.18 m apart (2.1 m in run 20261224-174202).
+- 28 files of other work (none of this mod) changed during the run.
+- **Bug found by Expand: wrong line at the grave.** The digger (`stalker_1`) said `idle_24` = "Центр Зоны ... Артефактов кот наплакал". Verified: `LINES` are file numbers picked on `stalker_2`; the same number is another text in most other voices (transcripts of NPC Subtitles). `line_said` only checks that some line was played.
+- No subtitles for it (verified): `play_at_pos` of a `sound_object` is not reported to `on_phrase_callback`, which NPC Subtitles listens to.
+- The fallback theme `tolls` is combat shouting ("Атас, пацаны!"), not mourning. Better Merc Voicelines replaces mercenary recordings under the same names: check the length too.
+- Planned for 1.5.1: lines by their text per voice (`reports\cdr-grave-lines\grave-lines.json`, waits for Expand's choice), silence where a voice has none, played through the NPC's own voice if that can play one exact file (not checked).
+
+## Runs 20261225-180956 and -181700: voices, lips, subtitles, fires of 1.5.1
+
+- `src` of 1.5.1 (live link), profile `Claude Test`, save `claude_test`, isolated, Quark. First run: `bury` PASS 22; Expand closed the game during `voices` (no crash). Second run: `burn_mutants` PASS 7, `drag_burn` PASS 14, `voices` 29 checks passed, 0 FAIL, 2 skipped.
+- Voices: 26 of 28 said an approved line, reported by the engine under the right name. `killer_1`, `killer_3`: "0 lines installed", silent as designed. Better Merc voicelines ships its own `killer_1` `idle_11` (file seen); that it is the cause, and the same for `killer_3`: inference.
+- Entry of three recordings (`stalker_2`, `stalker_4`): 24 at 0 s, 28 at 3.1 s, 29 at 7.2 s, in order.
+- Lips: `jaw_1` against the head moved 6.9-11.0 degrees in every line, 2.5 in 3 s of silence. Subtitles seen in the pictures (`bury` too; a bush hid the digger and most of the cross).
+- **Fire still behind the body** (Expand's picture of the boar; the stalker of `drag_burn` too, although 1.5.1 put flames on both sides). Verified in the source: `particle.ps` multiplies colour and alpha by `Contrast(saturate((distance - 0.1) * 1.3), 2)`, distance = to the surface behind the flame. At 0.3 m that is 13 %, and alpha blending applies it twice: about 2 %. Mutants also still burned from inside.
+- Fix (offline only): `cdr_flame` shader with a 0.12 m fade (compiles with the vanilla and the installed headers, DX10 and MSAA), flames around mutants, farther out and lower on thick ones.
+
+## Run 20261225-210011: second version of the fire
+
+- `src` of 1.5.1 (live link), profile `Claude Test`, save `claude_test`, isolated, Quark, one launch, 5 min: `burn_mutants` PASS 7, `drag_burn` PASS 14. The game loaded `cdr_flame`; no shader error, no Lua error of ours.
+- By eye: the stalker burns over his whole body, seen from the front too. Mutants burn stronger; from above they are covered. From the side the boar's near shoulder and head stay bare, the bloodsucker's near side carries thin flames. So Expand's complaint was only partly fixed.
+- Likely cause (inference; bone positions not logged): on a body that thick the side flames stand inside or just at its surface, where the depth test hides them.
+- Old and new pictures both show a grey-green, washed-out spot where many flames overlap close to the camera. Not looked into.
+- Third version (offline only): no depth test, the shader fades a flame out over 0.45 m behind a surface. Compiles with the vanilla headers, plain and MSAA.
+
+## Run 20261225-211602: third version of the fire
+
+- Same setup and scenarios, one launch, 5 min: `burn_mutants` PASS 7, `drag_burn` PASS 14. The engine recompiled `cdr_flame`; no compile error found in the log, no Lua error naming our scripts.
+- By eye: flames lie on the near side of the dog, the bloodsucker and the stalker, and on the boar's flank and rear. The boar's shoulder and head carry only thin, changing flames: few flames stand there, and the model's snout reaches 0.64 m past the head bone (measured).
+- The washed-out grey-green spot close to the camera is still there. Flames through a thin wall: not looked at.
+- Afterwards (Expand: more fire in front), offline only: big mutants get flames on both sides of the head, the boar one more at its snout (`thick` rows of `FLAMES`). Boar 15 flames instead of 12, all lit after about 15 s. The flesh model has neither `bip01_spine1` nor `bip01_spine2`, so it had none beside its shoulder before. Chimera (`neck_r`) and pseudogiant (`head`): bone names from the game's configs, models not measured. Unit test `flames of a mutant` extended.
+
+## Run 20261225-215609: more fire at the front of big mutants
+
+- Same setup, one launch, 3 min: `burn_mutants` PASS 7, no Lua error naming our scripts. By eye: flames at the boar's snout, head and shoulder in every side view; from above it is covered from end to end.
+- The near flank is still thinner than the fire above the back: there only small, newborn flames are seen, they grow while they rise (inference from the pictures and the effect's sizes).

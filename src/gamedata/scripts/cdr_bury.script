@@ -39,16 +39,6 @@ local GRAB_MS, GROWN_MS, SMALL = 733, 1167, 0.15 -- the hand closes behind the h
 local TAKE = { motion = "cdr_take_0", ms = 2400, grab = 700, grown = 1233 }
 local STOW = { motion = "cdr_stow_0", ms = 2533, shrink = 1167, gone = 1667 }
 local MOURN_BOWED_MS = 800
-local WORDS = "tolls"  -- vanilla voice theme: what stalkers say when one of their squad has died
--- Lines picked by ear (Expand, 2026-12-23) on stalker_2; every voice says those it has files for, a voice with none says WORDS. One entry per grave, a list is said in a row.
-local IDLE, THANX, LOOT = "states\\idle\\idle_", "help\\wounded_thanx\\thanx_", "states\\loot\\loot_"
-local LINES = {
-	{ "fight\\post_combat_wait\\relax_1" }, { THANX .. "2" }, { THANX .. "4" },
-	{ IDLE .. "24", IDLE .. "28", IDLE .. "29" },
-	{ LOOT .. "good_2" }, { LOOT .. "bad_3" },
-	{ IDLE .. "8" }, { IDLE .. "11" }, { IDLE .. "13" }, { IDLE .. "15" }, { IDLE .. "17" }, { IDLE .. "20" },
-}
-local LINE_GAP = 0.4 -- s between the files of one entry
 local POUR_MS = 260   -- the earth slides off the blade this long
 local LAND_MS = 420   -- its flight; after that it lies on the mound: the stroke counts
 local PUFF_MS = 150   -- crumbs and dust where it lands
@@ -119,7 +109,6 @@ local digging    -- NPC id -> its job while the shovel changes hands (not saved)
 local next_n, tick_ms, ticking
 local has_dirt
 local fx_held, fx_next = {}, 1 -- luacheck: ignore 241 (only held)
-local voices = {} -- npc id -> the sounds of its line at the grave: held so they are not collected, stopped if it dies
 
 local function reset_state()
 	graves, by_body, workers, again, free_at, spared, failed, digging = {}, {}, {}, {}, {}, {}, {}, {}
@@ -425,6 +414,7 @@ tick = function()
 	if now < tick_ms then return end
 	local ms = tick_ms > 0 and min(now - tick_ms + TICK_MS, 2 * TICK_MS) or TICK_MS -- since the last check
 	tick_ms = now + TICK_MS
+	cdr_lines.step(now)
 	local gt = game.get_game_time()
 	for n, g in pairs(graves) do
 		for _, p in ipairs(g.pits or {}) do
@@ -530,49 +520,6 @@ local function away_spot(npc)
 			return { x = x, y = y, z = z, v = v, lx = x + dx, lz = z + dz, fx = dx, fz = dz, level = true, cx = cx, cz = cz }
 		end
 	end
-end
-
--- One of LINES in the NPC's own voice, among those it has files for. False when it has none.
-local function say_line(npc)
-	local prefix = npc:sound_prefix()
-	if not prefix then return false end
-	local fs, have = getFS(), {}
-	for i = 1, #LINES do
-		local names = {}
-		for _, file in ipairs(LINES[i]) do
-			if fs:exist("$game_sounds$", prefix .. file .. ".ogg") then names[#names + 1] = prefix .. file end
-		end
-		if names[1] then have[#have + 1] = names end
-	end
-	if not have[1] then return false end
-	local entry = have[math.random(#have)]
-	local p, list, delay = npc:position(), {}, 0
-	local pos = vector():set(p.x, p.y + 1.6, p.z)
-	for i = 1, #entry do
-		local snd = sound_object(entry[i])
-		snd:play_at_pos(npc, pos, delay, sound_object.s3d)
-		delay = delay + snd:length() / 1000 + LINE_GAP
-		list[i] = snd
-	end
-	voices[npc:id()] = list
-	cdr_settings.log("%s (%d) says a line at the grave: %s", npc:name(), npc:id(), entry[1])
-	return true
-end
-
-local function hush(npc_id)
-	local list = voices[npc_id]
-	if not list then return end
-	for i = 1, #list do list[i]:stop() end
-	voices[npc_id] = nil
-end
-
-local function say(npc)
-	if say_line(npc) then return end
-	if not (xr_sound and sound_theme and sound_theme.theme and sound_theme.theme[WORDS]) then return end
-	local id = npc:id()
-	xr_sound.set_sound_play(id, WORDS) -- returns nil for every NPC theme; the theme in sound_table is the proof (rawequal: luabind objects have no ==)
-	local now = xr_sound.sound_table and xr_sound.sound_table[id]
-	cdr_settings.log("%s (%d) says a line at the grave: %s", npc:name(), id, now and rawequal(now, sound_theme.theme[WORDS]) and "yes" or "no (it has none, or says something else)")
 end
 
 local function place(att, bone, pos, rot)
@@ -1048,7 +995,7 @@ function step(npc, job, tg)
 		if set then set_cross_step(npc, job, g, t) end
 		if not job.said and t >= (set and BOWED_MS or MOURN_BOWED_MS) then
 			job.said = true
-			say(npc)
+			cdr_lines.say(npc)
 		end
 		if t >= (set and SET_MS or MOURN_MS) then
 			if not set then -- it still has the shovel
@@ -1102,6 +1049,7 @@ end
 
 local function on_net_destroy()
 	workers, digging = {}, {}
+	cdr_lines.reset()
 	set_ticking(false)
 end
 
@@ -1112,7 +1060,7 @@ end
 -- A digger that is killed: its corpse can stay online for long, so the grave is given up and its hands are emptied here.
 local function on_npc_death(npc)
 	local id = npc:id()
-	hush(id)
+	cdr_lines.forget(id)
 	for _, worker in pairs(workers) do
 		if worker == id then
 			npc:remove_attachment(SHOVEL)

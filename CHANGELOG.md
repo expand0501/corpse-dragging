@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0
+
+First release since 1.2.3: it also contains the unreleased 1.3.0 to 1.5.0, listed below. NPCs now bury neutral and friendly stalkers; enemies and mutants are still burned, with new flames, burnt ground and sounds of its own. Changes since 1.5.0:
+
+- What an NPC says at the grave fits again in every voice: the lines were picked in one voice, and the same file names hold other words in the others ("Центр Зоны... Артефактов кот наплакал"). Every voice has its own list now; a voice without a fitting line only bows its head. A recording that a voice mod replaced with other words is not played.
+- The line is spoken by the NPC itself now: its lips move, and NPC Subtitles shows the text.
+- The flames of a burning body, stalker or mutant, stand around it and are seen in front of it too. Before, they stood inside it, and the game fades flames out close to a surface, so the fire seemed to burn behind the body. Flames now also show through the body they burn on (test runs 20261225-210011 and -211602; DX9 keeps the old fading).
+
 ## 1.5.0
 
 Burial checked in an automatic game run (2026-12-22, 11 of 11 checks); the drop distances are not played yet.

@@ -45,8 +45,6 @@ local function world()
 			sight_ahead = function() w.level_at = w.level_at or #w.motions end,
 			burn_motion = function(_, job, name) if w.no_motion or w.lacks and name:find(w.lacks) then return false end job.motion = name w.motions[#w.motions + 1] = name return true end,
 		},
-		xr_sound = { sound_table = {}, set_sound_play = function(id, theme) if not w.mute then s.xr_sound.sound_table[id] = s.sound_theme.theme[theme] end w.said = (w.said or "") .. theme .. " " w.said_at = w.now end },
-		sound_theme = { theme = { tolls = {} } },
 		game_relations = { is_factions_enemies = function(a, b) return a == "bandit" and b == "stalker" or a == "stalker" and b == "bandit" end },
 		game = { get_game_time = function() return setmetatable({ s = w.gsec }, CT) end },
 		utils_data = { CTime_to_table = function(c) return { s = c.s } end, CTime_from_table = function(t) return setmetatable({ s = t.s }, CT) end },
@@ -87,6 +85,8 @@ local function world()
 		return there
 	end
 	s.cdr_sound = T.load_script("cdr_sound", s)
+	s.cdr_lines = { say = function() w.said = (w.said or 0) + 1 w.said_at = w.now end, step = function() w.line_steps = (w.line_steps or 0) + 1 end,
+		forget = function(id) w.forgot = id end, reset = function() end }
 	w.bury = T.load_script("cdr_bury", s)
 	w.bury.on_game_start()
 	return w
@@ -188,7 +188,7 @@ T.test("a whole burial: eight mounds, one after the other, the body goes under t
 	T.eq(w.motions[1], "cdr_take_0")
 	T.eq(w.level_at, 0, "the sight is level before the first stroke (1.5.0: the digger was bent back by 40 degrees)")
 	T.eq(next(npc.att), nil, "shovel and cross are out of its hands")
-	T.eq(w.said, "tolls ", "one line at the grave")
+	T.eq(w.said, 1, "one line at the grave")
 	T.eq(w.bury.grave_of(body:id()), nil)
 	local g, worker = w.bury.get_grave(1)
 	T.ok(g.over and worker == nil)
@@ -204,7 +204,7 @@ T.test("a whole burial: eight mounds, one after the other, the body goes under t
 	T.near(npc.z - 1.2, 2.2, 0.01)
 	T.near(npc.x, 0, 0.01)
 	T.ok(w.spot.fz > 0, "turned away from the grave")
-	T.ok(w.log:find("grave: yes", 1, true))
+	T.eq(w.said, 1)
 	local cross = w.online[g.cross]
 	-- 1.5.0 review: its place came from the attachment, which is at the map's origin while nobody looks at the NPC
 	T.near(cross.pos.x, -0.12, 0.001)
@@ -568,30 +568,13 @@ T.test("a model without the motion: the job ends, the grave waits", function()
 	T.eq(w.bury.grave_of(body:id()), 1)
 end)
 
-T.test("a stalker_2 digger says a picked line in its own voice, three short ones in a row", function()
+T.test("the check goes on with a line of several recordings; a dead digger's line is dropped", function()
 	local w = world()
-	w.voice, w.pick = "characters_voice\\human\\stalker_2\\", 4
 	local npc, _, job = start(w)
 	T.eq(run(w, npc, job, 120000), "done")
-	local said = {}
-	for _, s in ipairs(w.played) do
-		local file = s.name:match("stalker_2\\states\\idle\\(.+)$")
-		if file then said[#said + 1] = file .. "@" .. s.delay end
-	end
-	T.eq(table.concat(said, " "), "idle_24@0 idle_28@1.4 idle_29@2.8")
-	T.eq(w.said, nil, "no squad-death line on top")
+	T.ok(w.line_steps and w.line_steps > 0)
 	w.cb.npc_on_death_callback(npc)
-	T.eq(w.hushed, 3, "a dead one stops talking")
-end)
-
-T.test("another voice says only the picks it has files for", function()
-	local w = world()
-	w.voice, w.pick, w.missing = "characters_voice\\human\\dolg_1\\", 3, "thanx_4" -- the third pick is gone: the next takes its place
-	local npc, _, job = start(w)
-	T.eq(run(w, npc, job, 120000), "done")
-	local said = {}
-	for _, s in ipairs(w.played) do said[#said + 1] = s.name:match("dolg_1\\states\\idle\\(.+)$") end
-	T.eq(table.concat(said, " "), "idle_24 idle_28 idle_29")
+	T.eq(w.forgot, npc:id())
 end)
 
 local function tick(w, n)
