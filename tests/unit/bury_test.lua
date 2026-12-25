@@ -9,8 +9,8 @@ function V:distance_to_sqr(o) return (self.x - o.x) ^ 2 + (self.y - o.y) ^ 2 + (
 local function vec(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V) end
 
 local function world()
-	local w = { now = 1000, gsec = 0, se = {}, online = {}, cb = {}, next_id = 100, released = {}, made = {}, verts = {}, motions = {}, files = true, there = true, played = {} }
-	w.settings = { burying = true, burning = true, dig_ms = 40000, grave_s = 1800, drop_distance = { base = 50 } }
+	local w = { now = 1000, gsec = 0, se = {}, online = {}, cb = {}, next_id = 100, released = {}, made = {}, pits = {}, verts = {}, motions = {}, files = true, there = true, played = {} }
+	w.settings = { burying = true, burning = true, dig_ms = 65000, grave_s = 1800, drop_distance = { base = 50 }, sounds = true, sound_volume = 0.5 }
 	local CT = {}
 	CT.__index = CT
 	function CT:diffSec(o) return self.s - o.s end
@@ -20,7 +20,7 @@ local function world()
 	end
 	local s
 	s = {
-		math = setmetatable({ random = function(n) return math.min(w.pick or 1, n) end }, { __index = math }),
+		math = setmetatable({ random = function(n) return n and math.min(w.pick or 1, n) or 0.5 end }, { __index = math }),
 		vector = vec, time_global = function() return w.now end,
 		cdr_settings = { get = function() return w.settings end, log = function(f, ...) w.log = (w.log or "") .. string.format(f, ...) .. "\n" end, warn = function(f, ...) error("warned: " .. string.format(f, ...)) end,
 			bone_id = function(_, name) return name end },
@@ -32,11 +32,18 @@ local function world()
 			is_open = function() return w.open or false end, search_pending = function() return false end, is_quest = function() return w.quest or false end,
 			is_road = function() return w.road or false end, is_roofed = function() return false end,
 		},
-		cdr_burn = { release = release, on_this_level = function(g) return g.gv ~= w.other_gv end, fire_point = function(b) return b:position() end, body_yaw = function() return 0 end, at_edge = function() return w.fire or false end },
+		cdr_burn = { release = release, on_this_level = function(g) return g.gv ~= w.other_gv end, fire_point = function(b) return b:position() end, body_yaw = function() return 0 end,
+			lie_on_ground = function(x, _, z, h, hx, hz) -- the rays: w.real, else the same ground as the AI map
+				local f, c, s = w.real or w.ground or function() return 0 end, math.cos(h), math.sin(h)
+				w.rays = (w.rays or 0) + 5
+				local sx = (f(x + c * hx, z + s * hx) - f(x - c * hx, z - s * hx)) / (2 * hx)
+				local sz = (f(x - s * hz, z + c * hz) - f(x + s * hz, z - c * hz)) / (2 * hz)
+				return f(x, z), math.atan(sz), -math.atan(sx * math.cos(math.atan(sz)))
+			end, at_edge = function() return w.fire or false end },
 		cdr_scheme = {
-			to_spot = function(npc, job, sp) job.spot_set, w.spot, w.first_spot, w.cross_spot = true, sp, w.first_spot or sp, job.act == "carry" and sp or w.cross_spot if job.act == "carry" and w.no_way then return false end if job.act == "carry" then npc.x, npc.z = sp.x, sp.z end if job.act == "away" then w.away = true if w.jam then return false end npc.x, npc.z = sp.x, sp.z end w.not_level = w.not_level or not sp.level return w.there end,
+			to_spot = function(npc, job, sp) job.spot_set, w.spot, w.first_spot, w.cross_spot = true, sp, w.first_spot or sp, job.act == "carry" and sp or w.cross_spot if job.act == "carry" and w.no_way then return false end if job.act == "carry" then npc.x, npc.z = sp.x, sp.z if w.turn_ms then w.at = w.at or w.now + w.way_ms job.there = w.now >= w.at if w.now < w.at + w.turn_ms then return false end end end if job.act == "away" then w.away = true if w.jam then return false end npc.x, npc.z = sp.x, sp.z end w.not_level = w.not_level or not sp.level return w.there end,
 			sight_ahead = function() w.level_at = w.level_at or #w.motions end,
-			burn_motion = function(_, job, name) if w.no_motion then return false end job.motion = name w.motions[#w.motions + 1] = name return true end,
+			burn_motion = function(_, job, name) if w.no_motion or w.lacks and name:find(w.lacks) then return false end job.motion = name w.motions[#w.motions + 1] = name return true end,
 		},
 		xr_sound = { sound_table = {}, set_sound_play = function(id, theme) if not w.mute then s.xr_sound.sound_table[id] = s.sound_theme.theme[theme] end w.said = (w.said or "") .. theme .. " " w.said_at = w.now end },
 		sound_theme = { theme = { tolls = {} } },
@@ -51,18 +58,35 @@ local function world()
 		alife_create = function(sec, pos)
 			local id = w.next_id
 			w.next_id = id + 1
-			w.se[id] = { id = id, sec = sec, pos = pos }
-			w.online[id] = w.se[id]
+			local se = { id = id, sec = sec, pos = pos, from = pos.y }
+			w.se[id] = se
+			function se:section() return sec end
+			function se:position() return self.pos end
+			function se:force_set_position(p) self.pos, self.lifted = vec(p.x, p.y, p.z), w.now end
+			function se:force_set_angle(a) self.hpb = a end
+			if not w.offline then w.online[id] = se end
+			if sec:find("pit") then w.pits[#w.pits + 1] = sec return w.se[id] end
 			w.made[#w.made + 1] = sec
 			return w.se[id]
 		end,
+		alife_object = function(id) -- the same record as the object here, but `position` is a field on this side and a method on the other
+			local se = w.se[id]
+			return se and setmetatable({}, { __index = se, __newindex = function(_, k, v) se[k == "position" and "se_position" or k] = v end })
+		end,
 		getFS = function() return { exist = function(_, _, name) return w.files and not (w.missing and name:find(w.missing)) and 1 or nil end } end,
-		particles_object = function() return { play_at_pos = function() end, move_to = function() end, stop_deffered = function() end } end,
-		sound_object = setmetatable({ s3d = 0 }, { __call = function(_, name) return { play_at_pos = function(_, _, _, delay) w.played[#w.played + 1] = { name = name, delay = delay } end, length = function() return 1000 end, stop = function() w.hushed = (w.hushed or 0) + 1 end } end }),
+		particles_object = function() return { play_at_pos = function() w.fx = (w.fx or 0) + 1 end, move_to = function(_, _, v) w.speed = v end, stop_deffered = function() w.fx_stops = (w.fx_stops or 0) + 1 end } end,
+		sound_object = setmetatable({ s3d = 0 }, { __call = function(_, name) return { play_no_feedback = function(_, _, _, delay, pos, vol, freq) w.cues = w.cues or {} w.cues[#w.cues + 1] = { kind = name:match("^cdr\\cdr_(%a+)_%d$"), at = w.now, pos = pos, vol = vol, freq = freq, delay = delay } end, play_at_pos = function(_, _, _, delay) w.played[#w.played + 1] = { name = name, delay = delay } end, length = function() return 1000 end, stop = function() w.hushed = (w.hushed or 0) + 1 end } end }),
 		IsStalker = function(b) return b.comm ~= nil end,
 		RegisterScriptCallback = function(n, f) w.cb[n] = f end,
 		UnregisterScriptCallback = function(n) w.cb[n] = nil end,
 	}
+	local go = s.cdr_scheme.to_spot
+	s.cdr_scheme.to_spot = function(npc, job, sp, ...) -- it stands on its place when it is there
+		local there = go(npc, job, sp, ...)
+		if there and npc.x then npc.x, npc.z = sp.x, sp.z end
+		return there
+	end
+	s.cdr_sound = T.load_script("cdr_sound", s)
 	w.bury = T.load_script("cdr_bury", s)
 	w.bury.on_game_start()
 	return w
@@ -149,16 +173,19 @@ T.test("no fire takes a body that is buried or friendly to whoever lit the fire"
 	T.ok(not w.bury.is_spared(friend, "stalker"))
 end)
 
-T.test("a whole burial: three mounds, one after the other, the body goes under the last, a cross", function()
+T.test("a whole burial: eight mounds, one after the other, the body goes under the last, a cross", function()
 	local w = world()
 	local npc, body, job = start(w)
 	local t0 = w.now
 	T.eq(run(w, npc, job, 120000), "done")
 	local took = w.now - t0
-	T.ok(took > 40000 and took < 65000, "took " .. took)
-	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
-	T.eq(table.concat(w.released, " "), "cdr_mound1 cdr_mound2 victim")
-	T.eq(w.motions[#w.motions - 1] .. w.motions[#w.motions], "cdr_pat_0cdr_cross_0")
+	T.ok(took > 65000 and took < 95000, "took " .. took)
+	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_mound4 cdr_mound5 cdr_mound6 cdr_mound7 cdr_mound8 cdr_grave_cross")
+	T.eq(table.concat(w.released, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_pit1 cdr_mound4 cdr_mound5 cdr_mound6 cdr_mound7 victim")
+	T.eq(table.concat(w.pits, " "), "cdr_pit1 cdr_pit2", "the place it digs at opens up in two steps")
+	T.eq(w.fx, 16, "one throw and one landing for each of eight strokes") T.eq(w.fx_stops, 16)
+	T.eq(w.motions[#w.motions - 1] .. w.motions[#w.motions], "cdr_stow_0cdr_cross_0")
+	T.eq(w.motions[1], "cdr_take_0")
 	T.eq(w.level_at, 0, "the sight is level before the first stroke (1.5.0: the digger was bent back by 40 degrees)")
 	T.eq(next(npc.att), nil, "shovel and cross are out of its hands")
 	T.eq(w.said, "tolls ", "one line at the grave")
@@ -181,7 +208,7 @@ T.test("a whole burial: three mounds, one after the other, the body goes under t
 	local cross = w.online[g.cross]
 	-- 1.5.0 review: its place came from the attachment, which is at the map's origin while nobody looks at the NPC
 	T.near(cross.pos.x, -0.12, 0.001)
-	T.near(cross.pos.y, -0.4, 0.001)
+	T.near(cross.pos.y, -0.06, 0.001)
 	T.near(cross.pos.z, 1.2, 0.001)
 	T.near(math.sin(cross.angle.y), 0, 0.001)
 	T.near(math.cos(cross.angle.y), 1, 0.001)
@@ -192,9 +219,10 @@ T.test("a whole burial: three mounds, one after the other, the body goes under t
 	w.cb.actor_on_update()
 	T.eq(w.bury.get_grave(1), nil)
 	T.eq(w.cb.actor_on_update, nil, "nothing runs any more")
-	T.eq(w.released[#w.released], "cdr_grave_cross")
+	T.eq(w.released[#w.released - 1] .. w.released[#w.released], "cdr_grave_crosscdr_pit2")
 end)
 
+local SWAPPING = { dig = true, pat = true }
 T.test("the shovel hangs on the hand that holds still: four changes in each stroke and in the pats, back in the right hand at the end", function()
 	local w = world()
 	local npc, _, job = start(w)
@@ -205,23 +233,94 @@ T.test("the shovel hangs on the hand that holds still: four changes in each stro
 		if w.bury.step(npc, job, w.now) then break end
 		if w.cb.actor_on_update then w.cb.actor_on_update() end
 		local a = npc.att.cdr_shovel
-		if a and job.t0 and (job.t0 ~= t0 or a.x ~= x) then
+		if a and SWAPPING[job.act] and job.t0 and (job.t0 ~= t0 or a.x ~= x) then
 			if job.t0 ~= t0 then seq[#seq + 1] = job.act end
 			T.ok(job.t0 ~= t0 or a.bone ~= bone, "every change goes to the other hand")
 			seq[#seq + 1] = a.bone == "bip01_l_hand" and "L" or "R"
 			t0, bone, x = job.t0, a.bone, a.x
 		end
 	end
-	T.eq(table.concat(seq, " "), "dig R L R L R " .. ("dig R L R L R "):rep(4) .. "pat R L R L R")
+	T.eq(table.concat(seq, " "), "dig R L R L R " .. ("dig R L R L R "):rep(7) .. "pat R L R L R")
 	-- one very late update: straight to the last hand, no error
 	w = world()
 	npc, _, job = start(w)
-	while not (job.t0 and npc.att.cdr_shovel) do w.now = w.now + 50 w.bury.step(npc, job, w.now) end
+	while not (job.act == "dig" and job.t0) do w.now = w.now + 50 w.bury.step(npc, job, w.now) end
 	w.now = job.t0 + 7500
 	w.bury.step(npc, job, w.now)
 	T.eq(npc.att.cdr_shovel.bone, "bip01_r_hand")
 	T.eq(npc.att.cdr_shovel.x, 0.5169)
 	T.eq(job.swap, 4)
+end)
+
+-- The frame callback runs every 10 ms, the NPC's own update only every 400: the sounds follow the frames
+local function heard(w, npc, job)
+	local seq, n, t0 = {}, 0, nil
+	for i = 1, 20000 do
+		w.now = w.now + 10
+		if i % 40 == 0 and w.bury.step(npc, job, w.now) then break end
+		if w.cb.actor_on_update then w.cb.actor_on_update() end
+		for k = n + 1, w.cues and #w.cues or 0 do
+			local c = w.cues[k]
+			seq[#seq + 1] = c.kind .. (SWAPPING[job.act] and "@" .. c.at - job.t0 or "")
+			n = k
+		end
+	end
+	return table.concat(seq, " ")
+end
+
+T.test("1.5.0: the burial sounds play at their ms of the motion, not at the NPC's update", function()
+	local w = world()
+	local npc, _, job = start(w)
+	local seq = heard(w, npc, job)
+	local function near(kind, ms) -- the clock steps by 10 ms
+		for at in seq:gmatch(kind .. "@(%d+)") do
+			local ok = false
+			for i = 1, #ms do ok = ok or at - ms[i] >= 0 and at - ms[i] < 10 end
+			T.ok(ok, kind .. " at " .. at)
+		end
+	end
+	near("stab", { 1600 }) near("lift", { 3933 }) near("throw", { 5933 }) near("land", { 6353 }) near("pat", { 2500, 3233 })
+	T.eq((seq:gsub("@%d+", "")), ("stab lift throw land "):rep(8) .. "pat pat pat pat pat")
+	T.eq(w.cues[1].vol, 0.5)
+	T.ok(w.cues[1].freq >= 0.92 and w.cues[1].freq <= 1.08)
+end)
+
+T.test("1.5.0: sounds switched off: none; a long stop of the game: the missed ones are left out", function()
+	local w = world()
+	w.settings.sounds = false
+	local npc, _, job = start(w)
+	T.eq(heard(w, npc, job), "")
+	w = world()
+	npc, _, job = start(w)
+	while not (job.act == "dig" and job.t0) do w.now = w.now + 50 w.bury.step(npc, job, w.now) end
+	w.now = job.t0 + 5000
+	for _ = 1, 5 do w.cb.actor_on_update() end
+	T.eq(w.cues, nil)
+	w.now = job.t0 + 5940
+	w.cb.actor_on_update()
+	T.eq(#w.cues, 1)
+	T.eq(w.cues[1].kind, "throw")
+end)
+
+T.test("1.5.0: the hand change does not wait for the NPC's update (shovel over the head, run 20261224-161830); nothing after the job", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while not (job.act == "dig" and job.t0) do w.now = w.now + 50 w.bury.step(npc, job, w.now) end
+	local t0 = job.t0
+	for _, s in ipairs({ { 2800, "l" }, { 3633, "r" }, { 6567, "l" }, { 7300, "r" } }) do -- the NPC gets no update at all
+		w.now = t0 + s[1] - 16
+		w.cb.actor_on_update()
+		T.ok(npc.att.cdr_shovel.bone ~= "bip01_" .. s[2] .. "_hand", "not too early")
+		w.now = t0 + s[1]
+		w.cb.actor_on_update()
+		T.eq(npc.att.cdr_shovel.bone, "bip01_" .. s[2] .. "_hand")
+	end
+	w.bury.leave(npc, job)
+	T.eq(npc.att.cdr_shovel, nil)
+	job.t0, job.swap, job.shovel = w.now - 5000, 0, true
+	npc.get_attachment = function() error("the job is over") end
+	w.now = w.now + 16
+	w.cb.actor_on_update()
 end)
 
 T.test("earth lies on the blade from the lever to the throw, and goes when the digger is interrupted", function()
@@ -239,11 +338,11 @@ T.test("earth lies on the blade from the lever to the throw, and goes when the d
 			T.eq(npc.att.cdr_soil.x, npc.att.cdr_shovel.x)
 		elseif from then
 			T.near(from, 3933, 60)
-			T.near(t, 5933, 60)
+			T.near(t, 6193, 60, "it slides off during 260 ms")
 			from = nil
 		end
 	end
-	T.eq(loads, 5, "once per stroke")
+	T.eq(loads, 8, "once per stroke")
 	w = world()
 	npc, _, job = start(w)
 	while not npc.att.cdr_soil do w.now = w.now + 50 w.bury.step(npc, job, w.now) end
@@ -269,14 +368,14 @@ T.test("interrupted after the last mound, or no way to the head of the grave: th
 	w.bury.leave(npc, job)
 	T.eq(next(npc.att), nil)
 	for _ = 1, 3 do w.now = w.now + 1000 w.cb.actor_on_update() end
-	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
+	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_mound4 cdr_mound5 cdr_mound6 cdr_mound7 cdr_mound8 cdr_grave_cross")
 	T.near(w.online[g.cross].pos.z, 1.2, 0.001)
 	w = world()
 	w.no_way = true
 	npc, _, job = start(w)
 	T.eq(run(w, npc, job, 120000), "it did not reach the head of the grave")
 	for _ = 1, 3 do w.now = w.now + 1000 w.cb.actor_on_update() end
-	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_grave_cross")
+	T.eq(table.concat(w.made, " "), "cdr_mound1 cdr_mound2 cdr_mound3 cdr_mound4 cdr_mound5 cdr_mound6 cdr_mound7 cdr_mound8 cdr_grave_cross")
 end)
 
 T.test("it cannot get away from the cross: the job ends all the same; a line that was refused is logged as such", function()
@@ -317,6 +416,74 @@ T.test("no soft ground, a fire near: refused at once, no grave is left", functio
 	end
 end)
 
+T.test("1.5.0: the mound grows one step at a time, whatever the number of strokes", function()
+	for _, ms in ipairs({ 40000, 65000, 120000 }) do
+		local w = world()
+		w.settings.dig_ms = ms
+		local npc, _, job = start(w)
+		local g, stage, done, at = w.bury.get_grave(1), 0, 0, nil
+		while job.act ~= "pat" and g.stage < 8 do
+			run(w, npc, job, 50)
+			if g.stage ~= stage then
+				T.eq(g.stage, stage + 1, "no mound is left out")
+				T.ok(g.done > done, "each mound has its own stroke")
+				T.ok(not at or w.now - at > 8000, "each mound is seen for a whole stroke")
+				stage, done, at = g.stage, g.done, w.now
+			end
+		end
+		T.eq(stage, 8)
+		T.eq(run(w, npc, job, 300000), "done")
+		T.eq(w.made[#w.made - 1], "cdr_mound8")
+		for i = 1, #w.made - 2 do T.eq(w.made[i], "cdr_mound" .. i) end
+		T.eq(#w.made, 9, "eight mounds and the cross")
+	end
+end)
+
+T.test("1.5.0: the place it digs at: under the blade, tilted with the ground, saved, gone with the grave", function()
+	local w = world()
+	w.ground = function(x) return x * 0.1 end
+	local npc, _, job = start(w)
+	npc.direction = function() return vec(-1, 0, 0) end
+	npc.position = function(self) return vec(self.x, self.x * 0.1, self.z or 0) end
+	while not w.bury.get_grave(1).pits or not w.bury.get_grave(1).pits[1] do run(w, npc, job, 50) end
+	local g = w.bury.get_grave(1)
+	local pit = g.pits[1]
+	-- ahead = -x, its right = +z
+	T.near(pit.x, npc.x - 0.42, 0.001)
+	T.near(pit.z, (npc.z or 0) + 0.41, 0.001)
+	local se = w.se[pit.id]
+	T.near(se.pos.y, pit.x * 0.1 + 0.015, 0.02, "on the slope")
+	T.ok(math.abs(se.angle.x) + math.abs(se.angle.z) > 0.05, "tilted")
+	run(w, npc, job, 45000)
+	T.eq(#g.pits, 1, "the bigger one takes its place")
+	T.ok(g.pits[1].size == 2 and not g.pits[1].old and w.se[pit.id])
+	w.bury.leave(npc, job)
+	local m = {}
+	w.cb.save_state(m)
+	T.eq(m.cdr_bury.graves[1].pits[1].sec, "cdr_pit2")
+	g.over, g.cover, g.gone = true, nil, nil
+	local id = g.pits[1].id
+	w.gsec = 1e7
+	for _ = 1, 8 do w.now = w.now + 1000 if w.cb.actor_on_update then w.cb.actor_on_update() end end
+	T.eq(w.se[id], nil, "gone with the grave")
+end)
+
+T.test("1.5.0: a save with the three old mounds: its stages are translated", function()
+	local w = world()
+	w.cb.load_state({ cdr_bury = { v = 1, next_n = 3, graves = {
+		{ body = 1, n = 5, done = 1, stage = 1, life_s = 9, t0 = { s = 0 } }, { body = 2, n = 5, done = 5, stage = 3, over = true, life_s = 9, t0 = { s = 0 } } } } })
+	T.eq(w.bury.get_grave(1).stage, 3)
+	T.eq(w.bury.get_grave(2).stage, 8)
+	local g = w.bury.get_grave(2)
+	w.se[50] = { id = 50, sec = "cdr_mound3" }
+	w.online[50] = w.se[50]
+	g.x, g.y, g.z, g.yaw, g.pitch, g.roll, g.lv, g.gv, g.mound, g.mound_sec, g.life_s = 0, 0, 0, 0, 0, 0, 1, 9, 50, "cdr_mound3", 1e6
+	w.cb.actor_on_first_update()
+	for _ = 1, 4 do w.now = w.now + 1000 w.cb.actor_on_update() end
+	T.eq(table.concat(w.made, " "), "cdr_mound8", "the finished mound keeps its size, once")
+	T.eq(w.se[50], nil)
+end)
+
 T.test("interrupted: the mound stays, another NPC of the camp finishes it", function()
 	local w = world()
 	local npc, body, job = start(w)
@@ -346,7 +513,7 @@ T.test("the player has the body open or a quest wants it: it is not covered", fu
 	local npc, body, job = start(w)
 	T.eq(run(w, npc, job, 120000), "the body cannot be covered now")
 	T.ok(w.online[body:id()] ~= nil)
-	T.eq(w.bury.get_grave(1).stage, 2)
+	T.eq(w.bury.get_grave(1).stage, 7)
 	w = world()
 	npc, body, job = start(w)
 	run(w, npc, job, 10000)
@@ -434,7 +601,7 @@ end
 T.test("review 1: opened after the last mound was made: the body stays until the window is closed", function()
 	local w = world()
 	local npc, body, job = start(w)
-	while w.bury.get_grave(1).stage < 3 do
+	while w.bury.get_grave(1).stage < 8 do
 		w.now = w.now + 50
 		w.bury.step(npc, job, w.now)
 		if w.cb.actor_on_update then w.cb.actor_on_update() end
@@ -522,6 +689,62 @@ T.test("review 10: one that could not get on with a grave is not sent back for 2
 	T.ok(w.bury.open_job(npc, w.now))
 end)
 
+T.test("1.5.0: mounds, pits and the cross are made early under the ground and lifted when due: no dark flash (run 20261224-152039)", function()
+	local w = world()
+	local npc, _, job = start(w)
+	T.eq(run(w, npc, job, 200000), "done")
+	local g, seen = w.bury.get_grave(1), 0
+	for _, se in pairs(w.se) do
+		if se.sec and se.sec:find("^cdr_") then
+			seen = seen + 1
+			T.ok(se.lifted, se.sec .. " was lifted")
+			T.near(se.from, se.pos.y - (se.sec:find("mound") and 1 or se.sec:find("pit") and 0.5 or 2.2), 0.001, se.sec)
+			if se.sec ~= "cdr_pit2" then T.ok(se.pos.y > -0.1) end
+		end
+	end
+	T.eq(seen, 3, "the last mound, the pit, the cross")
+	T.eq(next(g.wait), nil, "nothing is left under the ground")
+	-- not online when due: made in place, the one under the ground goes
+	w = world()
+	npc, _, job = start(w)
+	while not w.made[1] do run(w, npc, job, 50) end
+	g = w.bury.get_grave(1)
+	local id = g.wait.mound.id
+	w.online[id] = nil
+	while g.stage == 0 do run(w, npc, job, 50) end
+	T.eq(w.se[id], nil)
+	T.near(w.se[g.mound].pos.y, 0, 0.001)
+	-- the end of an unfinished grave takes them along, also after a save
+	run(w, npc, job, 1000)
+	T.ok(g.wait.mound)
+	w.bury.leave(npc, job)
+	g.over, w.gsec = true, 1e7
+	for _ = 1, 4 do w.now = w.now + 1000 if w.cb.actor_on_update then w.cb.actor_on_update() end end
+	for _, se in pairs(w.se) do T.ok(not (se.sec and se.sec:find("^cdr_")), "left behind: " .. tostring(se.sec)) end
+end)
+
+T.test("1.5.0: the cross stays exactly where the hands hold it, and leaves the hands in the same update", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while not npc.att.cdr_cross do run(w, npc, job, 50) end
+	local h, p, b = 0.7, 0.05, -0.08 -- the engine's setHPB
+	local sh, ch, sp, cp, sb, cb = math.sin(h), math.cos(h), math.sin(p), math.cos(p), math.sin(b), math.cos(b)
+	local at = vec(npc.x - 0.12 + 0.07, -0.02, npc.z - 0.54 + 0.05)
+	npc.att.cdr_cross.get_transform = function()
+		return { c = at, i = vec(ch * cb - sp * sh * sb, -cp * sb, sp * ch * sb + sh * cb), j = vec(sp * sh * cb + ch * sb, cp * cb, sh * sb - sp * ch * cb), k = vec(-cp * sh, sp, cp * ch) }
+	end
+	local g = w.bury.get_grave(1)
+	while not g.cross do
+		T.ok(npc.att.cdr_cross)
+		run(w, npc, job, 50)
+	end
+	T.eq(npc.att.cdr_cross, nil)
+	local se = w.se[g.cross]
+	T.near(se.pos.x, at.x, 1e-6) T.near(se.pos.y, at.y, 1e-6) T.near(se.pos.z, at.z, 1e-6)
+	T.near(se.hpb.x, h, 1e-6) T.near(se.hpb.y, p, 1e-6) T.near(se.hpb.z, b, 1e-6)
+	T.near(se.angle.x, p, 1e-6) T.near(se.angle.y, h, 1e-6)
+end)
+
 T.test("the cross comes from behind the hip: not there at first, small, then full size around the hand; gone once the grave has its own", function()
 	local w = world()
 	local npc, _, job = start(w)
@@ -546,6 +769,144 @@ T.test("the cross comes from behind the hip: not there at first, small, then ful
 	T.ok(first and first.k < 1)
 	T.ok(last.t >= 6700 and last.t < 12000)
 	T.eq(npc:get_attachment("cdr_cross"), nil)
+end)
+
+T.test("1.5.0: the shovel comes out from behind the hip and goes back there; a model without these motions has it at once", function()
+	local w = world()
+	local npc, _, job = start(w)
+	local out, back = {}, {}
+	while job.act ~= "carry" do
+		w.now = w.now + 50
+		T.ok(not w.bury.step(npc, job, w.now))
+		if w.cb.actor_on_update then w.cb.actor_on_update() end
+		local a = npc.att.cdr_shovel
+		local list = job.act == "take" and out or job.act == "stow" and back
+		if list and job.t0 then list[#list + 1] = { t = w.now - job.t0, k = a and a.k, x = a and a.x } end
+	end
+	T.eq(npc.att.cdr_shovel, nil, "gone before it walks to the cross")
+	for _, e in ipairs(out) do
+		if e.t < 700 then T.eq(e.k, nil) else T.ok(e.k and e.k <= 0.75) end
+		if e.t >= 1233 then T.near(e.k, 0.75, 1e-6) T.near(e.x, 0.5169, 1e-6) end
+	end
+	local last = 1
+	for _, e in ipairs(back) do
+		if e.t < 1667 then T.ok(e.k and e.k <= last) last = e.k else T.eq(e.k, nil) end
+	end
+	T.ok(last < 0.2, "small when it goes")
+	w = world()
+	w.lacks = "take"
+	npc, _, job = start(w)
+	while not (job.act == "dig" and job.t0) do w.now = w.now + 50 T.ok(not w.bury.step(npc, job, w.now)) end
+	T.eq(npc.att.cdr_shovel.k, 0.75)
+	w = world()
+	w.lacks = "stow"
+	npc, _, job = start(w)
+	T.eq(run(w, npc, job, 200000), "done")
+	T.eq(w.motions[#w.motions], "cdr_cross_0")
+end)
+
+T.test("1.5.0: bowed head beside the grave (no place for the cross): the shovel goes away after it", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while job.act ~= "pat" do run(w, npc, job, 50) end
+	npc.kept = true
+	T.eq(run(w, npc, job, 60000), "done")
+	T.eq(w.motions[#w.motions - 1] .. w.motions[#w.motions], "cdr_mourn_0cdr_stow_0")
+	T.eq(next(npc.att), nil)
+end)
+
+T.test("1.5.0: a long way to the head of the grave: the time to turn starts there (run 20261224-165651)", function()
+	local w = world()
+	w.way_ms, w.turn_ms = 18000, 4000
+	local npc, _, job = start(w)
+	T.eq(run(w, npc, job, 200000), "done")
+	T.eq(w.motions[#w.motions], "cdr_cross_0", "it sets the cross itself")
+	T.near(tonumber(w.log:match("at the head of the grave after (%d+) ms")), 18000, 60)
+	w = world()
+	w.way_ms, w.turn_ms = 1000, 1e9
+	npc, _, job = start(w)
+	T.eq(run(w, npc, job, 200000), "it did not reach the head of the grave", "one that never turns does not stand there for good")
+end)
+
+T.test("1.5.0: the dug place stays 30 s, then sinks into the ground and is gone; also over a save", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while not (w.bury.get_grave(1) and w.bury.get_grave(1).over) do run(w, npc, job, 50) end
+	local g = w.bury.get_grave(1)
+	local id, y, t0 = g.pits[1].id, w.se[g.pits[1].id].pos.y, w.now
+	run(w, npc, job, 28000)
+	w.bury.leave(npc, job)
+	T.eq(w.se[id].pos.y, y)
+	local before = y
+	while w.now < t0 + 45000 do w.now = w.now + 1000 w.cb.actor_on_update() T.ok(w.se[id].pos.y <= before) before = w.se[id].pos.y end
+	T.near(y - before, 0.06, 0.012, "half way")
+	local m = {}
+	w.cb.save_state(m)
+	w.cb.load_state(m)
+	w.cb.actor_on_first_update()
+	w.cb.actor_on_update()
+	T.ok(w.se[id].pos.y <= before and w.se[id].pos.y > before - 0.02, "goes on where it was")
+	for _ = 1, 20 do w.now = w.now + 1000 w.cb.actor_on_update() end
+	T.eq(w.se[id], nil)
+	T.eq(w.bury.get_grave(1).pits, nil)
+	T.ok(w.se[w.bury.get_grave(1).mound], "the grave stays")
+end)
+
+T.test("1.5.0: the digger stands on the side where no other grave is", function()
+	local w = world()
+	local m = { cdr_bury = { v = 2, next_n = 2, graves = { { body = 1, n = 8, done = 8, stage = 8, over = true, life_s = 1e6, t0 = { s = 0 }, x = 2.8, y = 0, z = 0, yaw = 0, gv = 9 } } } }
+	w.cb.load_state(m)
+	local npc, _, job = start(w)
+	run(w, npc, job, 3000)
+	T.ok(w.first_spot.x < 0, "the grave is on its own side")
+end)
+
+T.test("1.5.0: the dug place lies on the real ground, not on the AI map; five rays each (a dome on falling ground, run 20261224-174202)", function()
+	local w = world()
+	w.real = function(x) return -0.3 + x * 0.2 end -- the AI map is flat
+	local npc, _, job = start(w)
+	while not w.bury.get_grave(1).over do run(w, npc, job, 50) end
+	local g = w.bury.get_grave(1)
+	local pit = g.pits[1]
+	T.eq(#g.pits, 1)
+	T.eq(w.rays, 10, "two sizes, nothing for the ones that wait under the ground")
+	T.near(w.se[pit.id].pos.y, w.real(pit.x) + 0.010, 1e-6)
+	T.ok(math.abs(w.se[pit.id].hpb.y) + math.abs(w.se[pit.id].hpb.z) > 0.1, "tilted with it")
+end)
+
+T.test("1.5.0: somebody shoves the digger away: it walks back and goes on, no stroke in the air (run 20261224-174202)", function()
+	local w = world()
+	local npc, _, job = start(w)
+	while not (job.act == "dig" and w.bury.get_grave(1).done == 2 and job.t0 and w.now - job.t0 > 2000) do T.ok(not w.bury.step(npc, job, w.now + 50)) w.now = w.now + 50 w.cb.actor_on_update() end
+	npc.x = npc.x + 6
+	T.ok(not w.bury.step(npc, job, w.now + 50))
+	T.eq(job.act, "walk")
+	T.eq(next(npc.att), nil, "nothing in its hands on the way")
+	T.eq(w.bury.get_grave(1).done, 2, "the broken stroke does not count")
+	T.ok(not w.bury.step(npc, job, w.now + 100))
+	T.eq(w.motions[#w.motions], "cdr_take_0")
+	while job.act ~= "pat" do w.now = w.now + 50 T.ok(not w.bury.step(npc, job, w.now)) w.cb.actor_on_update() end
+	npc.x = npc.x + 1
+	while job.act ~= "carry" do w.now = w.now + 50 T.ok(not w.bury.step(npc, job, w.now)) w.cb.actor_on_update() end
+	T.eq(w.bury.get_grave(1).done, 8, "patted again, not dug again")
+	while not (job.act == "set" and job.cross) do w.now = w.now + 50 T.ok(not w.bury.step(npc, job, w.now)) w.cb.actor_on_update() end
+	npc.x = npc.x + 3
+	T.ok(not w.bury.step(npc, job, w.now + 50))
+	T.eq(job.act, "carry")
+	T.eq(npc.att.cdr_cross, nil)
+	T.eq(run(w, npc, job, 60000), "done")
+	T.eq(#w.made, 9, "eight mounds and one cross")
+	w = world()
+	npc, _, job = start(w)
+	local why
+	for _ = 1, 20000 do
+		w.now = w.now + 50
+		local over, reason = w.bury.step(npc, job, w.now)
+		if over then why = reason break end
+		if job.act == "dig" then npc.x = npc.x + 2 end
+	end
+	T.eq(why, "pushed away too often")
+	T.ok(job.gave_up)
 end)
 
 return T.run()

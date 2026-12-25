@@ -44,8 +44,12 @@ function on_mcm_load()
 
 		{ id = "bury_title", type = "title", text = "ui_mcm_corpse_dragging_bury_title", align = "l", clr = {255, 200, 200, 200} },
 		{ id = "burying", type = "check", val = 1, def = d.burying },
-		{ id = "dig_time", type = "track", val = 2, min = 15, max = 120, step = 5, def = d.dig_time, prec = 0 },
+		{ id = "dig_time", type = "track", val = 2, min = 65, max = 120, step = 5, def = d.dig_time, prec = 0 },
 		{ id = "grave_time", type = "track", val = 2, min = 1, max = 120, step = 1, def = d.grave_time, prec = 0 },
+
+		{ id = "sound_title", type = "title", text = "ui_mcm_corpse_dragging_sound_title", align = "l", clr = {255, 200, 200, 200} },
+		{ id = "sounds", type = "check", val = 1, def = d.sounds },
+		{ id = "sound_volume", type = "track", val = 2, min = 10, max = 100, step = 5, def = d.sound_volume, prec = 0 },
 
 		{ id = "burn_title", type = "title", text = "ui_mcm_corpse_dragging_burn_title", align = "l", clr = {255, 200, 200, 200} },
 		{ id = "burning", type = "check", val = 1, def = d.burning },

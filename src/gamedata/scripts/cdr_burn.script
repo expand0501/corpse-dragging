@@ -6,7 +6,7 @@
 -- bodies within the merge radius (MCM). At most max_fires (MCM) bodies burn at once on the player's level.
 -- Nothing runs per frame: one 1 s check, registered only while a fire or an ash pile exists. The light is a
 -- script_light: the engine plays its animation itself (Level.cpp, ScriptLights), no Lua per frame.
--- luacheck: globals cdr_bury
+-- luacheck: globals cdr_bury quark_lua
 
 local FIRE_SEC = "cdr_fire"
 local LIGHT_ANIM = "koster_00" -- campfire light animation (zone_campfire.ltx idle_light_anim)
@@ -26,7 +26,8 @@ local ASH_HALF = { cdr_ash = { 1.12, 0.71 }, cdr_ash_st1 = { 1.12, 0.71 }, cdr_a
 	cdr_ash_tiny = { 0.38, 0.24 }, cdr_ash_dog = { 0.9, 0.57 }, cdr_ash_hoof = { 1.29, 0.86 },
 	cdr_ash_sucker = { 1.29, 0.78 }, cdr_ash_chimera = { 1.46, 0.93 }, cdr_ash_gigant = { 1.8, 1.21 } }
 local SLOPE_MAX = 0.6 -- rise per m (31 deg): a pile never tilts more
-local sqrt, cos, sin, atan, abs, max, min = math.sqrt, math.cos, math.sin, math.atan, math.abs, math.max, math.min
+local sqrt, cos, sin, tan, atan = math.sqrt, math.cos, math.sin, math.tan, math.atan
+local abs, max, min, floor, ceil, log = math.abs, math.max, math.min, math.floor, math.ceil, math.log
 local SMOKE = "cdr\\cdr_smoke" -- own steady plume (tools\cdr_smoke_particle.py); the vanilla car smoke emits in bursts: 22 particles at most
 -- The flames hang on the bones of the body, as the engine burns anybody (entity_alive.cpp StartFireParticles): game_object:start_particles
 -- moves a flame with its bone every frame. The first one starts on the back, then one more bone per check. Only the bones of the model's own
@@ -36,8 +37,14 @@ local FLAME_SIZE = { [ASH_TINY] = "_s", cdr_ash_hoof = "_l", cdr_ash_chimera = "
 local FLAME_BONES = { "bip01_spine", "bip01_spine1", "bip01_pelvis", "bip01_head", "bip01_l_thigh", "bip01_r_thigh", "bip01_l_upperarm", "bip01_r_upperarm",
 	"bip01_l_forearm", "bip01_r_forearm", "bip01_l_calf", "bip01_r_calf",
 	"spine", "spine_1", "chest", "hip", "head", "head_boss" } -- the last row: burer, chimera, pseudogiant
+-- Stalker models have no such list (all but a few, vanilla and remodels, read 2026-12-25): the engine would put one single flame on their hips.
+-- Their flames are effects of our own at these bones, moved with the body once per check: they trail behind a body that is moved while it burns.
+local MAN_BONES = { "bip01_spine", "bip01_spine2", "bip01_head", "bip01_l_thigh", "bip01_r_thigh", "bip01_l_forearm", "bip01_r_forearm",
+	"bip01_l_calf", "bip01_r_calf" }
+local FLAME_STEP = 0.03 -- m: a flame is moved when its bone lies this far from it
 local MOVED = 0.5   -- m: the body lies this far from its fire (lit while it still fell, an explosion): the fire zone is placed anew
 local AT_REST = 0.05 -- m between two checks
+local SUNK = 0.5    -- m: a body whose middle lies this far under the ground (AI map) fell through it: its fire and ash stay where they are
 local TICK_MS = 1000
 local QUICK_MS  = 1000     -- a thrown body that has a bystander (its tossers walk off) is looked at again this soon
 local SPREAD_MS = 5000     -- a body within the merge radius catches fire this long after it was dropped, or after the fire started
@@ -45,8 +52,6 @@ local SPREAD_MS = 5000     -- a body within the merge radius catches fire this l
 -- after the fire started (game time, like the stages). Own skins are drawn for the models of GAMMA's remodels; a model
 -- with another UV layout still gets a burnt pattern from them. Every other part (all stalkers) takes the generic one.
 local CHAR_S = 10
-local HOT_SHARE = 0.5    -- share of the burning time after which the cracks of the skin turn red (Expand 2026-12-22)
-local HOT = "_hot"       -- every skin has a second texture with this ending: the same cracks, red
 local CHAR_SHADER = "models\\model" -- solid: no glowing eyes, no glass left
 local CHAR_TEX = "cdr\\cdr_char"
 local GONE_TEX = "cdr\\cdr_char_none" -- fully transparent: fur and see-through parts burn away
@@ -64,17 +69,36 @@ local SKINS = { -- model texture (lower case) -> own charred skin
 	["act\\blackbloodsucker"] = "cdr\\cdr_char_bloodsucker", ["act\\brownbloodsucker"] = "cdr\\cdr_char_bloodsucker",
 	["act\\normalbloodsucker"] = "cdr\\cdr_char_bloodsucker", ["act\\swampbloodsucker"] = "cdr\\cdr_char_bloodsucker",
 }
+-- Burnt ground: flat, still effects with a shader of our own that soots whatever lies under them (tools\cdr_ground_decal.py; docs\notes.md "Burnt ground without
+-- wall marks"), laid on the ground one after another, small to large, while the body burns, and taken away in reverse order at the end of the ash.
+-- DX9 draws nothing (shaders\r1, r2). Sizes and darkness belong together: LAYERS, LADDER and SOOT there (picked in the game 2026-12-25).
+local GROUND = "cdr\\cdr_ground_%02d" -- half size GROUND_MIN x GROUND_STEP ^ (number - 1) m
+local GROUND_MIN, GROUND_STEP, GROUND_FILES = 0.186, 1.16, 21 -- to 3.6 m: the largest layer of a 3 m fire
+local LAYERS = 12
+local LAYER_FIRST, LAYER_LAST = 0.35, 1.2 -- half size of the first and the last layer, per m of fire radius
+local LAYERS_DONE = 0.6  -- share of the burning time after which all lie there
+local LAYERS_GO = 0.25   -- share of the ash time, at its end, in which they go
+local LAYER_UP = 0.02    -- m over the ground
+-- The soot leaves out what is warm in the engine's heat picture (people). A charred body and the ash pile get a trace of heat for that, too little
+-- to show in a thermal scope. Needs the modded exes' Shader Bus 5. Not on Quark: it draws that picture only for night vision and thermal scopes, and
+-- an old one left clean holes in the soot (live session 2026-12-25); there Atmospherics' own tag does it (docs\notes.md).
+local TRACE = 0.02
+local heat_lane, heat_token
+local GRASS_SEC = "cdr_grass" -- harmless zone that only pushes the grass into the ground, from the start of the fire until the ash is gone
+local GRASS_HEIGHT = 3.1 -- m over the ground, just above bend_grass_idle_radius (ltx): the shader then moves only what stands above the ground. On the ground it also threw the blades' buried roots up, as long streaks (run 20261225-103420)
+local GRASS_DEPTH = 3 -- m: its shape lies this far under the ground, so nobody ever touches it; the grass bends around the zone's own position
 local DATA_VERSION = 2     -- 2: fires keep their radius (r)
 local NO_VERTEX = 4294967295
 local STAGE_BURN, STAGE_ASH = 1, 2
 
-local fires      -- saved: fire number -> { body, zone, ash, ash_sec, stage, t0 (CTime table), burn_s, ash_s (game s), x, y, z, r (radius), gy (ground y), yaw, pitch, roll }
+local fires      -- saved: fire number -> { body, zone, grass (zone), ash, ash_sec, stage, t0 (CTime table), burn_s, ash_s (game s), x, y, z, r (radius), gy (ground y), yaw, pitch, roll }
 local by_body    -- body id -> fire number, while it burns
 local live       -- fire number -> { t0 = CTime, here = on the player's level, smoke = particles_object, light = script_light,
-                 -- flames = names of the bones that burn, bone_i = last bone tried,
+                 -- flames = names of the bones that burn, bone_i = last bone tried, fx = bone name -> { p = particles_object, x, y, z } (stalkers),
                  -- zname = the zone's name for the restrictions, bx, by, bz = where the body lay at the last check,
                  -- scan_ms = when it looks for bodies to spread to, held = the player has its body open past the burning time,
-                 -- charred = the skin its body wears: 1 charred, 2 with red cracks } (not saved)
+                 -- ground = the layers of burnt ground (particles_object), smallest first, warned = their effect is missing (logged once),
+                 -- charred = its body wears the charred skin, ash_marked = its pile has its trace of heat } (not saved)
 local guarded    -- NPC id -> { zone name -> fire number }: stalkers kept out of a fire zone (not saved: the restriction lives on the online NPC only)
 local burnt      -- body id -> true: turned to ash, its object is still there for a moment; never lit again
 local waiting    -- body id -> when it catches fire from a fire within the merge radius (not saved: every fire looks again after a load)
@@ -155,16 +179,50 @@ local function start_light(n, f)
 	l.light = lt
 end
 
+-- Our own flames (stalkers) go out: the body is ash, gone or offline.
+local function stop_flames(l)
+	for _, e in pairs(l.fx or {}) do
+		if e.p:playing() then e.p:stop() end
+	end
+	l.fx = nil
+end
+
+local function place_flames(l, body, name)
+	local fx = l.fx or {}
+	l.fx = fx
+	for _, bone in ipairs(l.flames) do
+		local e = fx[bone]
+		local at = body:bone_visible(bone) and body:bone_position(bone) -- hidden: a gore mod took it off
+		if not at then
+			if e and e.p:playing() then e.p:stop() end
+			fx[bone] = nil
+		elseif not e or not e.p:playing() then
+			local p = e and e.p or particles_object(name)
+			if p then
+				p:set_direction(vector():set(0, 1, 0)) -- the effect's up is its z, as start_particles turns it
+				p:play_at_pos(vector():set(at.x, at.y, at.z))
+				fx[bone] = { p = p, x = at.x, y = at.y, z = at.z }
+			end
+		elseif (at.x - e.x) ^ 2 + (at.y - e.y) ^ 2 + (at.z - e.z) ^ 2 > FLAME_STEP * FLAME_STEP then
+			e.x, e.y, e.z = at.x, at.y, at.z
+			e.p:move_to(vector():set(at.x, at.y, at.z), vector())
+		end
+	end
+end
+
 -- One more bone burns; the ones that burn already are asked for again (nothing happens while they play): the engine drops the flames of a
 -- body that goes offline. Nobody stops them: they end with the body, which is released when it turns to ash. (stop_particles crashes the
 -- engine on a bone that is not in the model's list.)
 local function burn_bones(f, l, body)
-	while l.bone_i < #FLAME_BONES do
+	local man = IsStalker(body)
+	local bones = man and MAN_BONES or FLAME_BONES
+	while l.bone_i < #bones do
 		l.bone_i = l.bone_i + 1
-		local bone = FLAME_BONES[l.bone_i]
+		local bone = bones[l.bone_i]
 		if cdr_settings.bone_id(body, bone) then l.flames[#l.flames + 1] = bone break end
 	end
 	local name = FLAME .. (FLAME_SIZE[f.ash_sec] or "")
+	if man then place_flames(l, body, name) return end
 	for _, bone in ipairs(l.flames) do
 		if body:bone_visible(bone) then body:start_particles(name, bone) end -- hidden (a gore mod took it off): the engine logs an error
 	end
@@ -178,10 +236,21 @@ local function start_flames(n, f)
 	if body and not body:alive() and body:section() == f.body_sec then burn_bones(f, l, body) end
 end
 
+local function stop_ground(l)
+	for _, p in ipairs(l.ground or {}) do
+		if p:playing() then p:stop() end
+	end
+	l.ground = nil
+end
+
+-- Smoke, light and flames; the burnt ground stays until the ash is gone.
 local function stop_visuals(n)
 	stop_smoke(n)
 	stop_light(n)
-	if live[n] then live[n].flames = nil end
+	if live[n] then
+		stop_flames(live[n])
+		live[n].flames = nil
+	end
 end
 
 -- Saved positions are level coordinates: smoke and light only for fires on the player's level.
@@ -218,21 +287,34 @@ end
 
 local function end_fire(n)
 	stop_visuals(n)
+	if live[n] then stop_ground(live[n]) end
 	local f = fires[n]
 	if f then
 		release(f.zone, f.zone_sec)
+		release(f.grass, GRASS_SEC)
 		if by_body[f.body] == n then by_body[f.body] = nil end
 	end
 	fires[n], live[n] = nil, nil
 	if not next(fires) then set_ticking(false) end
 end
 
-local lie_of, spawn_zone -- below
+local lie_of, spawn_zone, place_grass -- below
 
 local function vertices_at(body, p)
 	local lv = level.vertex_id(p)
 	if lv >= NO_VERTEX then lv = body:level_vertex_id() end
 	return lv, body:game_vertex_id()
+end
+
+-- Did the body fall through the ground (run 20261225-105910: probably)? Its fire would burn under the ground, out of sight. p: its fire_point.
+local function has_sunk(n, l, body, p)
+	local lv = vertices_at(body, p)
+	if lv >= NO_VERTEX or p.y > level.vertex_position(lv).y - SUNK then return false end
+	if not l.sunk then
+		l.sunk = true
+		cdr_settings.log("burn %d: body %d sank %.2f m into the ground, the fire stays", n, body:id(), level.vertex_position(lv).y - p.y)
+	end
+	return true
 end
 
 -- The fire's saved place, where its ash pile will lie: p and the ground there.
@@ -249,9 +331,11 @@ local function to_ash(n, f)
 	local body = l and l.here and level.object_by_id(f.body)
 	if body and not body:alive() and body:section() == f.body_sec then
 		local bp = fire_point(body)
-		if (bp.x - f.x) ^ 2 + (bp.y - f.y) ^ 2 + (bp.z - f.z) ^ 2 > MOVED * MOVED then
+		if (bp.x - f.x) ^ 2 + (bp.y - f.y) ^ 2 + (bp.z - f.z) ^ 2 > MOVED * MOVED and not has_sunk(n, l, body, bp) then
 			local p = vector():set(bp.x, bp.y, bp.z)
 			set_place(f, p, vertices_at(body, p))
+			stop_ground(l)
+			place_grass(f)
 		end
 	end
 	release(f.zone, f.zone_sec)
@@ -272,9 +356,24 @@ local function to_ash(n, f)
 	cdr_settings.log("burn %d: body %d is ash (%s, %s)", n, f.body, f.ash_sec, tostring(f.ash))
 end
 
+local function no_soot(obj)
+	if heat_token then shader_bus.set_object(heat_token, obj, TRACE, 0, 0, 0) end
+end
+
+-- The value is lost when the pile goes offline.
+local function ash_step(f, l)
+	local ash = heat_token and f.ash and level.object_by_id(f.ash)
+	if not ash then
+		l.ash_marked = nil
+	elseif not l.ash_marked and ash:section() == f.ash_sec then
+		l.ash_marked = true
+		no_soot(ash)
+	end
+end
+
 -- Swaps the texture of every part of the model. Not saved by the engine and lost when the body goes offline, so char_step
 -- puts it on again; the engine puts the normal textures back when it reuses the model for another object (ModelPool.cpp).
-local function char_body(body, ending)
+local function char_body(body)
 	local parts = body:get_default_shaders()
 	local solid = false
 	for _, p in pairs(parts) do
@@ -285,7 +384,7 @@ local function char_body(body, ending)
 			if solid and GONE_SHADERS[p.shader] then
 				body:set_shader(id, p.shader, GONE_TEX)
 			else
-				body:set_shader(id, CHAR_SHADER, (SKINS[string.lower(p.texture or "")] or CHAR_TEX) .. ending)
+				body:set_shader(id, CHAR_SHADER, SKINS[string.lower(p.texture or "")] or CHAR_TEX)
 			end
 		end
 	end
@@ -296,12 +395,11 @@ local function char_step(n, f, l, elapsed)
 	local body = level.object_by_id(f.body)
 	if not body then
 		l.charred = nil
-	elseif l.charred ~= 2 and not body:alive() and elapsed >= CHAR_S * (level.get_time_factor() or 1) and body:section() == f.body_sec then
-		local stage = elapsed >= f.burn_s * HOT_SHARE and 2 or 1
-		if stage == l.charred then return end
-		l.charred = stage
-		char_body(body, stage == 2 and HOT or "")
-		cdr_settings.log("burn %d: body %d is charred, skin %d", n, f.body, stage)
+	elseif not l.charred and not body:alive() and elapsed >= CHAR_S * (level.get_time_factor() or 1) and body:section() == f.body_sec then
+		l.charred = true
+		char_body(body)
+		no_soot(body)
+		cdr_settings.log("burn %d: body %d is charred", n, f.body)
 	end
 end
 
@@ -469,6 +567,7 @@ function throw_body(body, f)
 		e:get_linear_vel(throw_vel) -- tossed out of a swing: it moves already
 		e:apply_force((p.vx - sx - throw_vel.x) * k, (p.vy - sy - throw_vel.y) * k, (p.vz - sz - throw_vel.z) * k)
 	end
+	cdr_sound.fall(body, mt)
 	return true, speed
 end
 
@@ -645,6 +744,8 @@ local function move_fire(n, f, l, body, p)
 	release(f.zone, f.zone_sec)
 	f.zone, l.zname = se_zone.id, nil -- guard_release takes the old zone off the stalkers
 	set_place(f, p, lv, gv)
+	stop_ground(l) -- laid anew here by the next check
+	place_grass(f)
 	local pos = vector():set(p.x, p.y, p.z)
 	if l.smoke then l.smoke:move_to(pos, vector()) end
 	if l.light then
@@ -657,13 +758,51 @@ end
 -- Once per check: one more bone burns, and the fire follows the body.
 local function flames_step(n, f, l)
 	local body = level.object_by_id(f.body)
-	if not l.flames or not body or body:alive() or body:section() ~= f.body_sec then return end
+	if not l.flames or not body or body:alive() or body:section() ~= f.body_sec then
+		stop_flames(l) -- offline: they are lit again when it is back
+		return
+	end
 	local p = fire_point(body)
 	local px, py, pz = p.x, p.y, p.z
 	burn_bones(f, l, body)
 	local rests = l.bx and (px - l.bx) ^ 2 + (py - l.by) ^ 2 + (pz - l.bz) ^ 2 < AT_REST * AT_REST
 	l.bx, l.by, l.bz = px, py, pz
-	if rests and (px - f.x) ^ 2 + (py - f.y) ^ 2 + (pz - f.z) ^ 2 > MOVED * MOVED then move_fire(n, f, l, body, vector():set(px, py, pz)) end
+	if rests and (px - f.x) ^ 2 + (py - f.y) ^ 2 + (pz - f.z) ^ 2 > MOVED * MOVED then
+		local place = vector():set(px, py, pz)
+		if not has_sunk(n, l, body, place) then move_fire(n, f, l, body, place) end
+	end
+end
+
+-- The burnt ground: lays the layers that are due (all at once after a load) and takes away those whose time is over. A layer fades in, but goes at once.
+local function ground_step(f, l, elapsed)
+	local left = f.burn_s + f.ash_s - elapsed
+	local due = f.stage == STAGE_ASH and max(0, ceil(LAYERS * left / (LAYERS_GO * f.ash_s))) or LAYERS
+	due = min(LAYERS, floor(LAYERS * elapsed / (LAYERS_DONE * f.burn_s)), due)
+	local layers = l.ground or {}
+	l.ground = layers
+	for i = #layers, due + 1, -1 do
+		if layers[i]:playing() then layers[i]:stop() end
+		layers[i] = nil
+	end
+	if #layers >= due then return end
+	-- the ground's slope as lie_on_ground measured it: rise per m along x and z
+	local h, pitch = (f.yaw or 0) + HALF_PI, f.pitch or 0
+	local c, s, sx, sz = cos(h), sin(h), -tan(f.roll or 0) / cos(pitch), tan(pitch)
+	local nx, nz = s * sz - c * sx, -s * sx - c * sz
+	local len = sqrt(nx * nx + 1 + nz * nz)
+	for i = #layers + 1, due do
+		local half = f.r * (LAYER_FIRST + (LAYER_LAST - LAYER_FIRST) * (i - 1) / (LAYERS - 1))
+		local file = max(1, min(GROUND_FILES, floor(log(half / GROUND_MIN) / log(GROUND_STEP) + 1.5)))
+		local p = particles_object(GROUND:format(file))
+		if not p then
+			if not l.warned then cdr_settings.warn("burn: no particle for the burnt ground, layer %d", i) end
+			l.warned = true
+			return
+		end
+		p:set_direction(vector():set(nx / len, 1 / len, nz / len))
+		p:play_at_pos(vector():set(f.x, (f.gy or f.y) + LAYER_UP, f.z))
+		layers[i] = p
+	end
 end
 
 tick = function()
@@ -675,6 +814,7 @@ tick = function()
 		local l = live[n]
 		if not l then make_live(n, f) l = live[n] end
 		local elapsed = gt:diffSec(l.t0)
+		if l.here then ground_step(f, l, elapsed) end
 		if f.stage == STAGE_BURN then
 			local over = elapsed >= f.burn_s or not is_ours(f.zone, f.zone_sec)
 			local open = cdr_bodies.is_open(f.body, now) -- asked on every check: it moves the 10 s hold of a skinned mutant on (14-1)
@@ -695,6 +835,8 @@ tick = function()
 		elseif elapsed >= f.burn_s + f.ash_s then
 			release(f.ash, f.ash_sec)
 			end_fire(n)
+		elseif l.here then
+			ash_step(f, l)
 		end
 	end
 	if ticking then spread(now) end -- after the loop: it adds fires
@@ -737,8 +879,12 @@ end
 -- when the fire starts or is placed anew: the fire may turn to ash while the player is on another level.
 lie_of = function(x, gy, z, yaw, ash_sec)
 	local half = ASH_HALF[ash_sec] or ASH_HALF[ASH_SEC]
-	local hx, hz = half[1], half[2]
-	local h = yaw + HALF_PI
+	return lie_on_ground(x, gy, z, yaw + HALF_PI, half[1], half[2])
+end
+
+-- Height of the real ground at x, z (gy: about there), pitch and roll of a model that lies on it with its length turned by h; hx, hz: how far
+-- from its middle the slope is measured. Five rays: also for the dug place of a grave (cdr_bury, Expand's OK 2026-12-24).
+function lie_on_ground(x, gy, z, h, hx, hz)
 	local c, s = cos(h), sin(h) -- model X = (c, 0, s), model Z = (-s, 0, c)
 	local mid = ground_y(x, gy, z)
 	if not mid or abs(mid - gy) > 0.5 then mid = gy end
@@ -778,11 +924,11 @@ function ash_section(body)
 	return ASH_SEC
 end
 
--- Sets the fire's shape: one sphere of `radius` m (base GAMMA does the same: drx_da_main, campfire_placeable).
-local function set_radius(se_zone, radius)
+-- Sets a zone's shape: one sphere of `radius` m, `depth` m under its position (base GAMMA does the same: drx_da_main, campfire_placeable).
+local function set_radius(se_zone, radius, depth)
 	local data = utils_stpk.get_anom_zone_data(se_zone)
 	if not data then return false end
-	data.shapes[1] = { shtype = 0, offset = vector():set(0, 0, 0), center = vector():set(0, 0, 0), radius = radius }
+	data.shapes[1] = { shtype = 0, offset = vector():set(0, 0, 0), center = vector():set(0, -depth, 0), radius = radius }
 	for i = #data.shapes, 2, -1 do data.shapes[i] = nil end
 	utils_stpk.set_anom_zone_data(data, se_zone)
 	return true
@@ -791,10 +937,18 @@ end
 spawn_zone = function(pos, lv, gv, radius)
 	local se_zone = alife_create(FIRE_SEC, pos, lv, gv)
 	if not se_zone then return end
-	if not set_radius(se_zone, radius) then
+	if not set_radius(se_zone, radius, 0) then
 		cdr_settings.warn("burn: could not set the radius of zone %d", se_zone.id)
 	end
 	return se_zone
+end
+
+-- The grass around the fire's place sinks into the ground (the interactive grass of Screen Space Shaders; without it nothing happens).
+place_grass = function(f)
+	release(f.grass, GRASS_SEC)
+	local se_zone = alife_create(GRASS_SEC, vector():set(f.x, (f.gy or f.y) + GRASS_HEIGHT, f.z), f.lv, f.gv)
+	f.grass = se_zone and se_zone.id or nil
+	if not se_zone or not set_radius(se_zone, 0.1, GRASS_HEIGHT + GRASS_DEPTH) then cdr_settings.warn("burn: no zone for the grass (%s)", tostring(f.grass)) end
 end
 
 -- comm: faction of the NPC that lights it (saved: whom the fire may spread to, cdr_bury.is_spared).
@@ -825,11 +979,13 @@ function start(body, comm)
 		x = pos.x, y = pos.y, z = pos.z, r = v.fire_radius, lv = lv, gv = gv,
 		gy = gy, yaw = yaw, pitch = pitch, roll = roll, comm = comm,
 	}
+	place_grass(f)
 	fires[n] = f
 	by_body[id] = n
 	make_live(n, f)
 	set_ticking(true)
 	cdr_bodies.hold_burning(id) -- before the dragger lets the body go (its own flag would be cleared then)
+	cdr_sound.play(nil, "catch", f)
 	cdr_settings.log("burn %d: body %d (%s) lit, zone %d", n, id, f.body_sec, f.zone)
 	return n
 end
@@ -886,12 +1042,16 @@ end
 local function on_first_update()
 	live = {}
 	tick_ms = 0
+	if heat_lane then shader_bus.set(heat_lane, 1, 0, 0, 0) end
 	if next(fires) then set_ticking(true) end
 end
 
 local function on_net_destroy()
 	guarded = {} -- the stalkers go with the level, the restriction with them
-	for n in pairs(live) do stop_visuals(n) end
+	for n, l in pairs(live) do
+		stop_visuals(n)
+		stop_ground(l)
+	end
 	set_ticking(false)
 end
 
@@ -904,6 +1064,10 @@ function apply_settings()
 end
 
 function on_game_start()
+	if shader_bus and shader_bus.version() >= 5 and not quark_lua then -- before 5 obj_hotness does nothing; quark_lua: a table only Quark has
+		heat_lane = shader_bus.try_register("cdr_heat", "Corpse Dragging", "x = 1: burnt ground leaves out what is warm")
+		heat_token = shader_bus.try_register("obj_hotness", "Corpse Dragging", "charred bodies and ash piles: no soot on them")
+	end
 	RegisterScriptCallback("save_state", save_state)
 	RegisterScriptCallback("load_state", load_state)
 	RegisterScriptCallback("actor_on_first_update", on_first_update)

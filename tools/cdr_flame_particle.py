@@ -27,7 +27,8 @@ FPS_ANIM, GRID, AGE = 32.0, 4, 1.5  # flipbook of blow_00, age limit of both eff
 
 # rate per s, radius of the source (m), size at birth and grown (m), rise (m/s, from-to), drift (m/s), glow size (m) and rate
 OLD = dict(rate=12, r=0.0, s0=1.5, s1=2.0, up=(-0.25, 0.25), drift=0.6, glow=1.5, glow1=4.0, glow_rate=5)
-NEW = dict(rate=6.5, r=0.14, s0=0.35, s1=1.1, up=(0.05, 0.45), drift=0.10, glow=0.5, glow1=1.2, glow_rate=1.2)
+# lift (m): the source lies that far over the bone, which is inside the body: from there the body hid most of the flames (Expand's picture, 2026-12-25)
+NEW = dict(rate=8, r=0.28, s0=0.45, s1=1.3, up=(0.15, 0.70), drift=0.14, glow=0.6, glow1=1.4, glow_rate=1.2, lift=0.15)
 # the eight burn bones of the stalker on the backdrop reports\\cdr-flame\\tile.png, pixels: head, spine, forearms, thighs, calves
 BONES = [(352, 392), (285, 378), (272, 344), (268, 432), (222, 360), (215, 390), (170, 357), (155, 398)]
 
@@ -80,7 +81,7 @@ def build():
         dom = lambda i, kind, v0, v1, v2: {("domain_action_0001_%04d" % i, "type"): kind, ("domain_action_0001_%04d" % i, "v0"): v0,
                                           ("domain_action_0001_%04d" % i, "v1"): v1, ("domain_action_0001_%04d" % i, "v2"): v2}
         zero = three(0, 0, 0)
-        both = dom(1, 5, zero, three(s["r"] * k, 0, 0), zero)  # sphere
+        both = dom(1, 5, three(0, 0, s["lift"] * k), three(s["r"] * k, 0, 0), zero)  # sphere
         up = dom(4, 6, three(0, 0, s["up"][0] * k), three(0, 0, s["up"][1] * k), three(s["drift"] * k, 0, 0))  # cylinder
         flame = {**both, **up}
         flame.update(dom(3, 0, zero, three(s["s0"] * k, s["s0"] * k, 0), zero))
@@ -112,7 +113,7 @@ def simulate(s, seconds, stop=None, seed=3, dt=1 / 30):
             for kind, rate in (("f", s["rate"]), ("g", s["glow_rate"])):
                 for _ in range(rng.poisson(rate * dt)):
                     a, r = rng.uniform(0, 2 * math.pi), s["r"] * rng.uniform()
-                    ps.append(dict(k=kind, x=r * math.cos(a), y=0.0, vx=rng.uniform(-s["drift"], s["drift"]), vy=rng.uniform(*s["up"]),
+                    ps.append(dict(k=kind, x=r * math.cos(a), y=s.get("lift", 0.0), vx=rng.uniform(-s["drift"], s["drift"]), vy=rng.uniform(*s["up"]),
                                    s=s["s0"] if kind == "f" else s["glow"], a=1.0 if kind == "f" else 0.001,
                                    c=np.ones(3) if kind == "f" else np.array([0.714, 0.455, 0.204]), t=0.0, ang=rng.uniform(0, 360)))
         for p in ps:

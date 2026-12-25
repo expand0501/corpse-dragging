@@ -88,6 +88,7 @@ local function move_stream(npc, p)
 	if not p.stream then
 		p.stream = particles_object(STREAM)
 		p.stream:play_at_pos(pos)
+		p.snd = cdr_sound.begin(npc, "fuel", pos) -- as long as the stream, then a few drops
 	end
 	p.stream:move_to(pos, vel)
 end
@@ -136,6 +137,7 @@ function stop(id)
 	local p = pouring[id]
 	if not p then return end
 	pouring[id] = nil
+	if p.snd and not p.over then p.snd:stop() end -- interrupted
 	stop_stream(p)
 	hide_can(level.object_by_id(id), p)
 	if not next(pouring) then set_ticking(false) end

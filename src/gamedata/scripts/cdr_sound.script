@@ -1,0 +1,133 @@
+-- Corpse Dragging by Expand - the mod's own sounds (sounds\cdr\cdr_<kind>_<n>.ogg, made by tools\cdr_build_sounds.py): one player for all scripts,
+-- the scrape under a dragged body and the thud of a thrown body. The crackle of a burning body is the fire zone's own idle_sound (configs\mod_system_cdr_fire.ltx).
+-- MCM: sounds, sound_volume.
+
+local COUNT = { stab = 5, lift = 4, throw = 4, land = 6, pat = 2, drag = 1, fall = 1, fuel = 1, strike = 1, catch = 1 } -- kind -> number of files
+local PITCH = 0.08          -- one-shot sounds: up to 8 % higher or lower
+local DRAG_MS = 100         -- the scrape's place, volume and pitch are set this often
+local DRAG_FROM, DRAG_FULL = 0.1, 1.1 -- m/s: silent below, full volume from
+local DRAG_TAU_MS = 200     -- the speed is smoothed with this time constant
+local FALL_SPEED = -1.5     -- m/s: the body really falls
+local FALL_STOP = 0.5       -- it has landed when its fall is slower than this share of the fastest
+local FALL_MAX_MS = 2500    -- no landing seen until then: no sound
+local FALL_MASS = 80        -- kg: full volume from
+
+local files = {}   -- name -> sound_object, false = no such file
+local scrapes = {} -- body id -> { t, x, y, z = last check and place, v = speed, snd, on = it plays }
+local falling = {} -- body id -> { section, t0, vy = fastest fall, k = volume }
+local vel = vector() -- scratch, used at once
+
+local function file_of(kind)
+	local name = "cdr\\cdr_" .. kind .. "_" .. math.random(COUNT[kind])
+	if files[name] == nil then
+		files[name] = getFS():exist("$game_sounds$", name .. ".ogg") and sound_object(name) or false
+		if not files[name] then cdr_settings.warn("no sound %s", name) end
+	end
+	return files[name], name
+end
+
+local function any_pitch() return 1 + (2 * math.random() - 1) * PITCH end
+
+-- One sound at p that runs to its end. npc may be nil; k: share of the volume (nil = 1). Copies may overlap (two diggers).
+function play(npc, kind, p, k)
+	local v = cdr_settings.get()
+	if not v.sounds then return end
+	local snd = file_of(kind)
+	if snd then snd:play_no_feedback(npc, sound_object.s3d, 0, vector():set(p.x, p.y, p.z), v.sound_volume * (k or 1), any_pitch()) end
+end
+
+-- The same, delay in s; returns the sound to stop it with (keep it: a collected one falls silent), or nil.
+function begin(npc, kind, p, delay)
+	local v = cdr_settings.get()
+	if not v.sounds then return end
+	local there, name = file_of(kind)
+	if not there then return end
+	local snd = sound_object(name)
+	snd:play_at_pos(npc, vector():set(p.x, p.y, p.z), delay or 0, sound_object.s3d)
+	snd.volume, snd.frequency = v.sound_volume, any_pitch()
+	cdr_settings.log("sound: %s, starts in %d ms, playing %s", kind, (delay or 0) * 1000, tostring(snd:playing()))
+	return snd
+end
+
+-- Called by cdr_pull on every frame of a drag: works every DRAG_MS. The scrape is as loud as the body is fast; it rests while the body does.
+function drag(body_id, now)
+	local s = scrapes[body_id]
+	if s and now - s.t < DRAG_MS then return end
+	local body = level.object_by_id(body_id)
+	if not body then return end
+	local p = body:position()
+	if not s then
+		scrapes[body_id] = { t = now, x = p.x, y = p.y, z = p.z, v = 0 }
+		return
+	end
+	local dt = now - s.t
+	local speed = math.sqrt((p.x - s.x) ^ 2 + (p.z - s.z) ^ 2) * 1000 / dt
+	s.v = s.v + (speed - s.v) * (1 - math.exp(-dt / DRAG_TAU_MS))
+	s.t, s.x, s.y, s.z = now, p.x, p.y, p.z
+	local v = cdr_settings.get()
+	local k = v.sounds and math.min(1, (s.v - DRAG_FROM) / (DRAG_FULL - DRAG_FROM)) or 0
+	if k <= 0 then
+		if s.on then s.snd:stop_deffered() s.on = nil end
+		return
+	end
+	if not s.on then
+		if s.snd == nil then
+			local there, name = file_of("drag")
+			s.snd = there and sound_object(name) or false
+		end
+		if not s.snd then return end
+		s.on = true
+		s.snd:play_at_pos(body, p, 0, sound_object.s3d + sound_object.looped)
+		cdr_settings.log("sound: body %d scrapes, %.2f m/s", body_id, s.v)
+	end
+	s.snd:set_position(p)
+	s.snd.volume, s.snd.frequency = v.sound_volume * k, 0.92 + 0.16 * k
+end
+
+function drag_end(body_id)
+	local s = scrapes[body_id]
+	if s and s.on then s.snd:stop_deffered() end
+	scrapes[body_id] = nil
+end
+
+-- Every frame while a thrown body is in the air (Expand's OK 2026-12-24): the thud comes when its fall is braked.
+local function frame()
+	local now = time_global()
+	for id, f in pairs(falling) do
+		local body = level.object_by_id(id)
+		local shell = body and body:section() == f.section and body:get_physics_shell()
+		local e = shell and shell:get_elements_number() > 0 and shell:get_element_by_order(0)
+		if not e or now - f.t0 > FALL_MAX_MS then
+			falling[id] = nil
+			cdr_settings.log("sound: no landing of body %d seen", id)
+		else
+			e:get_linear_vel(vel)
+			if f.vy < FALL_SPEED and vel.y > f.vy * FALL_STOP then
+				falling[id] = nil
+				play(nil, "fall", body:position(), f.k)
+				cdr_settings.log("sound: body %d lands %d ms after the throw, fell at %.1f m/s, now %.1f, volume %.2f", id, now - f.t0, -f.vy, -vel.y, f.k)
+			elseif vel.y < f.vy then
+				f.vy = vel.y
+			end
+		end
+	end
+	if not next(falling) then UnregisterScriptCallback("actor_on_update", frame) end
+end
+
+-- The body has just been thrown; mass in kg.
+function fall(body, mass)
+	if not cdr_settings.get().sounds then return end
+	if not next(falling) then RegisterScriptCallback("actor_on_update", frame) end
+	falling[body:id()] = { section = body:section(), t0 = time_global(), vy = 0, k = math.max(0.4, math.min(1, math.sqrt(mass / FALL_MASS))) }
+end
+
+local function on_net_destroy()
+	for id in pairs(scrapes) do drag_end(id) end
+	if next(falling) then UnregisterScriptCallback("actor_on_update", frame) end
+	falling = {}
+end
+
+function on_game_start()
+	files, scrapes, falling = {}, {}, {}
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+end

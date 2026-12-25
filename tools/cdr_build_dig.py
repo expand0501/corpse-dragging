@@ -13,6 +13,7 @@ Nothing about the arms is tuned by hand: solve() chooses the place of the palm a
 Run (portable Blender in F:\\Claude Code\\external):
   blender.exe --background --python cdr_build_dig.py            -> preview sheets in external\\out\\dig
   blender.exe --background --python cdr_build_dig.py -- export  -> also external\\out\\dig\\stalker_bandit1a.omf
+  ... -- dig nopics overlap   -> how near shovel, hands and forearms come to trunk, thighs and head (mm inside, per frame)
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -96,6 +97,30 @@ MOURN_KEYS = [
     (120, (0.01, 0.0, 0.02), 0, 9, -5, (-0.08, 0.45, 0.0), (0.15, 0.30, 1.32), EARTH, 1.06, 0),
 ]
 MOURN_TURN, MOURN_FACE = ((4, 18), (18, 32)), -25      # he turns to the grave: left foot, right foot (frames), then stands like this
+def room(keys, first, last, blade, handle):
+    """Blade and handle m forward between two poses: room for vests (Expand 2026-12-24). First and last pose stay: all three motions share them."""
+    for i, k in enumerate(keys):
+        if first < k[0] < last: keys[i] = k[:5] + ((k[5][0], k[5][1] + blade, k[5][2]), (k[6][0], k[6][1] + handle, k[6][2])) + k[7:]
+
+
+room(DIG_KEYS, 0, 223, 0.05, 0.10)
+for a_, b_, x_, y_ in ((14, 50, 0.02, 0.03), (50, 110, 0.07, 0.11), (110, 158, 0.06, 0.10)): room(PAT_KEYS, a_, b_, x_, y_)
+def tune(keys, frames, low=None, lean=0, yaw=0, blade=0, handle=0):
+    """Changes the poses at these frames: the left hand's place on the shaft (m from the tip), degrees more lean and chest yaw, m forward for blade and handle."""
+    for i, k in enumerate(keys):
+        if k[0] in frames: keys[i] = k[:3] + (k[3] + lean, k[4] + yaw, (k[5][0], k[5][1] + blade, k[5][2]), (k[6][0], k[6][1] + handle, k[6][2]), k[7], k[8] if low is None else low) + k[9:]
+
+
+# Since room() the left arm did not reach its grip while the shovel hangs on it: the shovel slid and jumped up to 23 mm at the change of hands (run 20261224-152039).
+# Lines "REACH" (mode `reach`) and "JUMP" must stay near 0.
+TUNE = """
+tune(DIG_KEYS, (106, 112), lean=4, yaw=-4)
+tune(DIG_KEYS, (164, 175, 182, 193, 204, 217, 223), low=0.92)
+tune(DIG_KEYS, (204, 217, 223), yaw=-5, handle=-0.02)
+tune(PAT_KEYS, (68, 75, 79, 90, 97, 101, 114, 132), low=1.03)
+tune(PAT_KEYS, (114, 132), yaw=-2, lean=2)
+"""
+exec(next((a_[4:] for a_ in sys.argv if a_.startswith("try=")), TUNE))   # "try=tune(DIG_KEYS, (217, 223), low=0.9)": other values for one run
 held = {}
 
 
@@ -244,8 +269,9 @@ def soft(x, w=2.0):
 DPSI = np.degrees(PSI[:, None] - PSI[None]); DPHI = np.degrees(PHI[:, None] - PHI[None]); DPHI = (DPHI + 180) % 360 - 180
 SPSI = (DPSI / 10) ** 2 * 1.5
 SL = ((DPHI[:, None, :, None] / 10) ** 2 * 6 + (DPSI[None, :, None, :] / 10) ** 2 * 1.5).reshape(len(PHI) * len(PSI), -1)
-SLANTS, SLANT = (-21, -14, -7, 0, 7, 14, 21), {}   # degrees the shaft lies diagonally in the fist: the best one per grip
-FIXED = {}                             # right hand: thumb -> palm on the shaft (index of PHI), the same in all motions: the shovel is rigid on it
+SLANTS, SLANT = (-21, -14, -7, 0, 7, 14, 21), {("r", 1): -14, ("r", -1): 21}   # degrees the shaft lies diagonally in the fist: the best one per grip
+FIXED = {1: 0, -1: 15}                 # right hand: thumb -> palm on the shaft (index of PHI), the same in all motions: the shovel is rigid on it.
+#                                        Found by solve() on 2026-12-23 ({} searches again), kept: another palm changes pat and bowed head too
 
 
 def phases(s, last, grips, loop):
@@ -478,6 +504,13 @@ def shovel_matrix(name, f):
 
 SETS = (("cdr_dig_0", DIG_KEYS, DIG_GRIPS), ("cdr_pat_0", PAT_KEYS, PAT_GRIPS), ("cdr_mourn_0", MOURN_KEYS, ()))
 if "dig" in sys.argv: SETS = SETS[:1]                  # a quick look at the stroke alone
+if "pat" in sys.argv: SETS = SETS[1:2]
+if "reach" in sys.argv:                                # quick: how far the left hand is off the shaft while it carries the shovel (mm)
+    for n, k, g in SETS:
+        poser(n, k, g)(0)
+        for h_, a_, b_ in g:
+            if h_ == "r": print("REACH", n, a_, b_, " ".join("%d:%d" % (f, round(ARMS[n]["l", f]["miss"] * 1000)) for f in range(a_ - EARLY, b_ + 5)))
+    sys.exit()
 if "plan" in sys.argv:                                 # only the arms, as numbers
     for n, k, g in SETS:
         poser(n, k, g)(0)
@@ -496,6 +529,9 @@ for name, keys, grips in SETS:
     sw = [(0, "r")]
     for h, a, b in grips:
         if h == "r": sw += [(max(a - EARLY, 0), "l"), (b + 2, "r")]
+    for (f0, s0), (f, s) in zip(sw, sw[1:]):
+        (p0, r0), (p, r) = offset(name, f0, s0), offset(name, f, s0)
+        print("JUMP %s %d ms: %.1f mm, %.2f degrees" % (name, round(f / 30 * 1000), np.linalg.norm(p - p0) * 1000, np.degrees(np.arccos(np.clip((np.trace(hpb(*np.radians(r0)).T @ hpb(*np.radians(r))) - 1) / 2, -1, 1)))))
     for f, s in sw:
         p, r = offset(name, f, s)
         print("SWAP %s %d ms bip01_%s_hand pos { %s } rot { %s }" % (name, round(f / 30 * 1000), s, ", ".join("%.4f" % x for x in p), ", ".join("%.2f" % x for x in r)))
@@ -504,8 +540,40 @@ for name, keys, grips in SETS:
             if d > 0.01 or w > 1.5: print("   not rigid at frame %d: %.3f m, %.1f degrees" % (g, d, w))
             o = "l" if s == "r" else "r"; a1, a2 = offset(name, f, o), offset(name, g, o)
             if f and np.linalg.norm(a1[0] - a2[0]) > 0.015: print("   the other hand moves at frame %d: %.3f m" % (g, np.linalg.norm(a1[0] - a2[0])))
-print("TIP height", [(f, round(float(held["cdr_dig_0", f][0][2]), 3)) for f in range(96, 180, 4)])
+if "pat" not in sys.argv: print("TIP height", [(f, round(float(held["cdr_dig_0", f][0][2]), 3)) for f in range(96, 180, 4)])
 print("PATS", [round(f / 30 * 1000) for f in PATS]); print("STAB %d ms, THROW %d ms, lengths %s" % (STAB / 30 * 1000, THROW / 30 * 1000, [round((k[-1][0]) / 30 * 1000) for _, k, _ in SETS]))
+def overlap(name, last, step=3):
+    """How near (m, negative = inside) shovel, forearms and hands come to trunk, thighs and head: name -> [(frame, distance)]."""
+    from mathutils.bvhtree import BVHTree
+    skin = next(o for o in bpy.data.objects if o.type == "MESH" and "bip01_spine1" in o.vertex_groups)
+    group = {g.index: g.name for g in skin.vertex_groups}
+    main = [group[max(v.groups, key=lambda g: g.weight).group] for v in skin.data.vertices]
+    soft_ = [any(k in m for k in ("spine", "pelvis", "thigh", "neck", "head")) for m in main]
+    faces = [tuple(q.vertices) for q in skin.data.polygons if all(soft_[i] for i in q.vertices)]
+    parts = {"%s %s" % (s, k): [i for i, m in enumerate(main) if m.startswith("bip01_%s_%s" % (s, k))][::3] for s in "rl" for k in ("hand", "finger", "forearm")}
+    rod = np.array(cdr_ogf.submeshes(SHOVEL)[0]["pos"], float)[::4] * SCALE
+    use(bpy.data.actions[name]); rows = {}
+    for f in range(0, last + 1, step):
+        bpy.context.scene.frame_set(f); bpy.context.view_layer.update()
+        e = skin.evaluated_get(bpy.context.evaluated_depsgraph_get()); w = [e.matrix_world @ v.co for v in e.data.vertices]
+        tree = BVHTree.FromPolygons(w, faces)
+        m, t = shovel_matrix(name, f); pts = {"shovel": [Vector((S @ (m @ v + t)).tolist()) for v in rod]}
+        for k, ids in parts.items(): pts[k] = [w[i] for i in ids]
+        for k, cs in pts.items():
+            d = 9
+            for c in cs:
+                at, n, _, dist = tree.find_nearest(c)
+                if (c - at).dot(n) < 0 and dist < 0.25 and all(tree.ray_cast(c, Vector(v))[0] for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))): dist = -dist
+                d = min(d, dist)
+            rows.setdefault(k, []).append((f, d))
+    for k, r in rows.items():
+        inside = [f for f, d in r if d < 0]
+        print("OVERLAP %s %-9s nearest %.3f m at frame %d; inside at %s" % (name, k, *min((d, f) for f, d in r), " ".join("%d:%.0f" % (f, -1000 * d) for f, d in r if d < 0) or "-"))
+    return rows
+
+
+if "overlap" in sys.argv:
+    for name, keys, _ in SETS: overlap(name, keys[-1][0])
 keep_only(acts)
 if "export" in sys.argv: export(acts, OUT)
 

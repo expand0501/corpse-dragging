@@ -1,0 +1,33 @@
+; Corpse Dragging by Expand - thrown earth (tools\cdr_earth_particle.py)
+[_group]
+version = 3
+flags = 0
+effects_count = 3
+timelimit = 0
+
+[effect_0000]
+effect_name = cdr\cdr_earth_dust
+on_play_child =
+on_birth_child =
+on_death_child =
+time0 = 0
+time1 = 0
+flags = 5
+
+[effect_0001]
+effect_name = cdr\cdr_earth_crumb
+on_play_child =
+on_birth_child =
+on_death_child =
+time0 = 0
+time1 = 0
+flags = 5
+
+[effect_0002]
+effect_name = cdr\cdr_earth_clod
+on_play_child =
+on_birth_child =
+on_death_child =
+time0 = 0
+time1 = 0
+flags = 5

@@ -29,6 +29,7 @@ local function world(no_file)
 		getFS = function() return { exist = function() return not no_file and {} or nil end } end,
 		cdr_burn = { fire_point = function() return w.target end },
 		cdr_settings = { bone_id = function() return 7 end, log = function() end, warn = function() w.warned = w.warned + 1 end },
+		cdr_sound = { begin = function(_, kind) w.snd = { kind = kind, stop = function(s) s.cut = true end } return w.snd end },
 		particles_object = function()
 			w.streams = w.streams + 1
 			return {
@@ -60,6 +61,7 @@ T.test("can and stream come and go with the motion; nothing runs per frame after
 	T.eq(w.streams, 1)
 	T.eq(w.flows, true)
 	near(w.p.x, 10.4125) near(w.p.y, 0.88) near(w.p.z, 0.03) near(w.v.x, 0.9) near(w.v.z, 0)
+	T.eq(w.snd.kind, "fuel")
 	w.at(3810)
 	T.eq(w.flows, false)
 	T.ok(w.npc.att)
@@ -113,6 +115,21 @@ T.test("no particle file: the can without a stream, one warning", function()
 	T.ok(w.npc.att)
 	T.eq(w.streams, 0)
 	T.eq(w.warned, 1)
+end)
+
+T.test("the pouring sound: cut when interrupted, runs out by itself otherwise; none before the stream", function()
+	local w = world()
+	w.fuel.start(w.npc)
+	w.at(900)
+	T.eq(w.snd, nil)
+	w.at(1010) w.at(2000)
+	w.fuel.stop(1)
+	T.eq(w.snd.cut, true)
+	w = world()
+	w.fuel.start(w.npc)
+	w.at(470) w.at(1010) w.at(3810) w.at(5340)
+	T.eq(w.snd.kind, "fuel")
+	T.eq(w.snd.cut, nil)
 end)
 
 return T.run()

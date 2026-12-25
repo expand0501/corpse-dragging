@@ -17,6 +17,8 @@ blowout_particles       = cdr\cdr_none
 ; that is 4 s of flames and then black smoke until 15 s, over the flames of cdr_burn. Living ones still show it when they are hurt.
 idle_small_particles    = cdr\cdr_none
 idle_big_particles      = cdr\cdr_none
+; own crackle, looped by the engine as long as the zone burns (tools\cdr_build_sounds.py)
+idle_sound              = cdr\cdr_fire_1
 ; no damage to the body: every hit would start that effect on it again
 ignore_nonalive         = true
 
@@ -76,7 +78,7 @@ visual                  = dynamics\cdr\cdr_ash_chimera
 $spawn                  = "physics\cdr_ash_gigant"
 visual                  = dynamics\cdr\cdr_ash_gigant
 
-; Graves (cdr_bury.script). Own mounds: tools\cdr_build_mound.py, texture vanilla grnd\grnd_land_01; same kind of object as the ash piles.
+; Graves (cdr_bury.script). Own mounds: tools\cdr_build_mound.py, texture cdr\cdr_earth; same kind of object as the ash piles.
 [cdr_mound1]:cdr_ash
 $spawn                  = "physics\cdr_mound1"
 visual                  = dynamics\cdr\cdr_mound1
@@ -89,8 +91,75 @@ visual                  = dynamics\cdr\cdr_mound2
 $spawn                  = "physics\cdr_mound3"
 visual                  = dynamics\cdr\cdr_mound3
 
+[cdr_mound4]:cdr_ash
+$spawn                  = "physics\cdr_mound4"
+visual                  = dynamics\cdr\cdr_mound4
+
+[cdr_mound5]:cdr_ash
+$spawn                  = "physics\cdr_mound5"
+visual                  = dynamics\cdr\cdr_mound5
+
+[cdr_mound6]:cdr_ash
+$spawn                  = "physics\cdr_mound6"
+visual                  = dynamics\cdr\cdr_mound6
+
+[cdr_mound7]:cdr_ash
+$spawn                  = "physics\cdr_mound7"
+visual                  = dynamics\cdr\cdr_mound7
+
+[cdr_mound8]:cdr_ash
+$spawn                  = "physics\cdr_mound8"
+visual                  = dynamics\cdr\cdr_mound8
+
+; where the NPC digs (tools\cdr_build_pit.py); no obstacle: it stands beside it and walks over it
+[cdr_pit1]:cdr_ash
+$spawn                  = "physics\cdr_pit1"
+visual                  = dynamics\cdr\cdr_pit1
+is_ai_obstacle          = false
+
+[cdr_pit2]:cdr_ash
+$spawn                  = "physics\cdr_pit2"
+visual                  = dynamics\cdr\cdr_pit2
+is_ai_obstacle          = false
+
 ; model by facelessez ("Even More Hideout Furnitures"), copied with permission
 [cdr_grave_cross]:cdr_ash
 $spawn                  = "physics\cdr_grave_cross"
 visual                  = dynamics\cdr\cdr_cross
 fixed_bones             = link,link1
+
+; Pushes the grass into the ground around a fire until its ash is gone (cdr_burn.script): the engine bends the grass around a zone, drawn by the
+; interactive grass of Screen Space Shaders; without it nothing happens. Nothing else: no power, sound, effect or light, and its shape lies
+; under the ground, where nobody touches it. Not from zone_base or campfire_base: their sounds and script binder cannot be taken out here.
+[cdr_grass]
+$spawn                  = "zones\cdr_grass"
+class                   = ZS_MBALD
+; 1 = steady; radius in m: the zone hangs just above it (GRASS_HEIGHT in cdr_burn.script, change both), so the shader leaves the blades' roots
+; alone and pulls down the more the higher a blade stands. Strength 1 = as under somebody's feet; it grows by about 1 per second.
+; 3 m and 40: hidden up to about 1.8 m from the middle, shorter up to about 2.5 m (simulated on Cordon's grass)
+bend_grass_idle_anim    = 1
+bend_grass_idle_str     = 40
+bend_grass_idle_radius  = 3
+bend_grass_idle_speed   = 1.0
+; the lines the engine demands of every zone
+min_start_power         = 0
+max_start_power         = 0
+attenuation             = 1
+hit_type                = burn
+hit_impulse_scale       = 0
+effective_radius        = 1
+disable_time            = -1
+disable_time_small      = -1
+disable_idle_time       = -1
+ignore_nonalive         = true
+ignore_small            = true
+ignore_artefacts        = true
+awaking_time            = 0
+blowout_time            = 0
+accamulate_time         = 0
+blowout_wind            = false
+blowout_light           = false
+idle_light              = false
+pick_dof_effector       = false
+ef_anomaly_type         = 1
+ef_weapon_type          = 13

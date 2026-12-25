@@ -1884,3 +1884,242 @@ Expand's yes to install and test (2026-12-24). `gamma-reviewer`: no findings. Of
 - Numbers: 0.06 m off its place, facing 0.97 at the start; 7 s from the end of the pats to the start of the motion, the first ~2 s standing or turned away.
 - Not reproduced: the digger that did not reach the head of the grave (run 20261224-041857). One run proves no rate.
 - The suite's `bury_cross` camera now covers the way there and back, `DATA cross way` lines twice a second.
+
+## Mounds without the flat border (2026-12-24, in `src` with Expand's yes, not seen in game)
+
+Expand saw a straight edge in the grave's earth (GIF of run 20261224-053148).
+
+- Cause (measured in the shipped models): the flat border around the heap was never cut, because the cut-off (-0.108 m) lay below it (-0.105 m); a 3.0 x 1.6 m rectangle, visible where the ground dips more than 0.1 m.
+- `tools\cdr_build_mound.py`: the sides go down to 0.335 m (`DEEP`), the sheet ends there in an irregular outline (`R_END`), no clods past the foot. Shape above the ground unchanged. Preview on a 0.25 m dip: `reports\cdr-mound\pile_*_uneven_head.png`; the old model shows the edge there, the new one does not.
+- Not solved: ground that rises through the mound (dark lump in the GIF); the mound is one stiff piece.
+
+### Run 20261224-144045 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury FAIL, 13 checks passed, `cross_set_by_hand` and `line_said` failed
+
+- Mounds, by eye (`reports\corpse-dragging-shots\20261224-144045-mound.jpg`): irregular outline, no straight edge at stages 2 and 3. Another place than run 20261224-053148, so the dip there is not proven in game.
+- Mod bug, cause of the open item from run 20261224-041857: the digger stood 0.04 m off its place for 4.5 s, facing 0.90 (26 degrees off); `cdr_scheme.to_spot` wants 0.97 (`TOSS.cos`, 14 degrees). 12 s after the pats (`CROSS_WALK_MS`) the job ended and the 1 s check put the cross there (verified, log).
+  Why it does not turn (verified in the baseline engine's code, in game an inference): `CSightManager::update` turns a standing NPC's feet only when head and body are more than `max_left_torso_angle` / `max_right_torso_angle` apart (defaults 90 / 60 degrees); a smaller rest is left to the head. `to_spot` also serves digging and tosses, so they can wait the same way.
+- Fixed 2026-12-24 in `cdr_scheme.to_spot` (`TURN`, fixed script values), not seen in game: it looks 115 degrees round until the feet turn, then at its target. Offline test fails without the fix.
+- No [CDR] warning or Lua runtime error. Cross motion and final sway not seen (never started); the camera stood in a bush.
+
+### Fixes after run 20261224-152039 (Expand's four points; in `src` since run 20261224-161830)
+
+The new motions wait for Expand's yes to the pictures; script, models and motions belong together (`reports\burial-fix\install.sh` copies all of them). The builders in `tools` already have the new values.
+
+- Dark flash (cause read in the baseline's `LightTrack.cpp`): a new object starts with 5 of 26 sky rays and fades to the full value with a time constant of 1 s, only while it is drawn. Now the next mound, the next pit and the cross are made early, wait under the ground (`DOWN`: 1.0, 0.5, 2.2 m) and are lifted when due (`make_early`, `make`; saved in `g.wait`). `tools\cdr_ogf_light.py` gives the models a tall bone box, so their light is measured 0.36-0.65 m above the ground while they wait. Run it after every export of these models. To check in game: the lifted place after save and load.
+- Cross: `CROSS_SINK` 0.40 -> 0.06 (the slanted lower bar was half in the ground); the three pushes are shorter, the hands hold it lower on the post.
+- Cross swap: the standing cross takes place and angle from the cross in the hand, and the hand's one goes in the same update.
+- Shovel: since `room()` the LEFT arm did not reach its grip while the shovel hangs on it (the right one always did). `TUNE` in `cdr_build_dig.py`: jumps at the change of hands 17.6 / 13.8 / 22.7 mm -> at most 0.2 mm in the exported file. Price: left forearm up to 15 mm in the body in the pats (before 11), up to 7 mm for a moment in the dig (before 0).
+- Offline: all tests pass against the staged script (two new ones), luacheck clean.
+
+### Run 20261224-165651 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury_interrupt, bury_death, bury_save, bury_load PASS, 44 checks, 0 FAIL; one flaw the checks do not see
+
+- Interruption and death: props gone from the hands, grave waits, the second stalker goes on with the same stroke count and finishes (after 19.6 and 19.2 s).
+- Save and load: new checks `height_mound`, `height_pit`: the same height to the mm after the load; the rest of the grave is finished from there. NOT covered: the models waiting under the ground were not online yet when the test saved, so their height after a load was not compared.
+- FLAW (verified in the log, `bury_interrupt`): the second digger stood 0.05 m from its place at the head of the grave but faced -0.13 when the 12 s (`CROSS_WALK_MS`) were over: "it did not reach the head of the grave". The 1 s check set the cross; no cross by hand, no line. 1 of the 6 burials finished in the runs from 152039 on. Cause unknown: arrived late or did not turn (`turn_on`); not in the log. The runner leaves the loot window open in this scenario (it covers the pictures); whether that matters is unknown.
+- Hand change: at most 13 ms late in the finished graves' strokes, once 56 ms (right around the save). Gaps between updates 551-646 ms in all strokes but one (140 ms).
+- The 4 "FATAL blocks" of `log-triage.ps1` are the same script-loading lines once per load, no crash.
+
+### Run 20261225-053844 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): sounds, drag_burn PASS 14 checks, throw_dog PASS 7
+
+- Log: scrape starts at 0.15 and 0.25 m/s; fuel starts with the pouring; match queued 600 ms ahead by the engine; thud 637 ms after the throw (planned flight 600 ms), fall braked from 6.4 to 1.1 m/s. No missing sound file, no error from the mod.
+- Not proven: how anything sounds, that the fire's crackle and the catch are heard (not logged), landing of a tossed stalker.
+
+### Run 20261224-204202 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury PASS, 21 checks
+
+- Burial sounds (verified by the log): 8 strokes x stab, lift, throw, land and 2 pats = 34 sounds, each 1-13 ms after its time, at the blade or on the grave; none missing. The digger's own updates came up to 576 ms apart in the same strokes, so without the check per frame the sounds would have been up to that late.
+- Preview approved by ear by Expand before the run; volume and feel in game not judged yet. The cross pushes (NPC's update) are not logged.
+
+### Run 20261224-180039 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury PASS, 20 checks
+
+- Dug place on measured ground (`cdr_burn.lie_on_ground`, five rays per hole, two per grave; Expand's OK 2026-12-24): lies flat, no dome, no gap; sank 0.117 m, then gone. The ground there was nearly level (1 degree), so the slope case is proven offline only. Nobody pushed the digger: walking back not seen.
+- Bug seen by Expand (clip 18:03:50): a camp roasting stick (`stick_kolbasa` or like, inference from the look) stayed in the right hand through the whole job. The game's camp animation puts it there and only its own end takes it out; the drag cut that off (inference). Fixed after the run: `empty_hands` in `cdr_scheme`, once a second while a job runs, not while the NPC still gets up; through the game's handler, so Campfire Expanded keeps its record. Offline test only.
+
+### Run 20261224-174202 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury FAIL (17 checks passed, 2 failed), bury_row PASS (2 checks)
+
+Shovel motions and new dug place copied to `src` before it (old files: `reports\burial-shovel-pit\old`). Pictures: `reports\corpse-dragging-shots\20261224-174202-*.jpg`.
+
+- Mod bug (verified by picture and distances): a passing stalker walked into the digger and shoved it along while its motion played, 5.7 m, then 12.6 m; it dug on there, three dug places. Fixed after the run (`pushed`, `PUSHED`): more than 0.8 m off its place it lets go of everything, walks back and begins that part again, 8 times at most. Offline test only, fails without the fix; not seen in game.
+- `dug_place` FAIL: follows from the shove (several places of size 1). `dug_place_gone` FAIL: test bug, the start height was read while it was already sinking; the record was gone in time. Runner fixed, new check `at_the_grave`.
+- Late turn at the cross: arrived after 7.8 / 2.4 / 8.6 s, turned after 10.3 / 4.8 / 8.6 s, cross set and line said three times out of three. The old limit of 12 s would have held too: the fix is not proven by this run.
+- Shovel out and away: seen, both work. Graves of one camp: 2.09 m apart (planned 3.0), 13 degrees, by eye side by side with a gap.
+- Dug place on falling ground: no gap, but the skirt shows as a dome (pictures `pitzoom`). Inference: its slope comes from the AI map, which does not follow the real ground there. Open: measure the ground with rays (needs Expand's OK).
+
+### Shovel out and away, dug place, graves in a row, late turn (1.5.0, 2026-12-24 evening): offline only, no game run
+
+- Late turn at the cross (flaw of run 20261224-165651). The walk and the turn shared one limit of 12 s. Runs 144045, 152039, 163957: 3-7.5 s to get there, then 2-3 s to turn from about -0.90 to 0.97, passing -0.15 on the way. The failed one stood in place at -0.13 when the time ran out. Inference: it arrived late (not logged then) and was in the middle of the turn. Now 20 s for the way and at least 8 s from the arrival (`CROSS_WALK_MS`, `CROSS_TURN_MS`); the log says when it arrived and when it had turned. Regression test in `bury_test.lua` (fails without the extra time).
+- Shovel: `tools\cdr_build_shovel.py` -> `cdr_shovel.omf` with `cdr_take_0` (2.4 s) and `cdr_stow_0` (2.5 s, the same way back). Its last pose is the first of the dig to 0.4 degrees; hands on the shaft within 1 mm; wrist at most 54 degrees; the shovel grows behind the hip as the cross does. A model without them has the shovel at once. The growth runs in the NPC's updates (up to 0.6 s late); a per-frame version needs Expand's OK.
+- Dug place: the model ended at the height of flat ground, hence the gap (reproduced on bumpy ground in Blender, `cdr_build_pit.py -- uneven`). Now a skirt of loose earth goes 14 cm down (`SKIRT` in `cdr_earth_texture.py`); the loose clods outside are gone, they floated; `PIT_UP` 1.5 -> 1.0 cm. Ground that rises more than about 2 cm under the floor still comes through it.
+- Dug place sinks 12 cm in 30 s, beginning 30 s after the body is covered, moved by the 1 s check (about 4 mm a step); saved as `pits_ms`.
+- Graves side by side: `cdr_row.script`. The dragger walks 1.6 m past the wanted middle and stops 0.8 m short of that point (`arrive_dist`), so the body should lie about in the middle: an estimate, to be measured in game (`bury_row`).
+- Runner: `bury` has `takes_and_stows`, `dug_place_gone`; new scenario `bury_row`.
+- Pictures and staged files: `reports\burial-shovel-pit`, `external\out\shovel`.
+
+### Run 20261224-163957 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury PASS, 17 checks, 0 FAIL; shovel fixed, new dug place
+
+- Shovel over the head: cause verified. In every stroke the NPC had one gap of 592-624 ms between two updates (`longest gap` in the log), the motion leaves 167 ms. Fix: `swap_hands` changes the hand from the per-frame callback while somebody digs (Expand's OK for per-frame work 2026-12-24); latest change in the dig strokes 4-13 ms. No flip in any of the 8 strokes (a picture every 0.25 s; the flip lasted 0.35 s). Regression test in `bury_test.lua`. Everything else in `step` can still come up to 0.6 s late.
+- Dug place low and wide (Expand: "too tall and thick"): `cdr_earth_texture.py` (`PIT` 1.6 m, `RIM` 0.036, alpha), `cdr_build_pit.py` (shader `models\model_aref`). Highest point 9.7 -> 5.3 cm (big), 7.7 -> 4.5 cm (small), width 1.33 / 0.88 m. By eye: reads as a flat hole with loose earth around it, blade goes into it; the separate clods hardly show at this distance. No verdict from Expand yet. Old files: `reports\pit-low`.
+- Tessellation (correction of the older note): on DX11 the engine's model shader can use it (`xrRenderPC_R4\blender_deffer_model.cpp`, `TessMethod`), but only with an entry in the game's one `shaders.xr`; not used, it cannot open the ground either.
+- No new `gamma-reviewer` run for the per-frame change (this version had its one run).
+- Pictures: `reports\corpse-dragging-shots\163957-*.jpg`. The other four: run 20261224-165651.
+
+### Run 20261224-161830 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark): bury PASS, 17 checks, 0 FAIL; one visible bug
+
+The staged fixes were copied into `src` before it (Expand's yes 2026-12-24); offline tests passed. Pictures: `reports\corpse-dragging-shots\161830-*.jpg`; clip of Expand from 16:21:29 (strokes 3 and 4).
+
+- BUG, shovel flips (verified by eye, both throws in the clip; the 0.5 s pictures cannot show it for the other strokes): after the throw the shovel turns with the opening right hand until the blade is over the digger's head, for about 0.35 s, then jumps back. It still hangs on the right hand when that hand opens (6733 ms): the change to the left hand at 6567 ms shows about 0.5 s late. The change at 2800 ms works.
+- Cause of the delay: unknown. Inference: `step` runs in the NPC's scheduled update (`CustomMonster.cpp`: t_min 100, t_max 250 ms), the motion leaves only `EARLY` = 5 frames (167 ms). Not measured: the real gaps between updates. The jumps of a few mm fixed before were not this.
+- Dark flash gone at mounds 3 and 4 (clip): patch brightness steady within about 4 of 255 in the 2 s after the change (before: 32 -> 44).
+- Nothing of the waiting models seen above the ground in the frames looked at. Cross: stands on the ground with the slanted bar free, no jump in the 0.5 s pictures; a bush hides the hands, so the swap itself is not proven.
+- `line_said` judged for the first time: passed. Not run: `bury_interrupt`, `bury_death`, `bury_save`, `bury_load`.
+
+### Run 20261224-152039 (1.5.0 not built, live link, `Claude Test`, save `claude_test`, Quark, evening sun): bury 16 checks passed, 1 FAIL = test bug
+
+- The FAIL (`step_5`) is the runner's (verified): a local `seen` hid the log helper, so `line_said` was never judged. Renamed in the runner, not run since. The log has the line: `says a line at the grave: ...idle_24`, no `grave: no`.
+- Turning fix works in game: the digger went from facing -0.90 to 0.97 at its place in about 2 s, cross set by hand.
+- `eight_mounds`, `one_mound_per_stroke` (8.2-8.8 s apart), `dug_place` passed; digging and pats 79.5 s, whole job 100.3 s.
+- By eye (`reports\corpse-dragging-shots\152039-*.jpg`, a frame every 0.75 s): dug place under the blade, floor visible, both sizes; earth on the blade and in the air visible by day; pats show no arm in the body at this resolution.
+- Open, mound swap: each new mound appears darker and more saturated than the old one and fades to its final brightness in about 2 s (patch mean 32/28/25 -> 44/40/37 at mound 7). Cause (inference; read in the baseline's `LightTrack.cpp`): the engine gathers the ambient light of every new object from a few sky rays a frame and smooths it.
+- By eye: in direct sun the earth is orange-brown against grey-brown ground. Not checked: night, bulky suits.
+- No Lua error of the mod in the log.
+
+## New look of the burial (Expand 2026-12-24, in `src` with Expand's yes, not seen in game)
+
+All values are fixed (script) but `dig_time`: 65-120 s, default 65 (before 15-120, 40), so there are at least 8 strokes and every mound has its own (Expand: "Make it so all stages can be displayed").
+Unused since then, not deleted: `cdr_dirt.pe`, `cdr_dirt.dds`, `tools\cdr_dirt_particle.py`.
+
+- Earth: own `cdr\cdr_earth` (`tools\cdr_earth_texture.py`, from vanilla `grnd_dirt_dark_01`). `grnd_land_01` is light clay in Expand's build (texture pack).
+- Eight mounds (`cdr_build_mound.py`, the old three are 3, 6 and 8), one step at a time (`want_of`, `raise`), also from the 1 s check when one is behind (a grave of an older save).
+- Thrown earth: `tools\cdr_earth_particle.py`, groups `cdr_earth`, `cdr_earth_land`; the heap on the blade shrinks for 260 ms meanwhile. Particle objects are held (`fx_held`): the engine destroys one when Lua collects it.
+- Dug place: `cdr_build_pit.py`, two sizes. Real relief plus bump: skinned models get neither tessellation nor steep parallax from their shader (`CBlender_deffer_model`), and the ground cannot be opened, so the floor lies 2-3 cm above it.
+- Motion: blade 5 cm and handle 10 cm farther from the body in the dig, 2-7 / 3-11 cm in the pats (`room`). Overlap before: hands and forearms up to 26 mm inside the body; now none in the dig, the left forearm up to 11 mm for a moment in the pats. Wrists at most 50 (dig), 56 degrees (pats).
+- Review (`gamma-reviewer`): one finding, fixed in the staged script with a test: a save with one of the three old mounds showed the new, smaller model of that number; it is replaced once by the right one. A changed look target does reach the engine while the state stays the same (`eva_state_mgr_direction`, vanilla script, read).
+
+## Moved from CLAUDE.md (2026-12-24)
+
+- **Burying** (1.5.0, not built): run 20261223-002044, look not accepted by Expand. Fixed offline 2026-12-23, not seen in game: sky look, stuck at the cross, `line_said`. New motion from Expand's clip in `src`, runs in game (run 20261223-183546); earth on the blade seen in run 20261223-190129 (no verdict from Expand yet): `docs\notes.md` "Dig from the clip". Cross: stalkers walk around it in open ground, not when the destination is at it; tests stopped (Expand 2026-12-23). Interruption, death of the digger and save/load pass (run 20261223-234004). Open: distance per place kind, base GAMMA. `docs\history.md` (that run), `docs\notes.md` "Corpse burying", `tools\grip_fit\README.md`.
+- Burning: flames and skin (1.3.x) accepted. A moved burning body's zone waits until the player stepped away (Expand 2026-12-19), its ash pile does not. Not seen in game: hand-warming, ash piles and their tilt, a mutant toss. Put-away look not accepted; flames on the dragger after its way home not checked; toss arms sometimes dangle; side-on limit `AXIS_COS`. Not coded: fixed burn spots.
+- Reviews (`docs\reviews\`): eighth offline only; ninth: findings 1-7 fixed offline, not seen in game. A body the player is dragging is not protected (readme only, Expand 2026-12-17). Cause unknown: a free helper answering a call late or not at all (7-13 s).
+- Several drags at once: proven up to three moving, five claimed (`docs\history.md` "Session 35"); never 5 moving together. Snags on `claude_test` about 30 m out at one place (level geometry?).
+- Single-NPC grab/drag tuning closed (Expand 2026-12-10). Open: an approach takeover, a helper that once walked away (`docs\history.md`, "Moved from CLAUDE.md (2026-12-18)").
+- Rare, cause unknown: snags, 15 s stand at the first drag.
+
+## Burnt ground and flat grass, first run (2026-12-25)
+
+Run 20261225-083620, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark, scenario `burn` (fire radius 2 m, burning 20 s, ash 10 s): PASS, 17 checks. Pictures: `reports\corpse-dragging-shots\20261225-083620-*`.
+
+- Verified (pictures): the mark is printed, grows and fades, but shows only as a wedge with straight hard edges. Cause (inference, from a replay of the engine code on the level's collision mesh): the engine does not carry it over to triangles that do not share a whole edge.
+- Verified (log): grass zone online at ground height, the same one in the ash stage, released after it.
+- Seen: tufts beside the body are bent outward and stay visible, not pressed flat. Little grass at this place.
+- Not tested: after a load, uneven ground, dense grass, whether the zone is silent.
+
+Same day, after the run (Expand's yes): the one mark replaced by 31 small marks of `wm\wm_grenade`, grass strength 1.3 -> 18. Offline tests pass (slope, load, skip in time, fire placed anew); not seen in game.
+
+## Many marks and hidden grass, first run (2026-12-25)
+
+Run 20261225-103420, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark, scenario `burn` (fire radius 2 m, burning 20 s, ash 10 s): PASS, 17 checks, no Lua error of ours. Pictures: `reports\corpse-dragging-shots\20261225-103420-*` (`sheet` and `zoom` are brightened).
+
+- Verified (pictures): the marks make one broad dark patch, not a wedge; it is fading but still faintly there about 12 s after the ash. Faint straight edges remain on the right and by the house corner.
+- Verified (pictures): **the grass is not simply hidden.** Beside the body, blades are drawn out into long flat streaks, over the body and the ash pile too. The tufts stand normally again once the zone is released.
+- Cause of the streaks (inference): the grass shader moves a blade sideways up to 3.3 times as far as down (2.0 against 0.6 in `deffer_grass.vs`, read in the Screen Space Shaders 23 copy; the enabled Atmospherics copy differs as a file and was not read). Both grow with the strength, so the strength alone does not change that ratio. Why streaks also lie over the middle is unknown.
+- Not tested: after a load, slopes, dense grass, 3 m fires, whether the zone is silent, base GAMMA.
+
+## Grass streaks: cause and fix (2026-12-25)
+
+- Cause (shader read: Atmospherics 2.69 hotfix 1 SSS24, the enabled copy; replayed on the grass meshes of Cordon's `level.details`): the tall grass meshes reach 2-15 cm (before scaling) below their own origin. The shader moves a vertex by its height over that origin, so a strength that sinks the tips throws the buried roots up and across the middle. No strength avoids it with the zone on the ground.
+- Fix: the zone hangs 3.1 m over the ground (`GRASS_HEIGHT`), just above its radius of 3 m; the shader's height limit is then 0 for the roots. Strength 18 -> 40, radius 2.5 -> 3. Its shape stays 3 m under the ground.
+- Run 20261225-105344, same setup as 20261225-103420, scenario `burn`: PASS, 17 checks, no Lua error of ours. Verified (pictures, `reports\corpse-dragging-shots\20261225-105344-*`): no streaks over body or ash; the tufts beside the body shrink to low remains and stand again after the ash. Not fully hidden: short grass and low remains stay, tufts at the rim lean outward.
+- The strength grows by about 1 per second (engine source), so this short fire (20 s + 10 s ash) ended before the full 40. When the player looks away the engine drops the effect, and it grows again from 0 (source, not seen).
+- Not tested: a fire with the default times, looking away and back, slopes, dense grass, after a load, base GAMMA.
+
+## Longer fire (2026-12-25)
+
+Run 20261225-105910, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark, new scenario `burn_long` (fire radius 1.5 m, burning 60 s, ash 30 s, camera turned away 45-51 s): 7 checks passed, 1 FAIL (`grass_zone_same`). Pictures: `reports\corpse-dragging-shots\20261225-105910-*`.
+
+- FAIL = test bug (verified, log): the fire was placed anew 9 s after the start, which makes a new grass zone; the scenario compared with the first one. So `grass_zone_released` looked at the old zone and proves nothing. Both corrected in the runner, not run again.
+- Verified (pictures): 44 s after the start (about 35 s after the second zone came) the grass on the burnt ground is mostly gone, small tufts remain; no streaks. After the ash the grass at the rim stands again.
+- **The body disappeared 3 to 6 s after it was lit**, then the fire was "placed anew": flames, smoke and light are not seen any more, the ash pile lies on the ground at the old place. Inference: the body fell through the ground and the fire followed it (the camera, aimed at the fire's point, looked steeply down although the pile lay further off). Its height was not logged; cause of the fall unknown. Not in runs 20261225-103420 and 20261225-105344.
+- Looking away and back: not settled. The camera then aimed under the ground, the middle of the patch was out of the picture; the rim showed bent grass 2 s after looking back.
+
+## Fire stays above a sunken body; longer fire again (2026-12-25)
+
+- `cdr_burn.has_sunk`: a body whose middle lies more than 0.5 m (`SUNK`) under the AI map no longer takes its fire, grass zone or ash place along (Expand's yes). Logged once per fire. Offline test, fails without the fix. **Not seen in game**: in the run below the body stayed on the ground.
+- Run 20261225-110728, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark, scenario `burn_long`: PASS, 9 checks, body 0.32 m and fire 0.40 m over the ground for the whole 60 s. Pictures: `reports\corpse-dragging-shots\20261225-110728-*`.
+- Verified (pictures): 43 s after the start most of the tall grass by the body is gone. **After looking away for 6 s it stands again at full height**, still tall 6 s later, sinking 15 s later, gone by about 37 s later. It stands up again after the ash.
+- Cause (engine source): out of view the engine drops the effect, and its strength then grows by about 1 per second from 0.
+- Not tested: a sinking body, slopes, dense grass, after a load, base GAMMA.
+
+## One skin, larger flames, finer burnt ground (Expand, 2026-12-25)
+
+- Expand, from a picture of the game: red cracks look bad (out for now, one charred skin), the fire covers too little and may be a little taller, burnt patches look bad. Examples (`reports\cdr-flame\wider.png`, `reports\cdr-scorch\proposal.png`) accepted: "Build both", about 150 rays per fire and per load.
+- Flames: `NEW` in `tools\cdr_flame_particle.py` (source 0.15 m over the bone, radius 0.14 -> 0.28 m, faster rise). Burnt ground: 150 marks of loose soot, 0.5 m wide at 1.5 m radius, own texture `cdr_scorch.dds` (generator rewritten).
+- Run 20261225-120151, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark, scenario `burn_long`: PASS, 9 checks. Pictures: `reports\corpse-dragging-shots\20261225-120151-*`.
+- Verified (pictures): no red cracks; no straight lines seen in the burnt ground, but it is so faint that it hardly shows; flames larger and taller, yet all at the hips and legs: head, back and arms do not burn.
+- Cause (verified in files, `reports\cdr-flame\ogf_ud.json`): stalker models carry no `[particle_bones]` list. Of 1130 installed ones none has its own; they include 62 lists, one of which (`stalker_hero_light_captures.ltx`) has it, and 123 of 124 vanilla lists have none. The engine then puts every flame on the root bone, as one. So since 1.3.0 a stalker burned with a single flame; the suite's `flames_count` counted what the script asked for.
+- Fix, after the run: stalkers get effects of our own at nine bones (`MAN_BONES`, `place_flames`), moved in the 1 s check, out when the body is offline or ash. Mutants keep the engine's way (their lists exist). Offline test added. **Not seen in game.** Limit: the flames trail up to 1 s behind a body that is moved while it burns.
+
+## Burnt ground tighter and darker; flames on the whole body (Expand, 2026-12-25)
+
+- Expand: marks darker, their spread was too wide. `MARK_SPREAD` 1.07 -> 0.78 (burnt to about 0.9 x the fire radius, before 1.2 x), denser in the middle (`MARK_DENSE` 0.7).
+- Run 20261225-121549, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark, scenario `burn_long`: PASS, 9 checks, no Lua error of ours. Pictures: `reports\corpse-dragging-shots\20261225-121549-*` (`compare`: this run below the two before, brightened).
+- Verified (pictures): the stalker burns along the whole upper body and hips, not only at the hips; the lower leg and foot nearest the camera show no flame. The patch is smaller, no lines seen, but **still far too faint**.
+- The replay (`reports\cdr-scorch\dense.py`) shows it nearly black in the middle; the game shows a slight darkening. Cause unknown. Read and ruled out: the wall mark shader (Atmospherics) multiplies as the replay does; the engine's distance and size limits do not cut marks of this size. How many of the 150 are really printed was not measured.
+
+## Live tuning: burnt ground and smoke (ZoneLink, 2026-12-25)
+
+- Session 2026-12-25 12:24, 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark. By eye, not a test result. Test files made by `reports\cdr-tune\make.py` (removed from `src` afterwards: `make.py clean`), scripts `reports\cdr-tune\lua\`, sheets `reports\corpse-dragging-shots\20261225-live-ground.png` and `20261225-live-smoke.png`.
+- Why the patch was faint (verified): a ray at each of the 150 mark places reached the ground, and `mark_step` printed a clearly dark patch away from a fire. In a real fire the marks fade from the moment they are printed (life = 2 x what is left), and the fire's own light brightens the ground: with the light off the same patch shows. Fresh and unlit, today's texture is dark enough.
+- Marks have a floor: flat black ones left about 47 % (1 mark), 51 % (4) and 67 % (16, in grass) of the brightness of the ground beside them in the picture: more marks on top do not make it blacker.
+- Stronger marks show the cut lines more. Smaller marks at the rim gave dots, scattered ones gave holes: the present layout is best.
+- Choice for Expand: ground A / B / C = `DARK` 0.65 / 0.85 / 0.85 with more covering soot, each with a longer mark life; smoke 1 (now) to 5, numbers in `make.py` (`SMOKE`).
+- Expand's choice: smoke 1 (unchanged), ground A, but without the straight lines and with a softer rim. In `src`: `DARK` 0.65, mark life 4 x what is left (was 2 x). Offline tests 5 files, 0 failed; mod-check 0 errors, 4 known warnings. Not seen in game.
+- The lines cannot be avoided with wall marks: `docs\notes.md` "Burnt ground without wall marks". Replacement written but not in `src`, not seen in game: `tools\cdr_ground_decal.py`; test copy `reports\cdr-tune\decal\gamedata`. The shader compiles offline (`reports\cdr-tune\decal\compile.py`: vanilla, SSS 24 and Atmospherics includes, with and without MSAA, 30 of 30). Preview: `reports\corpse-dragging-shots\20261225-ground-decal-preview.png`.
+
+## Live session 2026-12-25 13:00: burnt ground without wall marks
+
+- 1.5.0 in `src` (live link) plus the test copy `reports\cdr-tune\decal\gamedata`, profile `Claude Test`, save `claude_test`, Quark, Atmospherics + SSS 24. By eye, not a test result. The test copy was taken out of `src` again after the game had quit.
+- Works: shader and texture load, no line, soft ragged rim, lies on uneven ground and on a slope of 0.61 (rise per m), grass in the patch is charred too. Beside it ground A with its straight cuts and green grass in the middle. Picture: `reports\corpse-dragging-shots\20261225-new-ground-in-game.png`.
+- Too faint and too steep with the drawn values; picked: sizes 0.35 to 1.2 x the fire radius, 24 layers of `SOOT` 0.30. Generator now writes the same darkness as 12 layers of 0.51 (sum, compiled, **not seen in game**).
+- In a 60 s fire the layers were added one by one (hand-made from the session, marks switched off): patch grew under the fire; a tree's shadow lay on the place, so the growth is not judged. End of the ash (layers going one by one), load and moved fire: not tried.
+- Frame rate with the camera 1.8 m above one patch: 98 / 95 without, 96 with 16 layers, 80 with 64. One reading of 5 s each.
+- Darkness has a floor in sunlight, as with the marks; cause not established (guess: the ground's own shine).
+- Engine log: no error from the mod or the shader.
+
+## 2026-12-25: burnt ground without wall marks built into 1.5.0
+
+- Expand's yes ("build it"). `cdr_burn`: `ground_step` in place of `mark_step`; section `cdr_scorch` gone; 21 effects, texture, `r3` shader and DX9 stand-ins from `tools\cdr_ground_decal.py`. No game launch, no zip.
+- Offline: `burn_test.lua` has five new tests (growth and end, load / other level, slope, moved fire, every radius) in place of the four for marks; suite 5 files, 0 failed; `mod-check` 0 errors; shader compiles with vanilla, SSS and Atmospherics includes, with and without MSAA.
+- No second `gamma-reviewer` run (one per version, used before).
+- Not used any more: `textures\cdr\cdr_scorch.dds`, `tools\cdr_scorch_texture.py`, `tools\cdr_mark_sim.py` (deleted 2026-12-25 with Expand's OK).
+
+## 2026-12-25: soot kept off people, bodies and the ash pile
+
+- Expand's yes to three filters: own material number, heat mark, surface direction; height limit unchanged (12 / 36 cm) because of the grass.
+- Built differently: the material number does not survive Atmospherics' PBR, and Quark has no heat picture in normal play. Instead Atmospherics' tag for things with bones; the heat picture only on the modded exes. Ten ash models rewritten as two-link (every vertex compared with the old file; old files in `reports\cdr-ash\one-link\`).
+- Offline: suite 5 files, 0 failed (two new tests in `burn_test.lua`); `mod-check` 0 errors; shader compiles with vanilla, SSS and Atmospherics includes, with and without MSAA. No game launch, no zip.
+- A second `gamma-reviewer` run was started by mistake (one per version, used before) and stopped without a result.
+
+## Live session 2026-12-25 14:05: built-in burnt ground and soot filters
+
+- 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark 1.5.5, Atmospherics + SSS 24. By eye, not a test result. Pictures: `reports\corpse-dragging-shots\20261225-soot-filters.png`, `20261225-old-heat-picture.png`. Radius 1.5 m, three fires.
+- Seen: the patch grows under the fire; charred body and ash pile stay free of soot, grass on the patch is dark; layers shrink at the end of the ash and are gone with it; all 12 layers there after save and load; a body moved 2.2 m takes fire and patch along.
+- Found and fixed: on Quark an old heat picture left clean holes beside the pile. The heat mark is now off there (`quark_lua`); Atmospherics' tag alone keeps the pile clean (seen with the heat mark off). Offline test added; suite 5 files, 0 failed.
+- The fix in the script was loaded, but the lane kept its 1 from before the load, so it was set to 0 by hand for the check. A fresh start with the fix: not seen.
+- Not judged: the end of the ash in motion (stills only). Log: no error naming the mod.
+
+## 2026-12-25: softer edge of the ash pile, raised things stay clean
+
+- Expand on the pictures of 14:05: the ash pile meets the soot in an abrupt edge; the dirt pile beside it is blackened too.
+- The dirt pile is not terrain (collision ground is smooth there); it is our own `cdr_mound` (an NPC was burying that body when the test lit it; shown in the 14:24 session below). Shader changed: `RIM`, `LEVEL`, `RISE`, `SOFT` in `tools\cdr_ground_decal.py`.
+- By calculation: pile black at its edge, about half dark on the flat rim, clean from about half its radius inwards; a prop is clean from about 12 cm. Compiles with vanilla, SSS and Atmospherics includes; suite 5 files, 0 failed; `mod-check` 0 errors. No game launch.
+
+## Live session 2026-12-25 14:24: soft edge and grave mounds
+
+- 1.5.0 in `src` (live link), profile `Claude Test`, save `claude_test`, Quark 1.5.5, Atmospherics + SSS 24, one launch, by eye. Picture: `reports\corpse-dragging-shots\20261225-soft-edge.png`.
+- Seen: the ash pile goes over into the soot without a line (three piles, bare ground and tall grass, up to four sides); `cdr_mound2` and `cdr_mound4` put into two patches stay clean with a dark foot; grass on the patch is dark.
+- Fresh start with the Quark fix: `bus_cdr_heat` stays 0.
+- Some loose leaves and chips stay light inside the patch: not grass, not terrain, a few cm up.
+- Test mistake: `r2.lua` looked up body id 0, which is the player, and killed him; four reloads went into that. No fault of the mod.
+
+## 2026-12-25: 1.5.0 built
+
+- Expand accepted the soot's look (pictures of 14:24) and asked for the zip. Not played by him yet; plain modded exes cannot be tested for now.

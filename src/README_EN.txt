@@ -44,6 +44,8 @@ Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only d
     you want before it has burnt down. A body whose loot window you have open is not lit. A body under a roof is not lit.
   - The fire hurts anyone who stands in it, you too (radius 1.5 m, MCM). Stalkers walk round it.
   - A dead body within 3 m of a fire (MCM) catches fire from it by itself, also one that lies in the flames.
+  - The fire leaves burnt ground, and the grass around it sinks until the ash is gone (DirectX 10/11). Screen Space Shaders is
+    recommended, not required: without it the grass stays and low things in the burnt patch get dark too.
   - At most 4 bodies burn at the same time (MCM). A high number costs FPS: every fire has flames, smoke and light.
   - When a fire already burns near the drop point (15 m, MCM), the NPC drags the body to it and throws it on. A light
     body is thrown by one NPC (by default dogs, pseudodogs and cats; MCM, per type), any other by two together: the
@@ -62,7 +64,7 @@ Credits: the grave cross model is by facelessez, from "Even More Hideout Furnitu
 Install: MO2, any priority.
 Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance for faction bases (50 m by default), camps (50 m) and campfires (30 m), off-pavement drop, drag
 animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types; burying: digging time,
-grave time; burning: fire radius,
+grave time; sounds: on/off, volume; burning: fire radius,
 spreading distance, bodies burning at once, burning and ash time, warm hands, fire light; throwing: distance, helper,
 light body types; debug log).
 Mid-playthrough: safe to add. Fires, ash piles and graves are objects stored in your save. To remove the mod, switch burning

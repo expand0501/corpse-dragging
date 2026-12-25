@@ -1,0 +1,84 @@
+-- Corpse Dragging by Expand - the dead of one camp are buried side by side (Expand 2026-12-24).
+-- Asked once per drag that ends in a grave (cdr_bodies.drop_vertices): where beside the graves of the camp the next body should lie, and the point its
+-- dragger has to walk to for that. No state of its own, nothing runs.
+-- luacheck: globals cdr_bury
+
+local BESIDE, ENDS = 3.0, 4.2 -- m between the middles of two graves: side by side, head to foot (room for the cross)
+local NEAR = 2.6              -- m: nearer than that to the middle of any grave is no place
+local TRAIL = 1.6             -- m: the middle of the body comes to rest this far behind the point its dragger walks to (0.8 m short of it, arrive_dist)
+local PLACES = 3              -- so many are offered
+local FIRE_GAP, STEP = 3, 1.5 -- m from the edge of a fire; m up or down from the grave beside it
+local SLACK = 10              -- m beyond the drop ring: a drag to a point farther out belongs to another camp
+local NO_VERTEX = 4294967295
+local sqrt, abs, max, sin, cos = math.sqrt, math.abs, math.max, math.sin, math.cos
+
+-- The graves of this camp and the ends of its running drags to a grave: { x, y, z = middle, bx, bz = the way beside it (unit) }, the oldest first.
+local function row_of(smart, body_id, reserved)
+	local sp, list = smart.position, {}
+	local function add(p, bx, bz)
+		local l = sqrt(bx * bx + bz * bz)
+		if l > 0.01 then list[#list + 1] = { x = p.x, y = p.y, z = p.z, bx = bx / l, bz = bz / l } end
+	end
+	for _, g in ipairs(cdr_bury.graves_of(smart.id)) do
+		if g.x then
+			add(g, cos(g.yaw), sin(g.yaw))
+		else -- the body comes to rest: dragged more or less straight out of the camp
+			local body = level.object_by_id(g.body)
+			local p = body and body:position()
+			if p then add(p, sp.z - p.z, p.x - sp.x) end
+		end
+	end
+	local far = cdr_bodies.camp_radius(smart) + cdr_settings.get().drop_distance[cdr_bodies.camp_kind(smart)] + SLACK
+	for id, vertex in pairs(reserved) do
+		if id ~= body_id and cdr_bury.will_bury(id) then
+			local p, body = level.vertex_position(vertex), level.object_by_id(id)
+			local from = body and body:position() or sp
+			local dx, dz = p.x - from.x, p.z - from.z
+			local l = max(sqrt(dx * dx + dz * dz), 0.01)
+			if (p.x - sp.x) ^ 2 + (p.z - sp.z) ^ 2 < far * far then
+				add({ x = p.x - dx / l * TRAIL, y = p.y, z = p.z - dz / l * TRAIL }, -dz, dx) -- where that body will lie
+			end
+		end
+	end
+	return list
+end
+
+-- Places next to them that are free, those beside a grave before those at its ends, nearest to the oldest grave first.
+local function free_places(row)
+	local first, tries = row[1], {}
+	for _, a in ipairs(row) do
+		for i = 1, 4 do
+			local ends = i > 2
+			local k = (i % 2 == 0 and 1 or -1) * (ends and ENDS or BESIDE)
+			local x, z = a.x + (ends and -a.bz or a.bx) * k, a.z + (ends and a.bx or a.bz) * k
+			local free = true
+			for _, b in ipairs(row) do
+				if (b.x - x) ^ 2 + (b.z - z) ^ 2 < NEAR * NEAR then free = false break end
+			end
+			if free then tries[#tries + 1] = { x = x, y = a.y, z = z, d = (x - first.x) ^ 2 + (z - first.z) ^ 2 + (ends and 1e6 or 0) } end
+		end
+	end
+	table.sort(tries, function(a, b) return a.d < b.d end)
+	return tries
+end
+
+-- Level vertices for the dragger, best first; empty: the camp has no grave yet, or there is no room beside them.
+-- reserved: body id -> drop point of the drags that are running (cdr_bodies).
+function places(npc, smart, body_id, body_pos, reserved)
+	local row, out = row_of(smart, body_id, reserved), {}
+	if not row[1] then return out end
+	local sp, inside, p = smart.position, cdr_bodies.camp_radius(smart) ^ 2, vector()
+	for _, t in ipairs(free_places(row)) do
+		local dx, dz = t.x - body_pos.x, t.z - body_pos.z
+		local l = max(sqrt(dx * dx + dz * dz), 0.01)
+		local x, z = t.x + dx / l * TRAIL, t.z + dz / l * TRAIL
+		local v = level.vertex_id(p:set(x, t.y, z))
+		local vp = v and v < NO_VERTEX and level.vertex_position(v)
+		if vp and (vp.x - x) ^ 2 + (vp.z - z) ^ 2 < 0.5 and abs(vp.y - t.y) < STEP and (t.x - sp.x) ^ 2 + (t.z - sp.z) ^ 2 > inside
+			and npc:accessible(v) and not cdr_burn.at_edge(vp, FIRE_GAP) and not cdr_bodies.is_roofed(v) and not cdr_bodies.is_road(vp) then
+			out[#out + 1] = v
+			if #out == PLACES then break end
+		end
+	end
+	return out
+end

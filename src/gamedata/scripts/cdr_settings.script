@@ -17,8 +17,10 @@ defaults = {
 	carry_tiny = true,     -- tushkano and rat bodies are carried in the hand (cdr_carry); off: they stay where they lie
 	team_giant = true,     -- two NPCs drag a pseudogiant (both must be free at once); off: one NPC
 	burying = true,        -- neutral and friendly stalkers are buried (cdr_bury); off: burned like the others
-	dig_time = 40,         -- s: how long an NPC digs for one grave
+	dig_time = 65,         -- s: how long an NPC digs for one grave; 65 = 8 strokes, one for each mound (cdr_bury)
 	grave_time = 30,       -- real minutes a grave stays
+	sounds = true,         -- the mod's own sounds (cdr_sound)
+	sound_volume = 100,    -- %, on top of the game's own volume
 	burning = true,        -- bodies are burned (cdr_burn); off: as 1.0.0
 	fire_radius = 1.5,     -- m: radius of the fire zone that burns anyone standing in it
 	merge_radius = 3,      -- m: a body this near a fire catches fire from it, nobody lights it
@@ -90,8 +92,10 @@ local function load_values()
 		carry_tiny = read("carry_tiny") == true,
 		team_giant = read("team_giant") == true,
 		burying = read("burying") == true,
-		dig_ms = math.min(120, math.max(15, number("dig_time"))) * 1000,
+		dig_ms = math.min(120, math.max(65, number("dig_time"))) * 1000,
 		grave_s = math.min(120, math.max(1, number("grave_time"))) * 60,
+		sounds = read("sounds") == true,
+		sound_volume = math.min(100, math.max(10, number("sound_volume"))) / 100,
 		burning = read("burning") == true,
 		fire_radius = math.min(3, math.max(0.5, number("fire_radius"))),
 		merge_radius = math.min(6, math.max(1, number("merge_radius"))),

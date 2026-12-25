@@ -1,6 +1,6 @@
 -- Corpse Dragging by Expand - which bodies may be dragged, who is dragging what, where to drop it.
 -- Plain tables keyed by object id, rebuilt on every game load. Nothing here runs per frame.
--- luacheck: globals cdr_toss cdr_warm cdr_bury
+-- luacheck: globals cdr_toss cdr_warm cdr_bury cdr_row
 
 local NO_VERTEX = 4294967295
 local STALE_JOB_MS = 3000          -- a drag counts as dead when its NPC has not reported for this long
@@ -758,7 +758,8 @@ end
 -- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
 -- second helper of a team: only points both may go to. With burning on, points in another camp count only when
 -- all of them lie in one (camps stand close together: else nobody drags there at all; Expand 2026-12-19).
--- grave: the body is to be buried there: soft ground before everything else, no roof, no other grave and no fire beside it.
+-- grave: the body is to be buried there: soft ground before everything else, no roof, no other grave and no fire beside it. When the camp has graves
+-- already, the places beside them come first (cdr_row); their number is returned too.
 function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 	local sp = smart.position
 	local radius = camp_radius(smart)
@@ -803,7 +804,11 @@ function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 		local list = drop_taken(body_id, v) and taken or vertices
 		list[#list + 1] = v
 	end
-	return vertices[1] and vertices or taken
+	if not vertices[1] then vertices = taken end
+	local row = grave and cdr_row.places(npc, smart, body_id, body_pos, drop_at) or {}
+	if grave then cdr_settings.log("body %d: %d places beside the graves of its camp", body_id, #row) end
+	for i = #row, 1, -1 do table.insert(vertices, 1, row[i]) end
+	return vertices, #row
 end
 
 -- Ends every toss that this NPC leads or helps (dead or offline: nothing of its action runs any more); the partner sees the toss gone.

@@ -99,6 +99,8 @@ local function world()
 			grave_of = function(id) return w.grave == id and 1 or nil end,
 			near_grave = function(p) return w.grave_at ~= nil and p:distance_to(w.grave_at) < 2.5 end,
 			open_job = function() end,
+			graves_of = function() return w.graves or {} end,
+			will_bury = function(id) return w.to_bury ~= nil and w.to_bury[id] or false end,
 			begin = function(n, job) job.phase, job.deadline = "bury", w.now + 100000 w.buries = n:id() end,
 			step = function() return w.bury_over ~= nil, w.bury_over end,
 			leave = function() w.bury_left = true end,
@@ -113,12 +115,14 @@ local function world()
 	w.bodies = T.load_script("cdr_bodies", s)
 	w.bodies.on_game_start()
 	s.cdr_bodies = w.bodies
+	s.cdr_row = T.load_script("cdr_row", s)
 	s.class = function(name) s[name] = {} return function() end end
 	s.state_lib = { states = {} }
 	w.toss = T.load_script("cdr_toss", s)
 	s.cdr_toss = w.toss
 	w.warm = T.load_script("cdr_warm", s)
 	s.cdr_warm = w.warm
+	w.scheme_env = s
 	w.scheme = T.load_script("cdr_scheme", s)
 	s.cdr_scheme = w.scheme
 	-- one check of this NPC's evaluator
@@ -450,6 +454,47 @@ T.test("burying (1.4.0): no fire to throw it on; the drop point is on soft groun
 	T.ok(w.bodies.check_body(npc, w.smart, b, w.now) ~= nil)
 	w.grave = 10
 	T.eq(w.bodies.check_body(npc, w.smart, b, w.now), nil)
+end)
+
+T.test("1.5.0: the next grave of a camp lies beside the first one, not on it; no graves: the usual drop points", function()
+	local w = world()
+	local npc, b = w.helper(1, 0), w.body(10, 1)
+	local usual, none = w.bodies.drop_vertices(npc, w.smart, b:position(), 10, nil, true)
+	T.eq(none, 0)
+	local out = w.verts[usual[1]] -- the first grave: at a usual drop point, its length away from the camp
+	local l = math.sqrt(out.x ^ 2 + out.z ^ 2)
+	local g = { x = out.x, y = 0, z = out.z, yaw = math.atan2(-out.x / l, out.z / l), stage = 8 }
+	w.graves = { g }
+	local function middle(v) -- where the body comes to rest, 1.6 m behind its dragger
+		local p, bp = w.verts[v], b:position()
+		local dx, dz = p.x - bp.x, p.z - bp.z
+		local d = math.sqrt(dx * dx + dz * dz)
+		return p.x - dx / d * 1.6, p.z - dz / d * 1.6
+	end
+	for n = 1, 4 do -- one after the other: every one keeps off all before it, and near them
+		local list, row = w.bodies.drop_vertices(npc, w.smart, b:position(), 10, nil, true)
+		T.ok(row >= 1, "a place beside them")
+		T.ok(#list > row, "the usual points are still there")
+		local x, z = middle(list[1])
+		local near = 1e9
+		for _, o in ipairs(w.graves) do near = math.min(near, math.sqrt((o.x - x) ^ 2 + (o.z - z) ^ 2)) end
+		T.ok(near > 2.3 and near < 4.5, "grave " .. n + 1 .. " is " .. near .. " m from the next one")
+		if n == 1 then T.ok(math.abs((x - g.x) * out.x / l + (z - g.z) * out.z / l) < 0.6, "beside it, not at its end") end
+		w.graves[#w.graves + 1] = { x = x, y = 0, z = z, yaw = g.yaw, stage = 8 }
+	end
+	-- two bodies dragged out at once: the second goes beside the end of the first drag
+	w.graves, w.to_bury = {}, { [11] = true }
+	w.bodies.reserve_drop(11, usual[1])
+	local list, row = w.bodies.drop_vertices(npc, w.smart, b:position(), 10, nil, true)
+	T.ok(row >= 1)
+	local x, z = middle(list[1])
+	local ox, oz = middle(usual[1]) -- (review: the end of the first drag was taken for the middle of its grave, 1.6 m off)
+	local d = math.sqrt((ox - x) ^ 2 + (oz - z) ^ 2)
+	T.ok(d > 2.3 and d < 4.5, "distance " .. d)
+	w.to_bury = nil
+	local _, r = w.bodies.drop_vertices(npc, w.smart, b:position(), 10, nil, true)
+	T.eq(r, 0, "a body that is burned is no neighbour")
+	T.ok(w.scheme.arrive_dist({ to_grave = true, drop_i = 1 }) < 1 and w.scheme.arrive_dist({ drop_i = 1 }) > 2)
 end)
 
 T.test("lighting a giant: waits for the other helper to leave the fire", function()
@@ -1214,6 +1259,74 @@ T.test("review 13-3: two NPCs on their way home from one fire are both kept off 
 	w.cb.npc_on_net_destroy(b) -- goes offline on its way
 	w.bodies.set_homing(1, true)
 	T.eq(w.bodies.free_near(other, vec(70), 30, none, w.now), 2, "offline clears the mark")
+end)
+
+-- The engine turns the feet of a standing NPC only when the sight is more than 90 (left) or 60 (right) degrees off them; it goes on until they
+-- point there (CSightManager::update). 1.5.0, run 20261224-144045: 26 degrees off at the grave, no cross motion, time ran out.
+local function stand_and_turn(start_deg, engine_stuck)
+	local w = world()
+	local npc = w.helper(1, 0)
+	local yaw, turning, target = math.rad(start_deg), false, nil
+	local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
+	npc.direction = function() return vec(math.cos(yaw), 0, math.sin(yaw)) end
+	w.scheme_env.state_mgr.set_state = function(_, _, _, _, o) if o and o.look_position then target = math.atan2(o.look_position.z, o.look_position.x) end end
+	local job, spot = { next_send = 0 }, { x = 0, y = 0, z = 0, v = 1, lx = 1.74, lz = 0, fx = 1, fz = 0, level = true }
+	for ms = 0, 12000, 20 do
+		w.now = 100000 + ms
+		if target and not engine_stuck then
+			local off = wrap(target - yaw)
+			if not turning and (off > math.rad(90) or off < math.rad(-60)) then turning = true end
+			if turning then
+				local step = math.min(math.abs(off), 0.06)
+				yaw = yaw + (off < 0 and -step or step)
+				if math.abs(off) < 0.001 then turning = false end
+			end
+		end
+		if w.scheme.to_spot(npc, job, spot, w.now) then return ms, job, math.deg(wrap(yaw)) end
+	end
+	return nil, job
+end
+
+T.test("1.5.0: an NPC that arrives a little turned away (either side) turns the rest and can begin", function()
+	for _, deg in ipairs({ 26, -26, 15, -15, 55, -55, 85, 100, -100, 179 }) do
+		local ms, job, yaw = stand_and_turn(deg)
+		T.ok(ms and ms < 4000, deg .. " degrees off: " .. tostring(ms) .. " ms")
+		T.ok(math.abs(yaw) < 14.1, deg .. " -> " .. yaw)
+		T.eq(job.look, nil)
+	end
+	T.eq((stand_and_turn(5)), 0, "already facing it: no waiting")
+end)
+
+T.test("1.5.0: an NPC that cannot turn at all is not taken for ready", function()
+	T.eq((stand_and_turn(26, true)), nil)
+end)
+
+T.test("1.5.0: what a camp animation left in the hand is put away before the grab (roasting stick, clip of 2026-12-24)", function()
+	local w = world()
+	local env, npc = w.scheme_env, w.helper(1, 0)
+	local item, through = nil, {}
+	npc.object = function(_, sec) return sec == "stick_kolbasa" and item or sec == "bread" and w.bread or nil end
+	local function thing() local o = { on = true } o.attachable_item_enabled = function() return o.on end o.enable_attachable_item = function(_, v) o.on = v end return o end
+	env.state_mgr_animation = { animation = { process_special_action = function(self, a) T.eq(self.npc, npc) through[#through + 1] = a.d item = nil end } }
+	item, w.bread = thing(), thing()
+	w.bread.on = false
+	local job = { phase = "approach" }
+	w.scheme.empty_hands(npc, job, 1000)
+	T.ok(item, "still getting up: the game's own animation does it")
+	job.walked = true
+	w.scheme.empty_hands(npc, job, 1100)
+	T.eq(item, nil, "gone on the way to the body")
+	T.eq(#through, 1, "bread in the pocket stays")
+	item = thing() -- made late
+	w.scheme.empty_hands(npc, job, 1500)
+	T.ok(item, "once a second")
+	w.scheme.empty_hands(npc, job, 2200)
+	T.eq(item, nil)
+	env.state_mgr_animation.animation.process_special_action = function() end -- a handler that does nothing with it
+	item = thing()
+	job.phase = "bury"
+	w.scheme.empty_hands(npc, job, 4000)
+	T.eq(item.on, false)
 end)
 
 return T.run()

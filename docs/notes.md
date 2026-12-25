@@ -231,8 +231,8 @@ spreading/merge + cap -> one-man throw -> two-man toss -> hand-warming -> rest o
 
 Built: `cdr_bury.script` (rules, digging, graves, save), phase "bury" in `cdr_scheme`; motions `cdr_dig.omf` (`tools\cdr_build_dig.py`: dig 4.2 s loop with the
 left foot on the blade (1.4.1: `STEP`, `step_to`; the foot follows the blade as the hands reach it), pat, bowed head; prints the shovel's offset); mounds `cdr_mound1-3` (`tools\cdr_build_mound.py`, vanilla texture `grnd\grnd_land_01`); earth particle
-`tools\cdr_dirt_particle.py`. Tilt of the mound from AI map heights, no rays. Differs from the design: no separate patch of dug soil; sounds are vanilla footsteps on
-earth played as they are. The physics boxes of the mounds lie 0.6 m below the ground (1.5.0; at the surface, 2 cm thin, they threw the body out: run 20261222-154229): nothing touches them. Stage 1 is a heap on the trunk, higher than a lying body.
+`tools\cdr_dirt_particle.py`. Tilt of the mound from AI map heights, no rays. Differs from the design: no separate patch of dug soil (sounds: vanilla footsteps on
+earth until 1.5.0). The physics boxes of the mounds lie 0.6 m below the ground (1.5.0; at the surface, 2 cm thin, they threw the body out: run 20261222-154229): nothing touches them. Stage 1 is a heap on the trunk, higher than a lying body.
 
 Sight and spine (engine, verified 2026-12-22: `sight_manager.cpp` `process_action`, `stalker_animation_callbacks.cpp`): during a script motion the engine still turns
 `bip01_spine1` and `bip01_spine2` by half each of (sight angle - body angle), pitch and yaw. `state_mgr` measures `look_position` from the NPC's **feet**, so a target
@@ -267,7 +267,47 @@ soil, the body is released under the last one; then pat, bowed head, cross. Prot
 - Since 2026-12-24 the model ships as `meshes\dynamics\cdr\cdr_cross.ogf` (copy of the file below, permission: Expand).
 - Cross (Expand: the one with the gas mask): `dynamics\decor\grave1.ogf` of "385- Even More Hideout Furnitures - facelessez" (base GAMMA, enabled in
   both profiles), checked by its shape; used from that mod, not copied; missing = mound only. No oxygen tank on it.
-- Digging sound: none found by name; vanilla `sounds\material\human\step\earth*.ogg` as a source.
+- Digging sound: own files since 1.5.0, see "Sounds".
+
+## Sounds (2026-12-24, 2026-12-25)
+
+Sources, all CC0 on Freesound, downloaded by Expand to `D:\Gamma Files\Sounds`: 503672 (stab), 384361 + 384362 (lift, throw, land), 325268 (pat, cross).
+707535, picked for the throw, is not used: it holds hard shovel hits over loud background noise (spectrogram). In 384361/2 the earth slides off the spade 0.35-0.5 s before it
+falls, the same order and nearly the same gap as in the game (`LAND_MS` 420). Cuts and loudness: `SOUNDS` in the tool. Expand approved the preview by ear (2026-12-24).
+Sound comment: 2-40 m, game type 0, so NPCs do not react. Script: `play_no_feedback` (two diggers at once, volume, pitch +-8 %). The cross pushes still wait for the NPC's update.
+Per frame: Expand's OK 2026-12-24 for the digging and for a thrown body in the air (landing sound).
+
+Drag, throw, burning (2026-12-25; sources, all CC0; in brackets the spare picks, not downloaded): drag 380699 (813533), landing 504626 (853591), fuel 464577 (770039), match 423811
+(237390), fire catches 186374 (412558; the recording itself is overdriven at its loudest point), fire burns 563766.
+- Drag and fuel: the recordings hold only 0.55 s and 1 s of good sound, so the tool lays short pieces from random places over each other (`TEXTURES`): 6 s loop, 2.7 s pour + last drops.
+- Scrape: `cdr_sound.drag`, called by the drag's frame callback, works every 100 ms; volume and pitch by the body's smoothed speed (silent below 0.1 m/s, full from 1.1). A body carried in the hand makes none.
+- Thud: `cdr_sound.fall` from `cdr_burn.throw_body` (every way of throwing): first ragdoll part falls faster than 1.5 m/s, then slower than half its fastest fall = landed. Volume by mass (full from 80 kg, at least 0.4).
+- Match: fist runs along the box at frames 18-22 of `cdr_light_0` (`BURN.strike_ms` 600); the engine's own start delay does the waiting, no per-frame check. Catch: with the fire itself (`cdr_burn.start`), also when it spreads.
+- Crackle: `idle_sound` of `[cdr_fire]`, replaces the campfire's `ambient\fire2`; the engine loops and stops it with the zone. No script, so no MCM volume. The zone's other campfire sounds (blowout, hit, entrance) are untouched.
+
+## Burnt ground: the wall marks, replaced the same day (2026-12-25, engine source read; one big mark seen in game: cut off, run 20261225-083620; many marks seen in run 20261225-103420)
+
+- **A big mark is cut off along straight lines** (seen in the run). The engine spreads a mark from the triangle it hits only over triangles that share a whole edge; the collision ground has many edges that do not match up. `tools\cdr_mark_sim.py` (replay of the engine code on `level.cform` of Cordon; run from the workspace root, unpack the level to `external\unpacked\l01_escape` first): at half side 3 m the median mark reaches about 30 % of its area around the test place and 50 % over the level, at 0.8 m about 87 % and 95 %. The shader is not the cause: it discards the neutral rim.
+- So many small marks (Expand's yes 2026-12-25): `wallmarks_manager():place`, section `cdr_scorch`, golden-angle spiral. First 31 of the game's `wm\wm_grenade`: straight edges in game (runs 20261225-103420, -110728). Now 150 of our own (`tools\cdr_scorch_texture.py`: loose, weak grains, a cut through them hardly shows), half side 0.167 x and outermost centre 0.78 x the fire radius. Replayed at the three worst of 60 places on Cordon: faint lines left (`reports\cdr-scorch\proposal.png`).
+- One ray per mark (Expand's OK 2026-12-25: about 150 per fire, 150 after a load), at most 5 per 1 s check. Any object in the way but the body or pile = that mark is missing. Marks are not saved: `mark_step` prints them again after a load, at full strength. A fire placed anew starts again there with what is left of the 150.
+- The engine fades a mark evenly over its whole life (no "stay, then fade") and cannot remove one. A new one replaces an old one only when their centres are within 2 cm; others multiply and get darker where they overlap.
+- Dark grass: not possible without our own copy of `deffer_grass`, which Screen Space Shaders and Atmospherics both ship; detail meshes are baked into the level.
+- Hidden grass: zone `cdr_grass` (`bend_grass_idle_*`, read by `CCustomZone::Load`). `deffer_grass.vs` moves a vertex by closeness x strength x its height over the blade's origin x (1 - height distance to the zone / radius): 0.6 of it down, up to 2.0 sideways. The grass meshes reach below their origin, so a zone on the ground throws the roots up as streaks (run 20261225-103420). Hence the zone hangs 3.1 m up, just above its 3 m radius: roots stay, tips sink (run 20261225-105344). Height and radius belong together (`GRASS_HEIGHT`, ltx). Strength grows by about 1 per second and starts at 0 again after the zone was out of view (seen, run 20261225-110728). The radius is fixed: a fire above about 1.8 m keeps some grass at its rim. Up to 15 benders at once, shared with walking NPCs and anomalies, in view and within `ssfx_int_grass_params_1.w` (25 m by default) of the player. Its shape lies 3 m under the ground; restrictor type none, so NPCs do not avoid it (constructor read). Own zone and not `cdr_fire`: the grass would stand up for a moment when the fire turns to ash.
+
+## Burnt ground without wall marks (2026-12-25, engine source and Cordon's collision ground read; seen in game the same day)
+- Why marks are cut (verified in the source, replayed offline on `level.cform`, `reports\cdr-tune\cform.py`): `RecurseTri` walks from triangle to triangle over shared edges. Much of Cordon's ground is two-sided, so four triangles share an edge; `calc_adjacency` keeps one neighbour per side, often the underside, and there the walk ends. About 55 % of the marks (0.25 m) at random places on the map lost more than 3 % of their picture. Up to 6 x more room around the soot did not help (`cover.py`).
+- Way out: a flat, still particle with a shader of our own that has `wmark(true)`. The engine draws it in the wall mark pass (`mapWmark`, `r_dsgraph_render_wmarks`; Quark 1.5.5 too), so it darkens the ground before the light, like a mark, but no triangle cuts it. The pixel shader reads the real surface from `$user$position` and projects the soot on it; more than about 0.35 m off the layer's plane nothing is burnt.
+- Twelve layers of rising size, added one after another: grows, ends softly. No rays for the marks (150 fewer per fire). `set_direction(ground normal)` lays a layer on a slope.
+- In `cdr_burn` (`ground_step`): layers live in `live[n].ground`, are not saved, and all due ones are laid at once after a load. 21 effect files (half size 0.186 x 1.16^(n-1) m) cover every radius of the MCM option. A layer fades in (about 1.5 s) but goes at once when stopped, so the end goes layer by layer, largest first.
+- Limits: DX11/DX10 only (`shaders\r3`). On DX9 a missing shader is fatal while particles load, so `r1` and `r2` have one that draws nothing (blend zero/one; written after vanilla `particles_xadd.s`, never run). Everything low on the patch darkens too: full up to 12 cm over the layer's plane, gone at 36 cm. The filters below keep it off people, bodies and the ash pile.
+- What the soot leaves out (2026-12-25, sources read; seen in game the same day on Quark with Atmospherics). The pixel shader can read more than the place: `$user$position` also holds the surface's direction (xy, `gbuf_unpack_normal`) and a material number (w).
+  - Things with bones, Atmospherics 2.69 SSS24 (both engines): `$user$ssfx_motion_vectors`.z = -0.7 (`ATMOS_MAT_SKINNED`, set in `deffer_model_*.vs` for `SKIN_1` to `SKIN_4`). Takes in people, boots, bodies. A model with every vertex on one bone is drawn as `SKIN_0` and gets no tag, so the ash piles' vertices are written as two-link (same bone twice, weight 0; `two_links` in `cdr_build_ash.py`). Other one-bone things (most dropped items, crates) stay untagged.
+  - Screen Space Shaders without that tag, modded exes: `$user$heat`. Living people are warm by themselves; the charred body and the pile get `obj_hotness` 0.02 (`shader_bus.set_object`, Shader Bus 5+). Quark draws the heat picture only for night / heat vision and thermal scopes, and the last one stays in it: seen as clean, pile-shaped holes beside the pile after `r__heatvision` 1, 0 and a camera move (`reports\corpse-dragging-shots\20261225-old-heat-picture.png`). The shader reads it only when `bus_cdr_heat`.x is 1; `cdr_burn` sets that, but not when the table `quark_lua` exists. The installed Quark exe does have `shader_bus` (version 7), although the saved 1.5.5 source has none.
+  - Quark without Atmospherics' tag, and vanilla shaders: neither mark, everything low darkens as before.
+  - Steep surfaces: none under 0.05, all over 0.3 (cosine to the layer). Grass (tags -0.5 to -0.55) is excepted.
+  - Expand saw a hard line where the ash pile met the soot, and a dirt pile that was black almost to its top (our own `cdr_mound` of a grave being dug: one bone, so untagged). Since then (seen in game 2026-12-25): what has bones is not skipped but fades from sooted on the ground to clean at 9 cm (`RIM`), only where it lies about level; what is neither grass nor terrain (tags -0.5 to -0.55, -0.1 to -0.3) is sooted fully to 4 cm and not at all from 12 cm (`RISE`). Grass and terrain keep 12 / 36 cm. Without Screen Space Shaders there are no tags (`SSFX_MV_LOADED` not defined): everything keeps 12 / 36 cm. Known: some loose leaves and chips on the ground stay light inside the patch.
+  - Not usable: the material number. Atmospherics with PBR on writes the same one (step 29 of 31) for every surface.
+  - A lower height limit was dropped: grass would keep green tips over black ground (Expand 2026-12-25).
 
 ## Dig from the clip (2026-12-23)
 
@@ -286,7 +326,7 @@ The digger stands side-on (`FACE` -65 degrees in the motion), digs in front of h
 The shovel changes its bone 4 times per dig and per pat: `SWAPS` in `cdr_bury.script` holds the builder's `SWAP` lines (time, hand, offset). After every new export copy these lines, the lengths, `STAB_MS`, `THROW_MS` and `PATS` into the script.
 Both hands hold still for some frames around each change, because the script may be a few frames late. Final times: dig 8167 ms (throw 5933), pat 5267, bowed head 4000; the table above is about 0.2 s early from 3.7 s on.
 Earth on the blade: `cdr_soil.ogf` is made in the shovel model's space, so it takes the shovel's offset and scale (`LIFT_POS`, `LIFT_ROT`, `SHOVEL_SCALE`); `LOAD_MS` must lie between the second and third change of hands, while the blade is in the ground.
-40 s of digging are 5 strokes (mounds after 1, 3 and 5); there are always at least 3 strokes, so a `dig_time` of 15 or 20 s still takes about 25 s.
+65 s of digging are 8 strokes, one for each of the 8 mounds; never fewer (lower values saved by older versions count as 65).
 Arms: `solve()` chooses palm angle and elbow per frame by dynamic programming (wrist, forearm turn, elbow, reach); `-- plan` prints them without building.
 
 ## The grave cross as an obstacle (2026-12-23, engine source read, nothing tried in game)

@@ -35,6 +35,7 @@ local function world(o)
 			bone_id = function(b, name) return b.bones and b.bones[name] and 1 or nil end,
 			BODY_TYPES = { { key = "stalker" }, { key = "dog", cls = { "dog_s" }, ash = "cdr_ash_dog" }, { key = "burer", cls = { "burer_s" } } },
 		},
+		cdr_sound = { play = function(_, kind, p) w.played = w.played or {} w.played[#w.played + 1] = kind w.play_at = p end, fall = function(b, m) w.fell = m end },
 		cdr_bodies = {
 			is_open = function(id) w.open_calls = (w.open_calls or 0) + 1 return w.open[id] or false end,
 			search_pending = function(id) return w.search and w.search[id] or false end,
@@ -58,6 +59,8 @@ local function world(o)
 				end
 			end },
 		vector = vec,
+		shader_bus = o.bus or false,
+		quark_lua = o.quark or false,
 		-- the static ground: w.ground(x, z) = its height, nil = nothing there (default: level with the AI map)
 		ray_pick = function()
 			local ray = {}
@@ -87,7 +90,8 @@ local function world(o)
 		particles_object = function(name)
 			local p = { name = name, on = false }
 			function p:play_at_pos(at) self.on, self.at, self.ends, self.plays = true, at, nil, (self.plays or 0) + 1 end
-			function p:move_to(at) self.at = at end
+			function p:move_to(at) self.at, self.moves = at, (self.moves or 0) + 1 end
+			function p:set_direction(d) self.up, self.dir = d.y, d end
 			function p:playing()
 				if self.ends and w.now >= self.ends then self.on, self.ends = false, nil end
 				return self.on
@@ -132,9 +136,9 @@ local function body(w, monster, x)
 	function b:alive() return not self.dead end
 	function b:section() return se.sec end
 	b.x = x or 1
-	function b:position() return vec(b.x, 2, 3) end
+	function b:position() return vec(b.x, b.y or 2, 3) end
 	-- b.bones: bone name -> offset along x from the body
-	function b:bone_position(name) return vec(b.x + (b.bones and b.bones[name] or 0), 2, 3) end
+	function b:bone_position(name) return vec(b.x + (b.bones and b.bones[name] or 0), b.y or 2, 3) end
 	w.online[se.id], w.known[se.id] = b, true
 	function b:level_vertex_id() return 5 end
 	function b:clsid() return b.cls or 10 end
@@ -171,6 +175,8 @@ T.test("a fire starts on a dead body: zone with the MCM radius, smoke plays, the
 	T.eq(#w.objects[f.zone].shapes, 1)
 	T.eq(w.objects[f.zone].shapes[1].radius, 2)
 	T.eq(smoke, true)
+	T.eq(table.concat(w.played), "catch")
+	T.eq(w.play_at.x, f.x)
 	T.eq(w.burn.is_burning(id), true)
 	T.ok(w.cb.actor_on_update ~= nil)
 end)
@@ -513,23 +519,22 @@ T.test("charred skin: game seconds; a model of fur parts only stays visible; no 
 	T.eq(c.sets, 0)
 end)
 
-T.test("charred skin: red cracks from half the burning time on; straight to them when the body comes online later", function()
+T.test("charred skin: one skin for the whole fire (Expand 2026-12-25: no red cracks); put on again when the body comes online later", function()
 	local w = world()
 	w.settings.burn_s = 40
 	local b, id = body(w)
 	w.burn.start(b)
 	tick(w, 19)
 	T.eq(b.set[1][2], "cdr\\cdr_char")
-	tick(w, 1)
-	T.eq(b.set[1][2], "cdr\\cdr_char_hot")
-	tick(w, 1)
-	T.eq(b.sets, 2)
+	tick(w, 2)
+	T.eq(b.set[1][2], "cdr\\cdr_char")
+	T.eq(b.sets, 1)
 	w.online[id] = nil
 	tick(w, 1)
 	w.online[id] = b
 	tick(w, 1)
-	T.eq(b.sets, 3)
-	T.eq(b.set[1][2], "cdr\\cdr_char_hot")
+	T.eq(b.sets, 2)
+	T.eq(b.set[1][2], "cdr\\cdr_char")
 end)
 
 T.test("charred skin: put on again after the body was offline and after a load; not on a reused id", function()
@@ -668,9 +673,9 @@ T.test("a body turned to ash is never lit again while its object is still there"
 end)
 
 -- Expand 2026-12-22: the flames hang on the bones, as the engine burns anybody; nothing of the mod moves or stops them
-T.test("flames: one more bone each check, only bones the model has, asked for again every check, never on a hidden bone", function()
+T.test("flames: one more bone each check, only bones the model has, asked for again every check, never on a hidden bone (mutants)", function()
 	local w = world()
-	local b = body(w)
+	local b = body(w, true)
 	b.bones = { bip01_spine = 0, bip01_head = -0.5, bip01_l_calf = 0.9, bip01_r_calf = 0.95 }
 	b.hidden = { bip01_head = true }
 	local n = w.burn.start(b)
@@ -692,6 +697,49 @@ T.test("flames: one more bone each check, only bones the model has, asked for ag
 	b.flames = {}
 	tick(w, 1)
 	T.eq(next(b.flames), nil) -- ash: not asked for any more
+end)
+
+-- 1.5.0, run 20261225-120151: stalker models have no [particle_bones], the engine put all flames on the hips as one
+T.test("flames of a stalker: own effects on every body part, moved with it, out when it is offline or ash", function()
+	local w = world()
+	local b, id = body(w)
+	b.bones = { bip01_spine = 0, bip01_head = -0.5, bip01_l_calf = 0.9, bip01_r_calf = 0.95 }
+	b.hidden = { bip01_r_calf = true }
+	w.burn.start(b)
+	local function lit()
+		local n, at = 0, {}
+		for _, p in ipairs(w.particles) do
+			if p.name == "cdr\\cdr_body_fire" and p.on then
+				n = n + 1
+				at[#at + 1] = p.at.x
+				T.eq(p.up, 1)
+			end
+		end
+		table.sort(at)
+		return n, at
+	end
+	T.eq(lit(), 1)
+	for _ = 1, 10 do tick(w, 1) end
+	T.eq(next(b.flames), nil) -- not the engine's
+	local n, at = lit()
+	T.eq(n, 3)
+	T.near(at[1], 0.5, 1e-6)
+	T.near(at[3], 1.9, 1e-6)
+	local all = #w.particles
+	b.x = 1.2
+	tick(w, 1)
+	n, at = lit()
+	T.eq(n, 3)
+	T.near(at[1], 0.7, 1e-6)
+	T.eq(#w.particles, all) -- moved, not made anew
+	w.online[id] = nil
+	tick(w, 1)
+	T.eq(lit(), 0)
+	w.online[id] = b
+	tick(w, 1)
+	T.eq(lit(), 3)
+	tick(w, 60)
+	T.eq(lit(), 0)
 end)
 
 T.test("flames: none on a living creature that got the body's id", function()
@@ -834,6 +882,7 @@ T.test("throw: one impulse per part, mass x speed / step, aimed at the fire; a b
 	shell(b, { 10, 30 })
 	local ok, speed = w.burn.throw_body(b, f)
 	T.eq(ok, true)
+	T.eq(w.fell, 40)
 	T.ok(speed <= 11 + 1e-6)
 	T.eq(#b.forces, 2)
 	T.ok(b.forces[1].x < 0, "towards the fire")
@@ -1062,6 +1111,239 @@ T.test("review 13-2: a body that comes to lie beside a burning fire later catche
 	local _, after = body(w, nil, 2)
 	for _ = 1, 8 do tick(w, 1) end
 	T.eq(w.burn.is_burning(after), false)
+end)
+
+-- the layers of burnt ground that lie there now: the numbers of their effects, in the order they were laid; the effects themselves
+local function ground_layers(w)
+	local nums, ps = {}, {}
+	for _, p in ipairs(w.particles) do
+		local file = p.on and p.name:match("^cdr\\cdr_ground_(%d%d)$")
+		if file then nums[#nums + 1], ps[#ps + 1] = tonumber(file), p end
+	end
+	return nums, ps
+end
+
+T.test("burnt ground: 12 layers, small to large, all by 60 % of the burning time; they go in reverse order in the last quarter of the ash time", function()
+	local w = world({ tf = 10 }) -- burns 600 game s, ash 1200
+	local f = w.burn.get_fire(w.burn.start(body(w)))
+	tick(w, 29)
+	T.eq(#ground_layers(w), 0)
+	tick(w, 1) -- 30 of 360 s: the first of 12
+	local nums, ps = ground_layers(w)
+	T.eq(#nums, 1)
+	T.near(0.186 * 1.16 ^ (nums[1] - 1), 0.7, 0.06) -- radius 2 x 0.35
+	T.near(ps[1].at.x, f.x, 1e-6)
+	T.near(ps[1].at.y, 0.52, 1e-6) -- ground at 0.5
+	T.near(ps[1].dir.y, 1, 1e-6)
+	tick(w, 329)
+	T.eq(#ground_layers(w), 11)
+	tick(w, 1)
+	nums = ground_layers(w)
+	T.eq(#nums, 12)
+	for i = 2, 12 do T.ok(nums[i] >= nums[i - 1]) end
+	T.near(0.186 * 1.16 ^ (nums[12] - 1), 2.4, 0.18) -- radius 2 x 1.2
+	tick(w, 240) -- ash
+	T.eq(f.stage, 2)
+	T.eq(#ground_layers(w), 12)
+	tick(w, 900) -- the last 300 s begin
+	T.eq(#ground_layers(w), 12)
+	tick(w, 150)
+	local left = ground_layers(w)
+	T.eq(#left, 6)
+	T.eq(left[6], nums[6], "the largest go first")
+	tick(w, 149)
+	T.eq(#ground_layers(w), 1)
+	tick(w, 1)
+	T.eq(#ground_layers(w), 0)
+end)
+
+T.test("burnt ground after a load: all due layers at once, no doubles; none on another level or after leaving", function()
+	local w = world()
+	w.burn.start(body(w))
+	tick(w, 40)
+	T.eq(#ground_layers(w), 12)
+	local data = {}
+	w.cb.save_state(data)
+	w.cb.actor_on_net_destroy()
+	T.eq(#ground_layers(w), 0)
+	w.cb.load_state(data)
+	w.cb.actor_on_first_update()
+	tick(w, 1)
+	T.eq(#ground_layers(w), 12)
+	tick(w, 1)
+	T.eq(#ground_layers(w), 12)
+	w.cb.save_state(data)
+	w.cb.actor_on_net_destroy()
+	w.cb.load_state(data)
+	w.actor_level = 2
+	w.cb.actor_on_first_update()
+	tick(w, 1)
+	T.eq(#ground_layers(w), 0)
+end)
+
+T.test("burnt ground on a hillside: the layers lie along the slope, whichever way the body lies", function()
+	for _, slope in ipairs({ { 0.5, 0 }, { 0, -0.4 }, { 0.3, 0.3 } }) do
+		local w = world()
+		w.ground = function(x, z) return 0.5 + (x - 1) * slope[1] + (z - 3) * slope[2] end
+		w.burn.start(body(w))
+		tick(w, 40)
+		local _, ps = ground_layers(w)
+		T.eq(#ps, 12)
+		local len = math.sqrt(slope[1] ^ 2 + slope[2] ^ 2 + 1)
+		for _, p in ipairs(ps) do
+			T.near(p.dir.x, -slope[1] / len, 1e-3)
+			T.near(p.dir.y, 1 / len, 1e-3)
+			T.near(p.dir.z, -slope[2] / len, 1e-3)
+		end
+	end
+end)
+
+T.test("burnt ground of a fire that is placed anew goes with it", function()
+	local w = world()
+	local b = body(w)
+	local f = w.burn.get_fire(w.burn.start(b))
+	for _ = 1, 20 do tick(w, 1) end
+	T.ok(#ground_layers(w) > 3)
+	b.x = 4
+	for _ = 1, 3 do tick(w, 1) end
+	T.eq(f.x, 4)
+	local nums, ps = ground_layers(w)
+	T.eq(#nums, 7) -- 23 of 36 s
+	for _, p in ipairs(ps) do T.near(p.at.x, 4, 1e-6) end
+end)
+
+T.test("burnt ground: every fire radius of the MCM option finds its effect files", function()
+	for r = 0.5, 3, 0.25 do
+		local w = world()
+		w.settings.fire_radius = r
+		w.burn.start(body(w))
+		tick(w, 40)
+		local nums = ground_layers(w)
+		T.eq(#nums, 12)
+		for i, num in ipairs(nums) do
+			T.ok(num >= 1 and num <= 21)
+			local want = r * (0.35 + 0.85 * (i - 1) / 11)
+			T.ok(math.abs(0.186 * 1.16 ^ (num - 1) / want - 1) < 0.09, "radius " .. r .. " layer " .. i)
+		end
+	end
+end)
+
+T.test("hidden grass: a harmless zone 3.1 m over the ground (1.5.0: on the ground it threw the roots up as streaks) until the ash is gone, its shape under the ground", function()
+	local w = world()
+	local b = body(w)
+	local n = w.burn.start(b)
+	local id = w.burn.get_fire(n).grass
+	local se = w.objects[id]
+	T.eq(se.sec, "cdr_grass")
+	T.near(se.pos.y, 3.6, 1e-6)
+	T.eq(#se.shapes, 1)
+	T.near(se.pos.y + se.shapes[1].center.y, 0.5 - 3, 1e-6)
+	tick(w, 60)
+	T.eq(w.burn.get_fire(n).stage, 2)
+	T.ok(w.objects[id] ~= nil)
+	tick(w, 120)
+	T.eq(w.objects[id], nil)
+end)
+
+-- 1.5.0, run 20261225-105910: a lit body vanished, its flames, smoke and light with it (the fire followed it under the ground)
+T.test("a burning body that sinks into the ground: fire, grass and ash stay where they were", function()
+	local w = world()
+	local b = body(w)
+	local n = w.burn.start(b)
+	local f = w.burn.get_fire(n)
+	local zone, grass, y = f.zone, f.grass, f.y
+	b.y = -4
+	for _ = 1, 5 do tick(w, 1) end
+	T.eq(f.zone, zone)
+	T.eq(f.grass, grass)
+	T.eq(f.y, y)
+	tick(w, 60)
+	T.eq(f.stage, 2)
+	T.eq(f.y, y)
+	T.eq(f.grass, grass)
+	T.near(w.objects[f.ash].pos.y, 0.5, 1e-6)
+end)
+
+T.test("a burning body that falls onto lower ground still takes its fire along", function()
+	local w = world()
+	local b = body(w)
+	local n = w.burn.start(b)
+	local f = w.burn.get_fire(n)
+	b.y = 0.7 -- just over the ground (0.5)
+	for _ = 1, 3 do tick(w, 1) end
+	T.near(f.y, 0.7, 1e-6)
+end)
+
+T.test("hidden grass follows a fire that is placed anew", function()
+	local w = world()
+	local b = body(w)
+	local n = w.burn.start(b)
+	local old = w.burn.get_fire(n).grass
+	b.x = 4
+	tick(w, 1)
+	tick(w, 1)
+	local f = w.burn.get_fire(n)
+	T.eq(f.x, 4)
+	T.ok(f.grass ~= old)
+	T.eq(w.objects[old], nil)
+	T.eq(w.objects[f.grass].pos.x, 4)
+end)
+
+-- a Shader Bus that notes what is written
+local function bus(version)
+	local b = { set_on = {}, lanes = {}, n = 0 }
+	b.version = function() return version end
+	b.try_register = function(id) b.lanes[#b.lanes + 1] = id return id end
+	b.set = function(token, x) b[token] = x end
+	b.set_object = function(token, obj, x) b.n = b.n + 1 b.set_on[#b.set_on + 1] = { token, obj, x } end
+	return b
+end
+
+T.test("no soot on the charred body and the ash pile: a trace of heat, once each, again when the pile comes back online", function()
+	local b5 = bus(7)
+	local w = world({ bus = b5 })
+	w.cb.actor_on_first_update()
+	T.eq(b5.cdr_heat, 1)
+	local b = body(w)
+	local n = w.burn.start(b)
+	tick(w, 9)
+	T.eq(b5.n, 0)
+	tick(w, 1)
+	tick(w, 1)
+	T.eq(b5.n, 1)
+	T.eq(b5.set_on[1][1], "obj_hotness")
+	T.eq(b5.set_on[1][2], b)
+	T.eq(b5.set_on[1][3], 0.02)
+	tick(w, w.settings.burn_s)
+	local f = w.burn.get_fire(n)
+	local pile = { section = function() return f.ash_sec end }
+	tick(w, 1)
+	T.eq(b5.n, 1) -- not online yet
+	w.online[f.ash] = pile
+	tick(w, 1)
+	tick(w, 1)
+	T.eq(b5.n, 2)
+	T.eq(b5.set_on[2][2], pile)
+	w.online[f.ash] = nil
+	tick(w, 1)
+	w.online[f.ash] = pile
+	tick(w, 1)
+	T.eq(b5.n, 3)
+end)
+
+T.test("no Shader Bus, one older than 5, or Quark (its old heat picture left holes in the soot, 2026-12-25): nothing is written, the fire burns to ash", function()
+	for i, b in ipairs({ false, bus(4), bus(7) }) do
+		local w = world({ bus = b or nil, quark = i == 3 and {} or nil })
+		local n = w.burn.start((body(w)))
+		tick(w, 10)
+		tick(w, w.settings.burn_s)
+		local f = w.burn.get_fire(n)
+		w.online[f.ash] = { section = function() return f.ash_sec end }
+		w.cb.actor_on_first_update()
+		tick(w, 1)
+		T.eq(f.stage, 2)
+		if b then T.eq(b.n + #b.lanes, 0) T.eq(b.cdr_heat, nil) end
+	end
 end)
 
 return T.run()

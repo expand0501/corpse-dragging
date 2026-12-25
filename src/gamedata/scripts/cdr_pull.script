@@ -527,11 +527,13 @@ function stop(body_id)
 	if held_id == body_id then reset() end
 	if not drags[body_id] then return end
 	drags[body_id] = nil
+	cdr_sound.drag_end(body_id)
 	if not next(drags) then UnregisterScriptCallback("actor_on_update", frame) end
 end
 
 function stop_all()
 	if next(drags) then UnregisterScriptCallback("actor_on_update", frame) end
+	for id in pairs(drags) do cdr_sound.drag_end(id) end
 	drags, failures = {}, {}
 	reset()
 end
@@ -1157,6 +1159,7 @@ end
 frame = function()
 	for id in pairs(drags) do -- a drag that fails removes itself, which pairs allows
 		if enter(id) then pull_frame() end
+		if drags[id] then cdr_sound.drag(id, time_global()) end
 	end
 end
 

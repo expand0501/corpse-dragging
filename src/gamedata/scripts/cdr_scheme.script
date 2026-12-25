@@ -465,6 +465,7 @@ local function end_job(npc, st, failed, why)
 	wait_idle(npc, job, false)
 	if job.motion then npc:clear_animations() end
 	cdr_fuel.stop(npc:id())
+	if job.strike and not job.lit then job.strike:stop() end
 	if job.team then cdr_bodies.cancel_team(job.team, why and sformat("%s (%d): %s", npc:name(), npc:id(), why) or "done") end
 	if cdr_bodies.finish(job.body_id) then cdr_pull.stop(job.body_id) cdr_carry.stop(job.body_id) end
 	cdr_bodies.release(job.body_id, npc:id())
@@ -992,7 +993,7 @@ function find_work(npc, st, tg)
 			if v and v < 4294967295 and npc:accessible(v) and level.vertex_position(v):distance_to_sqr(cp) < 2.25 then vertex = v end
 		end
 		st.job = {
-			body_id = body:id(), vertex = vertex, side_x = not tiny and side_x or nil, side_z = side_z, side_i = side_i, drops = drops, drop_i = 1, phase = "approach", throw = site and true or nil, toss = site and toss or nil,
+			body_id = body:id(), vertex = vertex, side_x = not tiny and side_x or nil, side_z = side_z, side_i = side_i, drops = drops, drop_i = 1, phase = "approach", throw = site and true or nil, toss = site and toss or nil, to_grave = todo == "bury" or nil,
 			deadline = tg + walk_limit(npc, APPROACH_LIMIT_MS, npc:position():distance_to(cp)), next_send = 0, next_look = 0, tiny = tiny,
 		}
 		cdr_bodies.claim(body:id(), id)
@@ -1161,6 +1162,7 @@ end
 local BURN = {
 	pour = "cdr_pour_0", pour_ms = 6000,    -- 180 frames at 30 per second
 	light = "cdr_light_0", light_ms = 2730, -- 82 frames
+	strike_ms = 600, -- the match runs along the box (frames 18-22)
 	throw_ms = 2300, -- the match leaves the hand at 1.93 s and lands: the fire starts
 	turn_ms = 800,  -- turns to the body this long before it pours
 	ms = 10000,     -- not clear of the fire's radius this long after the pouring: the body stays unburned
@@ -1223,7 +1225,8 @@ end
 -- had to fly ~5 m at 10 m/s (run 20261219-020626).
 local THROW_ARRIVE = 0.8 -- m
 function arrive_dist(job)
-	return job.throw and job.drop_i == 1 and THROW_ARRIVE or ARRIVE_DIST
+	if job.throw and job.drop_i == 1 or job.to_grave then return THROW_ARRIVE end -- to_grave: the next ones are placed beside it (cdr_row)
+	return ARRIVE_DIST
 end
 
 -- A fire burns where the drag would end: the body is dropped at its edge, the dragger does not walk into it.
@@ -1494,6 +1497,34 @@ function leave_spot(npc, job)
 	job.spot_set = nil
 end
 
+-- The engine turns the feet of a standing NPC only when the sight is more than 60-90 degrees off them (CSightManager::update), a smaller rest is
+-- left to the head: it stood 26 degrees off until its time was up (run 20261224-144045). turn_on: it looks farther round until the feet move.
+local TURN = { wait_ms = 600, look_ms = 1500, look = math.rad(115), still = 0.9998, moving = 0.9986 } -- cos of 1 and 3 degrees
+TURN.c, TURN.s = math.cos(TURN.look), math.sin(TURN.look)
+
+-- d: where the feet point, l: its length. Sets job.look (unit x, z) while the NPC looks farther round. Returns true when the sight changes.
+local function turn_on(job, s, d, l, tg)
+	local dx, dz = d.x / l, d.z / l
+	local t = job.turn
+	if job.look then
+		if t.x * dx + t.z * dz > TURN.moving and tg - t.ms < TURN.look_ms then return false end
+		job.look, job.turn = nil, { x = dx, z = dz, ms = tg }
+		return true
+	end
+	if not t or t.x * dx + t.z * dz < TURN.still then
+		job.turn = { x = dx, z = dz, ms = tg }
+		return false
+	end
+	if tg - t.ms < TURN.wait_ms then return false end
+	local dot = dx * s.fx + dz * s.fz
+	local px, pz = s.fx - dot * dx, s.fz - dot * dz -- across the feet, on the side of the place it has to face
+	local n = sqrt(px * px + pz * pz)
+	if n < 0.01 then return false end
+	job.look = { x = dx * TURN.c + px / n * TURN.s, z = dz * TURN.c + pz / n * TURN.s }
+	t.ms = tg
+	return true
+end
+
 -- Walks to its end of the body and turns to it. Returns true once it stands there. s.level: it looks straight ahead while it turns (the
 -- burial: the sight bends the spine, see sight_ahead); without it 1.2 m above the point it turns to (tosses, throws).
 function to_spot(npc, job, s, tg)
@@ -1507,17 +1538,28 @@ function to_spot(npc, job, s, tg)
 		npc:set_desired_position(vector():set(s.x, s.y, s.z)) -- the exact place, not the middle of the AI map cell
 		job.spot_set = true
 		if there then
-			state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = vector():set(s.lx, s.level and npos.y or s.y + 1.2, s.lz) })
+			local look, y = job.look, s.level and npos.y or s.y + 1.2
+			local p = look and vector():set(npos.x + look.x * 5, y, npos.z + look.z * 5) or vector():set(s.lx, y, s.lz)
+			state_mgr.set_state(npc, STANDS[STAND_WALK] or STAND_WALK, nil, nil, { look_position = p })
 		else
 			-- a helper called from far away runs (run 20261219-000500: walking, it was 5.9 m short of its spot after the 20 s wait)
 			state_mgr.set_state(npc, off > 6 and "run" or "walk_noweap")
 		end
 	end
 	job.there = there
-	if not there then return false end
+	if not there then
+		job.turn, job.look = nil, nil
+		return false
+	end
 	local d = npc:direction()
 	local l = d and sqrt(d.x * d.x + d.z * d.z) or 0
-	return l > 0.3 and (d.x * s.fx + d.z * s.fz) / l >= TOSS.cos
+	if l <= 0.3 then return false end
+	if (d.x * s.fx + d.z * s.fz) / l >= TOSS.cos then
+		job.turn, job.look = nil, nil
+		return true
+	end
+	if turn_on(job, s, d, l, tg) then job.next_send = tg end -- the new sight at the next update
+	return false
 end
 
 -- Dragger, phase "toss": it also starts both motions and watches the toss.
@@ -1767,6 +1809,9 @@ function burn_step(npc, st, job, tg)
 	if n and not job.light_end then
 		job.light_end = tg + (burn_motion(npc, job, BURN.light) and BURN.light_ms or 0)
 		job.throw_at = job.motion and tg + BURN.throw_ms or tg
+		if job.motion then -- the engine waits, not this update: it can come 0.5 s late
+			job.strike = cdr_sound.begin(npc, "strike", vector():set(npos.x, npos.y + 1.2, npos.z), BURN.strike_ms / 1000)
+		end
 	end
 	if n and tg < job.throw_at then return end
 	if n then n, why = cdr_burn.start(body, npc:character_community()) end
@@ -1909,6 +1954,27 @@ local function follower_send(npc, job, team, npos, mpos, tg)
 	cdr_settings.log("team follower: %.2f m ahead of the leader, %.2f m to its right (gap %.2f), %s", along, right, gap, sent)
 end
 
+-- What the game's camp animations put into the hand of an NPC (state_mgr_animation_list), and what takes it out again. An NPC called away
+-- in the middle can keep it: a roasting stick stayed in the hand for the whole burial (Expand's clip, 2026-12-24).
+local PROPS = { "stick_kolbasa", "stick_bred", "stick_kolbasa_bred", "guitar_a", "harmonica_a", "kolbasa", "bread", "vodka", "energy_drink", "hand_radio", "sigaret_for_nps", "pda_for_nps" }
+local PROPS_MS = 1000 -- how often it is looked for while a job runs: the item can come online late
+
+-- Not while the NPC is still getting up: that animation puts the thing away itself.
+function empty_hands(npc, job, tg)
+	if tg < (job.props_ms or 0) or job.phase == "approach" and not job.walked then return end
+	job.props_ms = tg + PROPS_MS
+	for i = 1, #PROPS do
+		local item = npc:object(PROPS[i])
+		if item and item:attachable_item_enabled() then
+			cdr_settings.log("%s (%d) puts away %s", npc:name(), npc:id(), PROPS[i])
+			local class = state_mgr_animation and state_mgr_animation.animation
+			if class and class.process_special_action then class.process_special_action({ npc = npc }, { d = PROPS[i] }) end -- the game's own way; Campfire Expanded keeps its record there
+			item = npc:object(PROPS[i])
+			if item and item:attachable_item_enabled() then item:enable_attachable_item(false) end
+		end
+	end
+end
+
 function act_cdr:execute()
 	action_base.execute(self)
 	local npc, st = self.object, self.st
@@ -1917,6 +1983,7 @@ function act_cdr:execute()
 	if job.team and job.team.cancelled then return end -- the evaluator ends this job on its next check
 
 	local tg = time_global()
+	empty_hands(npc, job, tg)
 	if job.phase == "burn" then return burn_step(npc, st, job, tg) end
 	if job.phase == "warm" then return warm_step(npc, st, job, tg) end
 	if job.phase == "bury" then return bury_step(npc, st, job, tg) end

@@ -14,6 +14,7 @@ Run (portable Blender in F:\\Claude Code\\external, blender-xray enabled):
 import json
 import math
 import os
+import struct
 import sys
 
 import bpy
@@ -32,7 +33,7 @@ HEIGHT_PNG = os.path.join(OUT_DIR, "cdr_ash_h.png")
 NORMAL_PNG = os.path.join(OUT_DIR, "cdr_ash_n.png")
 PARTS_PNG = os.path.join(OUT_DIR, "cdr_ash_parts.png")
 PARTS_N_PNG = os.path.join(OUT_DIR, "cdr_ash_parts_n.png")
-OGF_DIR = os.path.join(MOD, "src", "gamedata", "meshes", "dynamics", "cdr")
+OGF_DIR = os.environ.get("CDR_OGF_OUT") or os.path.join(MOD, "src", "gamedata", "meshes", "dynamics", "cdr")
 TEX_NAME = "cdr\\cdr_ash"           # game texture paths (textures\cdr\cdr_ash.dds)
 PARTS_TEX = "cdr\\cdr_ash_parts"
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -434,7 +435,7 @@ def build_object(name, meshes, size):
     return arm
 
 
-def render(name, size, views):
+def render(name, size, views, relief=None):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -450,6 +451,9 @@ def render(name, size, views):
     sc.view_settings.exposure = 0.9      # about as bright as the game shows it
     bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, 0))
     ground = bpy.context.active_object
+    if relief:                          # height of uneven ground at x, y (grave mounds)
+        bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.subdivide(number_cuts=99); bpy.ops.object.mode_set(mode="OBJECT")
+        for v in ground.data.vertices: v.co.z = relief(v.co.x, v.co.y)
     gm = bpy.data.materials.new("ground")
     gm.use_nodes = True
     gm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.13, 0.11, 0.07, 1)
@@ -470,6 +474,33 @@ def render(name, size, views):
         cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = os.path.join(OUT_DIR, "pile_%s_%s.png" % (name, view))
         bpy.ops.render.render(write_still=True)
+    for o in (ground, sun, cam): bpy.data.objects.remove(o)      # the next picture brings its own
+
+
+def two_links(path):
+    """Rewrites the vertices from one bone each to two (the same bone twice). The pile looks and lies the same, but the engine then draws it with its
+    skinned shaders, and Atmospherics tags those pixels: the burnt ground (cdr_ground.ps) leaves them out. Does nothing to a file already done."""
+    def chunks(b):
+        o = 0
+        while o < len(b):
+            t, size = struct.unpack_from("<II", b, o)
+            yield t, b[o + 8:o + 8 + size]
+            o += 8 + size
+
+    def pack(items):
+        return b"".join(struct.pack("<II", t, len(d)) + d for t, d in items)
+
+    def vertices(d):
+        kind, n = struct.unpack_from("<II", d)
+        if kind == 2 * 0x12071980: return d
+        assert kind == 0x12071980 and len(d) == 8 + 60 * n, (path, hex(kind), n)
+        v = np.frombuffer(d, np.uint8, offset=8).reshape(n, 60)
+        bone = v[:, 56:58]      # low half of the u32 bone number
+        return struct.pack("<II", 2 * 0x12071980, n) + np.hstack([bone, bone, v[:, :48], np.zeros((n, 4), np.uint8), v[:, 48:56]]).tobytes()
+
+    data = open(path, "rb").read()
+    out = pack((t, pack((i, pack((k, vertices(x) if k == 3 else x) for k, x in chunks(m))) for i, m in chunks(d)) if t == 9 else d) for t, d in chunks(data))
+    open(path, "wb").write(out)
 
 
 def export(name, arm):
@@ -479,6 +510,7 @@ def export(name, arm):
         o.select_set(o == arm or o.parent == arm)
     bpy.context.view_layer.objects.active = arm
     res = bpy.ops.xray_export.ogf_file(filepath=path, texture_name_from_image_path=False, export_motions=False)
+    two_links(path)
     print("export", res, path, os.path.getsize(path) if os.path.exists(path) else "missing")
 
 

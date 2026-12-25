@@ -116,6 +116,21 @@
 	<string id="ui_mcm_corpse_dragging_grave_time_desc">
 		<text>Сколько реальных минут могила остаётся на месте, прежде чем исчезнуть.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_sound_title">
+		<text>Звуки</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sounds">
+		<text>Звуки работы</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sounds_desc">
+		<text>Тело шуршит по земле, когда его тащат, падает, когда его бросают; топливо, спичка и вспышка огня; лопата, хлопки по холмику и крест. На треск горящего тела и слова НПС у могилы не влияет.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sound_volume">
+		<text>Громкость звуков (%)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sound_volume_desc">
+		<text>Насколько громкие эти звуки. 100 = полная громкость; громкость в настройках игры тоже учитывается.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burning">
 		<text>Сжигать вытащенные тела</text>
 	</string>

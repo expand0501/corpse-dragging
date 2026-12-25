@@ -1,7 +1,7 @@
 """Corpse Dragging: build the earth on the blade, meshes\\dynamics\\cdr\\cdr_soil.ogf (cdr_bury.script: from the lever to the throw).
 
 Made in the space of the shovel model (vanilla lopata.ogf, unscaled: x = across the blade, y = up the shaft from the tip, z = the side that carries the earth), so in game it takes
-the shovel's own offset and scale. Texture as the mounds (cdr_build_mound.py): vanilla grnd\\grnd_land_01. Blender axes here: x, y = model z, z = model y.
+the shovel's own offset and scale. Texture as the mounds: cdr\\cdr_earth. Blender axes here: x, y = model z, z = model y.
 
 Run: blender.exe --background --python cdr_build_soil.py -- export ; then cdr_build_dig.py shows it on the blade.
 """
@@ -17,8 +17,7 @@ from mathutils import noise, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdr_build_ash as A  # noqa: E402
 
-TEX = "grnd\\grnd_land_01"
-TEX_FILE = os.path.join(A.WS, "external", "unpacked", "anomaly", "textures", "grnd", "grnd_land_01.dds")
+TEX, TEX_DIR = "cdr\\cdr_earth", os.path.join(A.WS, "reports", "cdr-earth")     # cdr_earth_texture.py, run it first
 TILE = 0.7                 # m on one repeat of the texture
 HALF, LOW, HIGH = 0.142, 0.025, 0.43   # half width, lower and upper end on the blade
 TOP = 0.095                # m, the heap above the blade
@@ -71,14 +70,7 @@ def build():
     return me
 
 
-def material():
-    mat = bpy.data.materials.new("cdr_soil"); mat.use_nodes = True
-    nt = mat.node_tree
-    tex = nt.nodes.new("ShaderNodeTexImage"); tex.name = tex.label = TEX
-    tex.image = bpy.data.images.load(TEX_FILE)
-    nt.links.new(tex.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
-    x = mat.xray; x.version = 1; x.eshader = "models\\model"; x.cshader = "default"; x.gamemtl = "default_object"
-    return mat
+def material(): return A.build_material(TEX, os.path.join(TEX_DIR, "cdr_earth.png"), os.path.join(TEX_DIR, "cdr_earth_n.png"), "models\\model")
 
 
 A.clear()

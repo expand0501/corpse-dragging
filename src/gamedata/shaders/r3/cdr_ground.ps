@@ -1,0 +1,73 @@
+// Corpse Dragging by Expand: burnt ground (tools\cdr_ground_decal.py)
+// Multiplies the ground by twice the result: 0.5 leaves it as it is.
+#include "common.h"
+
+#ifndef USE_MSAA
+Texture2D	s_cdr_tag;
+Texture2D	s_cdr_heat;
+#define CDR_LOAD(t, p) t.Load(int3(p, 0))
+#else
+Texture2DMS<float4, MSAA_SAMPLES>	s_cdr_tag;
+Texture2DMS<float4, MSAA_SAMPLES>	s_cdr_heat;
+#define CDR_LOAD(t, p) t.Load(int2(p), 0)
+#endif
+uniform float4	bus_cdr_heat;	// x = 1 from cdr_burn: this engine draws the heat picture in every frame (Quark does not, an old one stays in it)
+
+struct p_ground
+{
+	float2	tc		: TEXCOORD0;
+	float4	at		: TEXCOORD1;
+	float4	color	: COLOR;
+	float4	hpos	: SV_Position;
+};
+
+float4 main(p_ground I) : SV_Target
+{
+	// people, bodies and the ash pile: Atmospherics tags what has bones with -0.7, Screen Space Shaders alone has only the heat picture
+	float	tag = CDR_LOAD(s_cdr_tag, I.hpos.xy).z;
+	bool	bones = abs(tag + 0.7) < 0.05 || CDR_LOAD(s_cdr_heat, I.hpos.xy).x * bus_cdr_heat.x > 0.002;
+	bool	grass = abs(tag + 0.525) < 0.05;
+#ifdef SSFX_MV_LOADED
+	bool	ground = grass || (tag > -0.35 && tag < -0.05);	// grass and terrain
+#else
+	bool	ground = true;	// no tags without Screen Space Shaders
+#endif
+
+	// steps of the flat layer from this pixel to the next ones: they turn a way in the world into a way on the picture
+	float3	a = ddx(I.at.xyz), b = ddy(I.at.xyz);
+	float2	ta = ddx(I.tc), tb = ddy(I.tc);
+
+	// the real surface behind this pixel
+	float4	surface = CDR_LOAD(s_position, I.hpos.xy);
+	float	depth = surface.z;
+	float3	P = eye_position + (I.at.xyz - eye_position) * (depth / I.at.w);
+	float3	D = P - I.at.xyz;
+
+	float3	n = cross(a, b);
+	float	area = dot(n, n);
+	clip(area - 1e-20);
+	float	above = dot(D, n) * (n.y < 0 ? -1 : 1) / sqrt(area), high = abs(above);
+	float2	tc = I.tc + ta * (dot(cross(D, b), n) / area) + tb * (dot(cross(a, D), n) / area);
+	float	r = length(tc - 0.5) * 2;
+	clip(1 - r);
+
+	float	lod = max(0, log2(depth * 0.4726));
+	float	grain = s_base.SampleLevel(smp_base, P.xz / 1.3, lod).r;
+	float	rim = s_base.SampleLevel(smp_base, P.xz / 2.9, lod).g;
+
+	float	soot = 1 - smoothstep(0.45, 1, r + (rim - 0.5) * 0.38 * smoothstep(0, 0.5, r));
+	soot *= (1 - smoothstep(0.93, 1, r)) * (0.6 + 0.8 * grain) * 0.51 * I.color.a;
+	soot *= saturate((3 * 0.12 - high) / (2 * 0.12));
+	// none on what stands upright; grass (tagged -0.5 to -0.55) takes it whichever way its blades lean
+	float3	up = mul((float3x3)m_V, n * (n.y < 0 ? -1 : 1)) / sqrt(area);
+	float	face = dot(gbuf_unpack_normal(surface.xy), up);
+	soot *= grass ? 1 : smoothstep(0.05, 0.3, face);
+	// the ash pile's rim and the foot of things go over into the soot, the rest of them stays clean
+	if (bones || !ground)
+	{
+		float	y = above + 0.02 + (grain - 0.5) * 0.03;
+		float	k = bones ? saturate((0.09 - y) / (0.09 - 0)) : saturate((0.12 - y) / (0.12 - 0.04));
+		soot *= pow(k, 2.5) * (bones ? smoothstep(0.35, 0.75, face) : 1);
+	}
+	return float4(0.5 * (1 - soot * float3(1.0, 1.02, 1.05)), 1);
+}

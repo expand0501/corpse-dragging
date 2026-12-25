@@ -17,9 +17,9 @@ CROSS = os.path.join(HERE, "..", "src", "gamedata", "meshes", "dynamics", "cdr",
 OUT = os.path.join(EXT, "out", "cross"); os.makedirs(OUT, exist_ok=True)
 NAME = "cdr_cross_0"
 IDLE = "norm_torso_0_idle_1"           # how a calm NPC without a weapon stands: first and last pose, both feet included
-REACH, SINK = 0.54, 0.40               # m from the NPC's feet to the cross; its origin so deep in the ground at last (CROSS_REACH, CROSS_SINK in cdr_bury)
+REACH, SINK = 0.54, 0.06               # m from the NPC's feet to the cross; its origin so deep in the ground at last (CROSS_REACH, CROSS_SINK in cdr_bury)
 MID = 0.12                             # model x that stands straight ahead of the NPC (CROSS_SIDE)
-HANDS = {"r": 1.40, "l": 1.31}         # model y where each hand holds the edge of the post
+HANDS = {"r": 1.15, "l": 1.06}         # model y where each hand holds the edge of the post
 EDGE = 0.085                           # m from the middle of the post to the middle of the fist
 TURN = {"r": 50, "l": -45}             # degrees around the post: the palm lies on its edge, the fingers go around the far side
 OPEN = 0.55                            # the fist, opened for a plank
@@ -72,8 +72,8 @@ KEYS = [
 OUT_KEYS = [
     (22, (0.31, -0.26, 0.98), 80, 0, 0),
     (30, (0.42, -0.06, 1.06), 66, 0, 0),
-    (39, (0.42, 0.14, 1.26), 41, 0, 0),
-    (51, (0.27, 0.34, 1.54), 14, 0, 0),
+    (39, (0.42, 0.14, 1.18), 41, 0, 0),
+    (51, (0.27, 0.34, 1.34), 14, 0, 0),
     (62, None, 0, 0, 0),
 ]
 # standing in its place: frame, m above it, its top toward the NPC, toward the NPC's right (degrees; it turns about the point where it enters the ground)
@@ -82,6 +82,7 @@ STAND_KEYS = [
     (106,  0.20, 0.0, 0.0), (114, 0.20, -1.5, -0.5), (123, 0.205, 0.0, 0.0), (133, 0.02, 0.0, 0.0), (142, 0.02, 0.0, 0.0),
     (152, 0.018, -3.5, 0.0), (161, 0.012, 3.5, 0.0), (170, 0.007, -2.5, 0.0), (179, 0.003, 1.5, 0.0), (188, 0.0, 0.0, 1.5), (197, 0.0, 0.0, -1.0), (204, 0.0, 0.0, 0.0), (394, 0.0, 0.0, 0.0),
 ]
+PRESS = 0.45                           # share of the heights above: they were made for SINK 0.40, where the slanted lower bar was half in the ground
 # degrees the elbow swings from straight down to the outside (grip_fit\8_cross_arms.py)
 ELBOW = {"r": [(0, 60), (22, 130), (34, 120), (46, 100), (58, 100), (70, 90), (82, 80), (94, 80), (106, 60), (118, 60), (130, 40), (142, 40), (154, 40), (166, 40), (178, 40), (190, 40), (202, 40), (214, 40), (394, 30)],
          "l": [(0, 30), (62, 70), (74, 70), (86, 60), (98, 50), (110, 40), (122, 40), (134, 30), (146, 30), (158, 30), (170, 30), (182, 30), (194, 30), (206, 30), (394, 30)]}
@@ -98,7 +99,7 @@ def on_post(s):
 
 
 def standing(f):
-    up, back, right = (float(curve(i, f, STAND_KEYS)) for i in (1, 2, 3))
+    up, back, right = (float(curve(i, f, STAND_KEYS)) for i in (1, 2, 3)); up *= PRESS
     r = Matrix.Rotation(D(right), 3, "Y") @ rx(back) @ BASE
     ground = Vector((MID, SINK - up, 0))                               # the point of the model in the ground
     return r, Vector((0, REACH, 0)) - r @ ground

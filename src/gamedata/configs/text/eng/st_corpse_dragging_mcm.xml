@@ -116,6 +116,21 @@
 	<string id="ui_mcm_corpse_dragging_grave_time_desc">
 		<text>Real minutes a grave stays before it disappears.</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_sound_title">
+		<text>Sounds</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sounds">
+		<text>Sounds of the work</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sounds_desc">
+		<text>A dragged body scraping over the ground, a thrown body landing, fuel, the match and the fire catching, digging, the pats on the mound and the cross. The crackle of a burning body and the line the NPC says at the grave are not affected.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sound_volume">
+		<text>Sound volume (%)</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_sound_volume_desc">
+		<text>How loud these sounds are. 100 = full volume; the volume in the game settings applies as well.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burning">
 		<text>Burn dragged bodies</text>
 	</string>
