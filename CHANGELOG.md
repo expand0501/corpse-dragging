@@ -1,8 +1,6 @@
 # Changelog
 
-## 3.0.1
-
-Update of 2.0.0; there is no 3.0.0.
+## 2.0.1
 
 - NPCs pull a dead kikimora twice as hard, as hard as a snork. Before, it could stay where it lay while the NPC walked off without it, again and again (player report with a log). In automatic game runs the kikimora was dragged away every time; the player's own spot, a railway, could not be reproduced.
 
