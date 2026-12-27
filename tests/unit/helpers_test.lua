@@ -1861,4 +1861,33 @@ T.test("every phase while it runs: no fire takes the body, its NPC is not called
 	end
 end)
 
+T.test("a failed drag: another direction next time, after three the body stays; an interrupted one does not count", function()
+	local w = world()
+	local npc = w.helper(1, 5)
+	w.body(10, 0)
+	w.now = w.now + 10000
+	local seen = {}
+	for i = 1, 3 do
+		T.eq(w.check(npc), true, "try " .. i)
+		npc.st.job.phase = "drag"
+		npc.best_enemy = function() return {} end
+		T.eq(w.check(npc), false)
+		npc.best_enemy = function() return nil end
+		w.now = w.now + 5000
+		T.eq(w.check(npc), true, "after the interruption")
+		local job = npc.st.job
+		job.phase = "drag"
+		local d = w.verts[job.drops[1]]
+		for _, o in ipairs(seen) do T.ok(i == 3 or (d.x * o.x + d.z * o.z) / 80 / 80 < 0.55, "a new direction") end
+		seen[i] = d
+		if i == 2 then job.drop_i = #job.drops + 1 end -- no way out: every drop point was tried
+		w.now = job.deadline + 1
+		T.eq(w.check(npc), false)
+		w.now = w.now + 125000
+	end
+	T.eq(w.check(npc), false, "left alone")
+	w.now = w.now + 1000000
+	T.eq(w.check(npc), false, "for good")
+end)
+
 return T.run()

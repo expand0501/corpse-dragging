@@ -2198,3 +2198,13 @@ scenarios were being corrected meanwhile, so these are trial runs, not the resul
 - `two_to_one_fire`: the places were 21 m apart, one body not on its way to the fire's edge: the case itself is proven offline only.
 - Earlier FAIL and UNCLEAR results were the test's: log tag not read, the place lies in a real camp, a fire too near, a story NPC at one drop point.
 - Not tested: the look, real camps, a clean launch, three passes in a row, `__off` runs.
+
+## Player report: bodies caught on a gate (2026-12-27), fixed in 2.0.3
+
+- Report with two pictures (two dogs at the leaf of an open gate, the NPC walks off without them): "some corpses are getting stuck and npcs stop doing the drag". No log, mod version unknown.
+- Verified in the code of 2.0.2: one dragger never waited for a caught body (only the giant's pair did); at 3.5 m the drag failed, and the same way was tried again every 120 s without end.
+- That the gate caught these dogs is an inference. The fault was made to happen offline (`tests\unit\free_test.lua`) and in the game (`gate_old`, run 20261227-233044: snagged).
+- 2.0.3: `cdr_pull.free_step` (the NPC stands, the chest is pulled along the way the NPC walked, full force; 6 s without a further point = let go), `cdr_bodies.note_stuck` / `is_tried` (another direction, 3 failed drags). Decision: Expand 2026-12-27.
+- Runs (`Claude Test`, `claude_test`, Quark, live link): 20261227-231746 no verdict (helpers fled from the living dog); 20261227-233044 `gate_old` PASS, `gate` freed after 3.2 s, then the NPC walked into the test wall, which the AI map lacks (test fault); 20261227-233741 `gate` PASS (freed after 9.5 s); clean run 20261227-234314 `gate` PASS (10.3 s, first try), `gate_old` FAIL: the NPC stood still beside the caught body ("no way out"), the limit of 3.5 m was never passed (inference: it walked into the test wall).
+- Review of the diff: "no way out" was not counted as a failed drag (reproduced, fixed); chest pulled back to the grab spot when it never came near the way (not reproduced, code left alone).
+- Not tested: a real gate, other body types than the dog, the next direction and the third failure in the game (offline only), how the standing NPC looks.

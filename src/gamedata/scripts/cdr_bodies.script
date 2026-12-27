@@ -37,6 +37,8 @@ for _, name in ipairs({ "tushkano_s", "rat_s" }) do
 end
 
 local FIGHT_CACHE_MS = 2000 -- hostile_near: the answer for one NPC is kept this long
+local STUCK_MAX = 3        -- a body whose drag failed this often stays where it is, until the next load
+local TRIED_COS = 0.5      -- drop points within 60 degrees of a failed drag's direction come last
 local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that body again for this long
 -- Two-NPC drag (Expand 2026-12-12): the pseudogiant, when the MCM switch and the drag animation are on (needs_team). Both
 -- helpers must be free at the same check; nobody is reserved before that. The team is formed by whichever idle NPC's check finds two helpers; each
@@ -44,6 +46,7 @@ local NO_WAY_MS = 120000 -- an NPC that found no way to a body is not given that
 local TEAM_JOIN_MS = 6000
 local GIANT = clsid.gigant_s
 local dead_since, skip_until, claim_npc, claim_until, no_way, teams
+local stuck -- body id -> directions { x, z } of its failed drags
 local tosses -- body id -> the two-man toss of a heavy body onto a fire: { leader, helper, limit, taken, ready, refused } (step 6)
 local called -- bodies whose claim is only a call (ASSIGN_MS): the chosen helper has not started yet
 local delivered -- bodies dropped outside a camp: done until the next load (that spot may lie in another camp: drop_vertices)
@@ -58,6 +61,7 @@ local homing = {}                     -- NPCs on their way home from a fire (cdr
 
 local function reset_state()
 	dead_since, skip_until, claim_npc, claim_until, no_way, teams = {}, {}, {}, {}, {}, {}
+	stuck = {}
 	called = {}
 	tosses = {}
 	jobs, drop_at = {}, {}
@@ -125,6 +129,34 @@ end
 
 function skip_failed(id)
 	skip(id, FAIL_COOLOFF_MS)
+end
+
+local function direction(from, to)
+	local x, z = to.x - from.x, to.z - from.z
+	local l = math.max(0.01, math.sqrt(x * x + z * z))
+	return x / l, z / l
+end
+
+-- A drag of this body toward this drop point failed on the way.
+function note_stuck(id, vertex)
+	local body = level.object_by_id(id)
+	if not (body and vertex) then return end
+	local t = stuck[id] or {}
+	stuck[id] = t
+	local x, z = direction(body:position(), level.vertex_position(vertex))
+	t[#t + 1] = { x = x, z = z }
+	cdr_settings.log("body %d: failed drag %d of %d%s", id, #t, STUCK_MAX, #t >= STUCK_MAX and ", it stays here" or ", another direction next time")
+end
+
+-- Does the point lie in the direction of a failed drag of this body?
+function is_tried(id, from, to)
+	local t = stuck[id]
+	if not t then return false end
+	local x, z = direction(from, to)
+	for i = 1, #t do
+		if x * t[i].x + z * t[i].z > TRIED_COS then return true end
+	end
+	return false
 end
 
 -- True while this body has no drag of its own and as many others as allowed (MCM max_drags) are alive.
@@ -451,7 +483,7 @@ function check_body(npc, smart, body, now)
 	if TINY[cls] and (not cdr_settings.get().carry_tiny or body:section():find("karlik", 1, true)) then return end
 
 	local until_ms = skip_until[id]
-	if until_ms and now < until_ms or is_open(id, now) then
+	if until_ms and now < until_ms or is_open(id, now) or stuck[id] and #stuck[id] >= STUCK_MAX then
 		withdraw_call(id)
 		return
 	end
@@ -810,7 +842,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 			if ex * ex + ez * ez <= 36 and cx * cx + cz * cz > radius * radius and npc:accessible(vertex)
 				and (not mate or mate:accessible(vertex)) then
 				local list = others and in_camps(others, vp) and inside or found
-				list[#list + 1] = { vertex = vertex, dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
+				list[#list + 1] = { vertex = vertex, tried = is_tried(body_id, body_pos, vp), dist = vp:distance_to_sqr(body_pos), road = off_road and is_road(vp) or false,
 					roof = burning and is_roofed(vertex) or false, bad = grave and (cdr_bury.near_grave(vp) or cdr_burn.at_edge(vp, 3)) or false }
 			end
 		end
@@ -824,6 +856,7 @@ function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 		if grave and a.road ~= b.road then return b.road end
 		if a.bad ~= b.bad then return b.bad end
 		if a.roof ~= b.roof then return b.roof end
+		if a.tried ~= b.tried then return b.tried end
 		if a.road ~= b.road then return b.road end
 		return a.dist < b.dist
 	end)
@@ -836,7 +869,9 @@ function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 	if not vertices[1] then vertices = taken end
 	local row = grave and cdr_row.places(npc, smart, body_id, body_pos, drop_at) or {}
 	if grave then cdr_settings.log("body %d: %d places beside the graves of its camp", body_id, #row) end
-	for i = #row, 1, -1 do table.insert(vertices, 1, row[i]) end
+	for i = #row, 1, -1 do
+		if is_tried(body_id, body_pos, level.vertex_position(row[i])) then table.remove(row, i) else table.insert(vertices, 1, row[i]) end
+	end
 	return vertices, #row
 end
 
@@ -921,7 +956,7 @@ local function on_unregister(se_obj)
 		cdr_toss.stop(id)
 	end
 	dead_since[id], skip_until[id], claim_npc[id], claim_until[id], no_way[id], delivered[id] = nil, nil, nil, nil, nil, nil
-	called[id] = nil
+	called[id], stuck[id] = nil, nil
 	if mutant_id == id then mutant_id, mutant_ms = nil, nil end
 	if open_id == id then open_id, open_shown = nil, nil end
 end

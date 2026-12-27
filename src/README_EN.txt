@@ -1,4 +1,4 @@
-Corpse Dragging 2.0.2 by Expand
+Corpse Dragging 2.0.3 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -28,7 +28,9 @@ Rules, short:
   - Combat, danger, a wound, a wounded friend to help or a snagged body ends the drag. An item it sees on the way is picked up
     afterwards. An NPC you talk or trade with is not sent to a body.
   - An NPC that finds no way to a body gives up and is not
-    sent to it for 2 minutes; another one may take it at once. A snagged body is left alone for 2 minutes.
+    sent to it for 2 minutes; another one may take it at once. 
+    A body that gets caught (gate, corner) is worked free: the NPC stops and pulls it back the way it came. If that fails, the
+    body is left alone for 2 minutes and then dragged in another direction; after 3 failed drags it stays there until the next load.
   - Nobody starts dragging while a living enemy (a hostile stalker or mutant, or you if the NPC is hostile to you) is
     within 40 m of it, so camps do not tidy up in the middle of a firefight (MCM: switch and radius, 10-100 m).
 

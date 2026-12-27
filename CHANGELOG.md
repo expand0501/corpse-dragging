@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.3
+
+Player report: some bodies got caught (on a gate, for example) and the NPCs stopped dragging them.
+
+- When a body gets caught, the NPC now stops and works it free: it is pulled with full force back along the way the NPC walked, then the drag goes on. Before, the NPC let go of it and walked away. After 6 s without progress it still lets go.
+- After a failed drag the next NPC takes the body in another direction, if the camp has a drop point there.
+- After three failed drags the body stays where it is, until you load a save. Before, the NPCs tried the same way again every 2 minutes.
+- Two NPCs with a pseudogiant stop for a caught body as before; the limit of three drags counts for them too.
+
 ## 2.0.2
 
 Fixes from a code review; checked with offline tests and in trial runs of an automatic game test (2026-12-27), not played by hand yet.

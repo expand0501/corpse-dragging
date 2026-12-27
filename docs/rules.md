@@ -18,6 +18,8 @@ Rule | kept by | from. Decisions behind them: `CLAUDE.md`. Checked by `tests\uni
 14. Saved data holds numbers and strings only, never objects; an id counts only together with its section | `cdr_unlit` `load_state`, `find` | design
 15. A stalker nobody has opened or looted counts as having loot and waits the full time, also with an empty inventory | `cdr_bodies` `has_loot` | decision 2026-12-27
 16. A claim lives as long as the job that holds it: long walks renew it | `cdr_bodies.touch`; `cdr_scheme` `light_walk` | 2.0.2
+17. A caught body is pulled only along the way its dragger walked, one point after the other, never straight at the hand | `cdr_pull.free_step` | 2.0.3
+18. A failed drag counts, an interrupted one does not; the next goes another direction, after three the body stays until a load | `cdr_bodies` `note_stuck`, `is_tried`, `check_body`; called in `cdr_scheme` `end_job` | decision 2026-12-27
 
 ## State table: a body dropped to be burned
 

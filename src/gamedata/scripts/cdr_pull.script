@@ -980,6 +980,55 @@ local function debug_frame(now, npc, body, pos, at, d, dt, hand)
 	D = keep
 end
 
+-- One dragger: the body falls behind (caught on a gate, a corner, a post). The NPC stands (cdr_scheme asks freeing) and the
+-- chest is pulled with full force along the way the NPC walked, which is known to be clear, not straight at the hand.
+-- at = share of the body's break_dist at which this starts; ms = no point further for this long: the body is let go;
+-- near = done when the chest is this far (m) from its place behind the NPC; step = m between two points of the way; reach = a point this near counts as passed; up = m.
+-- Global: the autotest switches it off (at) to show the fault.
+FREE = { at = 0.7, ms = 6000, near = 0.5, step = 0.4, reach = 0.6, up = 0.45 }
+
+local function flat_sqr(p, x, z) return (p.x - x) ^ 2 + (p.z - z) ^ 2 end
+
+-- c = the chest, pos = the NPC. Returns the point of the way to pull the chest to while the body is being freed, else nil;
+-- then true when the time is up.
+function free_step(now, c, pos)
+	local way = G.way
+	if not way then
+		way = {}
+		G.way, G.way_i = way, 0 -- way_i = the last point the chest came past
+	end
+	local n = #way
+	if n == 0 or flat_sqr(pos, way[n].x, way[n].z) >= FREE.step * FREE.step then
+		n = n + 1
+		way[n] = { x = pos.x, y = pos.y, z = pos.z }
+	end
+	-- while it is being freed one point after the other and close to each: a farther one can lie behind the obstacle
+	local ahead, reach = 3, FREE.reach
+	if G.free_ms then ahead, reach = 1, FREE.reach / 2 end
+	for i = min(n, G.way_i + ahead), G.way_i + 1, -1 do
+		if flat_sqr(c, way[i].x, way[i].z) < reach * reach then G.way_i, G.step_ms = i, now break end
+	end
+	if not G.free_ms then
+		if (G.chest_d or 0) <= G.break_dist * FREE.at then return end
+		G.free_ms, G.step_ms, G.way_i = now, now, max(0, G.way_i - 1)
+		log("pull: body caught, chest %.2f m from its place, point %d of %d of the way: the dragger stops and frees it", G.chest_d, G.way_i, n)
+		if cdr_settings.get().debug then debug_snag(shell_of(level.object_by_id(held_id)), pos) end
+	elseif sqrt(flat_sqr(c, pos.x, pos.z)) <= chest_min_r + FREE.near then
+		log("pull: body free after %.1f s", (now - G.free_ms) / 1000)
+		G.free_ms, G.chest_d = nil, 0
+		G.start = G.start and now -- the grip comes in slowly again
+		return
+	elseif now - G.step_ms > FREE.ms then
+		return nil, true
+	end
+	return way[min(n, G.way_i + 1)]
+end
+
+-- Is this body caught and being freed? Its dragger stands meanwhile.
+function freeing(body_id)
+	return enter(body_id) and G.free_ms ~= nil
+end
+
 -- One frame of the loaded drag.
 local function pull_frame()
 	local now = time_global()
@@ -1022,6 +1071,12 @@ local function pull_frame()
 		if F_FX[k] then tx, ty, tz = keep_clear(tx, ty, tz, F_POS[k], F_FX[k], F_FZ[k]) end
 	end
 	local npc, pos, hand = F_NPC[1], F_POS[1], F_HAND[1] or nil
+	if nd == 1 and held[1] < count then
+		local m = shell:get_element_by_order(held[1]):global_transform() -- keeps the matrix alive while .c is read
+		local p, late = free_step(now, m.c, pos)
+		if late then fail("snagged") return end
+		if p then tx, ty, tz = p.x, p.y + FREE.up, p.z end
+	end
 	local a = 1 - exp(-dt / SMOOTH_MS)
 	if sx then
 		local nx, ny, nz = sx + (tx - sx) * a, sy + (ty - sy) * a, sz + (tz - sz) * a
@@ -1034,8 +1089,9 @@ local function pull_frame()
 		sx, sy, sz, svx, svy, svz = tx, ty, tz, 0, 0, 0
 	end
 
+	if G.free_ms then svx, svy, svz = 0, 0, 0 end -- from point to point: their distance is no speed
 	local settings = cdr_settings.get()
-	local strength = settings.strength * force_scale
+	local strength = settings.strength * (G.free_ms and 1 or force_scale)
 	local alpha = 1 - exp(-dt / TAU_MS)
 	local hvx, hvy, hvz = 0, 0, 0
 	local n = #held
@@ -1044,14 +1100,15 @@ local function pull_frame()
 	local foot_share = grip_share and grip_share * (1 + (LEGS_LAG.grip - 1) * lag)
 	local trail = 0
 	local ux, uy, uz = sx, sy, sz -- the chest point used: FIT leads it by its speed
-	if G.fit then ux, uz = fit_lead(sx, sz, svx, svz) end
+	if G.fit and not G.free_ms then ux, uz = fit_lead(sx, sz, svx, svz) end
 
 	for h = 1, n do
 		if held[h] >= count then fail("physics gone") return end
 		local element = shell:get_element_by_order(held[h])
 		if not element then fail("physics gone") return end
 		local d = servo(element, ux, uy, uz, svx, svy, svz, held_mass / n * pull_share, strength, alpha, dt, masses[held[h]])
-		if d > G.break_dist then
+		if h == 1 then G.chest_d = d end
+		if d > G.break_dist and not G.free_ms then
 			if settings.debug then debug_snag(shell, pos) end
 			fail("snagged") return
 		end
@@ -1080,7 +1137,7 @@ local function pull_frame()
 	local ramp = G.start and min(1, (now - G.start) / GRIP_RAMP_MS)
 	for k = 1, nd do
 		local dr, kh = DR[k], F_HAND[k]
-		local grip = ramp and kh and dr.grip and dr.grip < count and shell:get_element_by_order(dr.grip)
+		local grip = ramp and not G.free_ms and kh and dr.grip and dr.grip < count and shell:get_element_by_order(dr.grip)
 		dr.on = grip and true or false
 		if grip then
 			local gx, gy, gz = kh.x, min(kh.y - GRIP_BELOW, F_POS[k].y + GRIP_MAX_UP), kh.z

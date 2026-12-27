@@ -507,6 +507,7 @@ local function end_job(npc, st, failed, why, gone)
 	if bs and bs.corpse_already_selected == npc:id() then bs.corpse_already_selected = nil end
 	cdr_warm.leave(job.body_id, npc:id())
 	if failed then cdr_bodies.skip_failed(job.body_id) end
+	if failed and moved and job.phase == "drag" then cdr_bodies.note_stuck(job.body_id, job.drops[job.drop_i] or job.drops[#job.drops]) end -- none left: the last one tried
 	local body = (unburned or moved) and level.object_by_id(job.body_id)
 	if body and moved and note_left(npc, job, body, cdr_unlit.owe) then cdr_bodies.deliver(job.body_id) end
 	if body and unburned then cdr_burn.let_go(body) end -- a fire within the throw limit gets it (waiting list)
@@ -1014,6 +1015,7 @@ function find_work(npc, st, tg)
 	local drops = cdr_bodies.drop_vertices(npc, smart, body:position(), body:id(), nil, todo == "bury")
 	local site, toss
 	if #drops > 0 and todo == "burn" then site, toss = throw_site(npc, body, drops) end
+	if site and cdr_bodies.is_tried(body:id(), body:position(), level.vertex_position(site)) then site, toss = nil, nil end
 	if site then table.insert(drops, 1, site) end
 	if #drops == 0 then -- this NPC's own zone limits: another helper may still take the body
 		cdr_settings.log("%s (%d) has no drop point it may go to for body %d (kept in [%s])", npc:name(), id, body:id(), tostring(npc:out_restrictions()))
@@ -2401,9 +2403,11 @@ function act_cdr:execute()
 		if routed and job.end_ux then dx, dz, len = job.end_ux, job.end_uz, 1 end -- the last leg (straight_end)
 		if team then team.ux, team.uz, team.drop_i, team.goal = dx / len, dz / len, job.drop_i, goal end
 
+		local freeing = not team and cdr_pull.freeing(job.body_id) -- one dragger, the body is caught: it stands until it is free
+		if freeing ~= (job.freeing or false) then job.freeing, job.next_send = freeing, 0 end
 		if tg >= job.next_send then
 			job.next_send = tg + SEND_MS
-			local hold = false
+			local hold = freeing
 			if team then
 				-- the body stuck behind (a gap too narrow for it, a fence post): both stand, then let go
 				local lag, cx, cy, cz = cdr_pull.team_lag(job.body_id)
