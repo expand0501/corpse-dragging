@@ -1,4 +1,4 @@
--- Corpse Dragging 2.0.1 by Expand - settings.
+-- Corpse Dragging 2.0.2 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -39,8 +39,9 @@ defaults = {
 }
 
 -- Corpse types for the MCM "heavy" checkboxes (unchecked = light): the dragger is faster with a light body (cdr_scheme).
--- `cls` = clsid names, looked up at load (a name this engine lacks is skipped). Stalkers (zombified included) are
--- matched by IsStalker; a mutant class in no row is light. Poltergeist: never; tushkano, rat: carried (cdr_bodies).
+-- `name` = part of the section name, asked before the class: lurkers have the chimera's class, psysuckers the bloodsucker's. `cls` = clsid
+-- names, looked up at load (a name this engine lacks is skipped). Stalkers (zombified included) are matched by IsStalker; a mutant in no
+-- row is light. The row of a body: body_type. Poltergeist: never; tushkano, rat: carried (cdr_bodies).
 -- `ash` = section of the ash pile it burns to (none: cdr_burn chooses). Order = MCM order. Weights (ph_mass) for reference: dog 40, cat 50, stalker 80, bloodsucker 150, boar 250, giant 1000.
 BODY_TYPES = {
 	{ key = "stalker",     heavy = false },
@@ -52,16 +53,20 @@ BODY_TYPES = {
 	{ key = "burer",       heavy = false, cls = { "burer_s" } },
 	{ key = "controller",  heavy = false, cls = { "controller_s" } },
 	{ key = "bloodsucker", heavy = false, cls = { "bloodsucker_s" }, ash = "cdr_ash_sucker" },
-	{ key = "psysucker",   heavy = false, cls = { "psysucker_s" }, ash = "cdr_ash_sucker" },
+	{ key = "psysucker",   heavy = false, name = "psysucker", ash = "cdr_ash_sucker" },
 	{ key = "flesh",       heavy = false, never = true, cls = { "flesh_s" }, ash = "cdr_ash_hoof" },
 	{ key = "boar",        heavy = true, never = true,  cls = { "boar_s" }, ash = "cdr_ash_hoof" },
 	{ key = "fracture",    heavy = false, cls = { "fracture_s" } },
-	{ key = "lurker",      heavy = false, never = true, cls = { "lurker_s" }, ash = "cdr_ash_dog" },
+	{ key = "lurker",      heavy = false, never = true, name = "lurker", ash = "cdr_ash_dog" },
 	{ key = "chimera",     heavy = true, never = true,  cls = { "chimera_s" }, ash = "cdr_ash_chimera" },
 	{ key = "gigant",      heavy = true, never = true,  cls = { "gigant_s" }, ash = "cdr_ash_gigant" },
 }
+local type_of_class = {} -- clsid -> row
 for i = 1, #BODY_TYPES do
 	local t = BODY_TYPES[i]
+	for _, name in ipairs(t.cls or {}) do
+		if clsid[name] then type_of_class[clsid[name]] = t end
+	end
 	defaults["heavy_" .. t.key] = t.heavy
 	if not t.never then defaults["throw_" .. t.key] = t.light == true end -- light = one NPC throws it; never = no checkbox
 end
@@ -108,30 +113,16 @@ local function load_values()
 		warm_hands = read("warm_hands") == true,
 		warm_guests = math.min(3, math.max(0, math.floor(number("warm_guests") + 0.5))),
 		throw_radius = math.min(40, math.max(0, number("throw_radius"))),
-		throw_stalker = read("throw_stalker") == true,
 		toss_radius = math.min(50, math.max(0, number("toss_radius"))),
 		toss_wait_ms = math.min(60, math.max(5, number("toss_wait"))) * 1000,
-		toss_by_clsid = {},
-		throw_by_clsid = {},
 		debug = read("debug") == true,
-		heavy_stalker = read("heavy_stalker") == true,
-		heavy_by_clsid = {},
+		heavy = {}, -- key of the body type -> its checkbox
+		throw = {},
 	}
 	for i = 1, #BODY_TYPES do
 		local t = BODY_TYPES[i]
-		local heavy = read("heavy_" .. t.key) == true
-		for j = 1, t.cls and #t.cls or 0 do
-			local c = clsid[t.cls[j]]
-			if c then values.heavy_by_clsid[c] = heavy end
-		end
-		local throw = not t.never and read("throw_" .. t.key) == true
-		for j = 1, t.cls and #t.cls or 0 do
-			local c = clsid[t.cls[j]]
-			if c then
-				values.throw_by_clsid[c] = throw
-				values.toss_by_clsid[c] = not t.never and not throw
-			end
-		end
+		values.heavy[t.key] = read("heavy_" .. t.key) == true
+		values.throw[t.key] = not t.never and read("throw_" .. t.key) == true
 	end
 end
 
@@ -144,11 +135,21 @@ function bone_id(obj, name)
 	if id and id ~= BI_NONE then return id end
 end
 
--- true when this body counts as heavy (MCM checkboxes); a mutant class without a checkbox is light.
+-- The row of BODY_TYPES this body belongs to, or nil: by its section name first, then by its class.
+function body_type(body)
+	if IsStalker(body) then return BODY_TYPES[1] end
+	local section = body:section()
+	for i = 1, #BODY_TYPES do
+		local t = BODY_TYPES[i]
+		if t.name and section:find(t.name, 1, true) then return t end
+	end
+	return type_of_class[body:clsid()]
+end
+
+-- true when this body counts as heavy (MCM checkboxes); a mutant without a checkbox is light.
 function is_heavy(body)
-	local v = get()
-	if IsStalker(body) then return v.heavy_stalker end
-	return v.heavy_by_clsid[body:clsid()] == true
+	local t = body_type(body)
+	return t ~= nil and get().heavy[t.key]
 end
 
 -- true when one NPC may throw this body onto a fire: switch (throw_radius > 0), burning on; tushkano and rats always; stalkers
@@ -157,8 +158,8 @@ function can_throw(body)
 	local v = get()
 	if v.throw_radius <= 0 or not v.burning then return false end
 	if cdr_bodies.is_tiny(body) then return true end
-	if IsStalker(body) then return v.throw_stalker end
-	return v.throw_by_clsid[body:clsid()] == true
+	local t = body_type(body)
+	return t ~= nil and v.throw[t.key]
 end
 
 -- true when two NPCs may toss this body onto a fire (step 6): a body that is not light (not tiny, no throw checkbox ticked) and not
@@ -167,8 +168,8 @@ function can_toss(body)
 	local v = get()
 	if v.throw_radius <= 0 or v.toss_radius <= 0 or not v.burning then return false end
 	if cdr_bodies.is_tiny(body) then return false end
-	if IsStalker(body) then return not v.throw_stalker end
-	return v.toss_by_clsid[body:clsid()] == true
+	local t = body_type(body)
+	return t ~= nil and not t.never and not v.throw[t.key]
 end
 
 function get()

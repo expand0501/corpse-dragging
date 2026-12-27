@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.2
+
+Fixes from a code review; checked with offline tests and in trial runs of an automatic game test (2026-12-27), not played by hand yet.
+
+- When an NPC is called away after it dropped a body but before it lit it (combat, danger, a wounded friend, you opening the body, a load), another NPC of the camp now comes and lights it. Before, the body stayed there for good unless a fire burned beside it. When five NPCs have come in vain, it stays.
+- The same when that NPC goes out of range: before, the body was forgotten until the next load.
+- When a drag is interrupted between the camp and the drop point, another NPC of the camp now comes and lights or buries the body where it lies, also after a load. Before, it stayed there for good. On a road or under a roof no grave can be dug: a body to be buried still stays there.
+- A dead stalker nobody has searched yet always waits the full time (MCM, 60 s), also when its inventory looks empty: the game makes part of the loot only at the first search. Before, such a body could be taken away after 5 s.
+- NPCs come to warm their hands from farther away: the nearest free ones, at most from the middle of the camp (before: 20 m from the fire, but a body burns 30-50 m outside the camp, so hardly anybody came). Nobody sets off when the fire would be out before they are there.
+- An NPC that sees an item while it drags a body goes on dragging and picks the item up afterwards; before, it dropped the body on the way. A wounded friend still goes first.
+- An NPC you talk or trade with is no longer sent to a body.
+- Camps on other maps no longer block drop points, so bodies are not taken farther than needed or left lying.
+- Two bodies on their way to the same fire no longer get the same place beside it.
+- Lurkers follow their own MCM option ("heavy") now, psysuckers theirs ("heavy" and "light"); before, those did nothing. Lurkers followed the chimera's, so they are dragged faster now by default, and their ash pile is the small one. In the Russian menu their "heavy" option was called "Снорки", now "Кикиморы".
+- An NPC that puts down a tushkano or rat and lights it can no longer get stuck in its kneeling pose.
+
 ## 2.0.1
 
 - NPCs pull a dead kikimora twice as hard, as hard as a snork. Before, it could stay where it lay while the NPC walked off without it, again and again (player report with a log). In automatic game runs the kikimora was dragged away every time; the player's own spot, a railway, could not be reproduced.

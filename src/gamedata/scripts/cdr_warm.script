@@ -1,10 +1,10 @@
 -- Corpse Dragging by Expand - warming hands at a burning body (1.1.0, step 7; rule: Expand 2026-12-19).
--- The NPC that lit the body (host) stays at the fire; up to warm_guests (MCM) idle NPCs of its camp within RANGE m come too. Each stays
+-- The NPC that lit the body (host) stays at the fire; up to warm_guests (MCM) idle NPCs of its camp come too, the nearest first. Each stays
 -- STAY_MIN..STAY_MAX, never longer than the fire burns. cdr_scheme runs it as phase "warm" of its job (warm_check, warm_step): such an
 -- NPC holds no drag slot and no body, so it can be called to a drag or a toss. Nothing is saved: after a load nobody warms its hands.
 
 local MOTION = "cdr_warm_0"  -- one 10 s cycle, started again when it ends (tools\cdr_build_fire.py); a model without it just stands there
-local RANGE = 20             -- m from the fire: guests come from here
+local WALK_SPEED = 0.7       -- m/s of straight way: a calm walk (1.1) with its detours; guests come only when they are there STAY_MIN before the fire ends
 local STAY_MIN, STAY_MAX = 20000, 90000
 local RING = 1.4             -- m outside the fire's radius: the places
 local NEAR = 1.0             -- m outside the fire's radius: the host stays where it stands from here on
@@ -12,7 +12,7 @@ local APART = 1.1            -- m between two NPCs
 local EDGE = 0.1             -- m: nearer to the edge of any fire (a body beside this one caught fire) = it leaves
 local ASK_MS = 5000          -- the host looks for guests this often
 local CALL_MS = 6000         -- a called guest has this long to take the call (its next idle check, about 1 s)
-local WALK_MS = 30000        -- time to reach the place
+local WALK_MS = 30000        -- time to reach the place, on top of the way at WALK_SPEED
 local TURN_MS = 1000         -- turns to the fire this long before the motion
 local CHECK_MS = 250
 local TURNS = { 0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.25, -2.25, 2.7, -2.7, 3.14 } -- rad off its own side of the fire
@@ -54,8 +54,8 @@ local function enter(npc, job, vertex, pos, tg)
 	at[npc:id()] = vector():set(pos)
 	job.phase, job.vertex, job.place = "warm", vertex, at[npc:id()]
 	job.section = section_of(npc:id())
-	job.next_send, job.next_warm, job.walk_until = 0, 0, tg + WALK_MS
-	job.deadline = tg + WALK_MS + STAY_MAX + 10000
+	job.next_send, job.next_warm, job.walk_until = 0, 0, tg + WALK_MS + npc:position():distance_to(pos) / WALK_SPEED * 1000
+	job.deadline = job.walk_until + STAY_MAX + 10000
 end
 
 -- The NPC has lit the body: it stays. False: switched off, the fire is gone already, or no place at it.
@@ -79,6 +79,13 @@ local function taken(id)
 	return called[id] or warming(id)
 end
 
+-- How far from the fire guests come from: the middle of the camp. A fixed 20 m found nobody, a body lies 30-50 m outside the camp
+-- (Expand 2026-12-27). Less when the fire would be out before they are there.
+local function reach(npc, body_id)
+	local smart = cdr_bodies.camp_of(npc)
+	return smart and math.max(0, math.min(cdr_bodies.drop_ring(smart), (cdr_burn.time_left(body_id) - STAY_MIN / 1000) * WALK_SPEED)) or 0
+end
+
 -- The host looks for guests: each NPC once per fire, a call nobody took is given to another one.
 local function ask(npc, job, f, tg)
 	local visit = visits[job.body_id]
@@ -91,12 +98,14 @@ local function ask(npc, job, f, tg)
 	end
 	local fp = vector():set(f.x, f.y, f.z)
 	local function skip(id) return visit.seen[id] or taken(id) end
+	if visit.n >= cdr_settings.get().warm_guests then return end
+	local range = reach(npc, job.body_id)
 	while visit.n < cdr_settings.get().warm_guests do
-		local id = cdr_bodies.free_near(npc, fp, RANGE, skip, tg)
+		local id = cdr_bodies.free_near(npc, fp, range, skip, tg)
 		if not id then
 			if not visit.why and cdr_settings.get().debug then -- free_why walks the camp list: only for the log
 				visit.why = true
-				cdr_settings.log("nobody to call to the fire of body %d: %s", job.body_id, cdr_bodies.free_why(npc, fp, RANGE, skip, tg))
+				cdr_settings.log("nobody to call to the fire of body %d: %s", job.body_id, cdr_bodies.free_why(npc, fp, range, skip, tg))
 			end
 			return
 		end

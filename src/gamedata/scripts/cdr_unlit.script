@@ -1,0 +1,134 @@
+-- Corpse Dragging by Expand - bodies outside their camp that are not lit or buried yet (Expand 2026-12-27).
+-- A body is noted when it is dropped to be burned, or let go on its way outside the camp (then also one to be buried), and taken off when it burns, or when it is not to be lit there at all (a roof, somebody stands
+-- there, no way out, the limit of fires). When its NPC is interrupted before the match, an idle NPC of the same camp goes on (cdr_scheme
+-- light_job); the drag itself never takes such a body again, it lies outside the camp. Saved: it also works after a load.
+-- Asked by idle NPCs' own checks (once a second at most) while a body waits; nothing runs by itself.
+-- luacheck: globals cdr_bury
+
+local DATA_VERSION = 1
+local AGAIN_MS = 5000 -- an interrupted body rests this long
+local SLACK = 10      -- m beyond the drop ring of the camp: who may come (as cdr_bury AGAIN_SLACK)
+local MOVED = 8       -- m from where it was dropped (a throw onto a fire goes up to 4 m): somebody took it away, it stays unlit
+local TRIES = 5       -- shortcut: after this many NPCs were sent in vain the body stays unlit, whatever stopped them
+
+local unlit -- saved: body id -> { sec = section, camp = smart terrain id, v = where it lies (level vertex), x, z, tries, bury = true: to be buried }
+local again -- body id -> no NPC is sent before this time
+
+local function reset_state()
+	unlit, again = {}, {}
+end
+reset_state()
+
+local function record(npc, body, vertex, smart, bury)
+	smart = smart or cdr_bodies.camp_of(npc)
+	if not smart then return end
+	local p = body:position()
+	return { sec = body:section(), camp = smart.id, v = vertex, x = p.x, z = p.z, tries = 0, bury = bury or nil }
+end
+
+-- This NPC has let the body go here; it is to be burned, or buried. smart: the camp it was taken from (nil: the NPC's).
+function owe(npc, body, vertex, smart, bury)
+	unlit[body:id()] = record(npc, body, vertex, smart, bury)
+end
+
+function forget(body_id)
+	unlit[body_id], again[body_id] = nil, nil
+end
+
+-- While the player has the body open and for the loot wait of a drag afterwards (MCM delay) nobody comes. Asked before again: it moves that on.
+local function is_held(id, tg)
+	if not cdr_bodies.is_open(id, tg) then return false end
+	again[id] = tg + math.max(AGAIN_MS, cdr_settings.get().delay_ms)
+	return true
+end
+
+-- The job of the NPC at this body has ended.
+function rest(body_id)
+	local tg = time_global()
+	if unlit[body_id] and not is_held(body_id, tg) then again[body_id] = tg + AGAIN_MS end
+end
+
+-- To be buried: only while burying is on, else it is burned like the others.
+local function to_bury(r)
+	return r.bury and cdr_settings.get().burying or false
+end
+
+-- May the body be buried where it lies? Never there (a road, a roof): it stays, nobody comes any more. Asked last, just before an NPC sets off.
+local function may_dig(body)
+	local p, why, final = cdr_bury.place_of(body)
+	if p then return true end
+	if final then
+		cdr_settings.log("body %d stays where it is, it cannot be buried there: %s", body:id(), why)
+		forget(body:id())
+	end
+	return false
+end
+
+local function may_light(npc, smart, body, r, tg)
+	local id = body:id()
+	if is_held(id, tg) or tg < (again[id] or 0) then return false end
+	local p, reach = body:position(), cdr_bodies.drop_ring(smart) + SLACK
+	if (p.x - r.x) ^ 2 + (p.z - r.z) ^ 2 > MOVED * MOVED then
+		forget(id)
+		return false
+	end
+	return npc:position():distance_to_sqr(p) <= reach * reach and not cdr_burn.is_waiting(id) and not cdr_bodies.has_no_way(id, npc:id(), tg)
+		and npc:accessible(body:level_vertex_id()) and cdr_bury.judge(npc, body) == (to_bury(r) and "bury" or "burn") and cdr_bodies.may_burn(body, tg)
+		and (to_bury(r) and may_dig(body) or not to_bury(r) and cdr_burn.on_drop(body, false))
+end
+
+local function is_on()
+	local v = cdr_settings.get()
+	return v.burning or v.burying
+end
+
+-- A body this idle NPC should light, where it lies, and true when it is to be buried instead; or nil.
+function find(npc, tg)
+	if not next(unlit) or not is_on() then return end
+	local smart = cdr_bodies.camp_of(npc)
+	if not smart then return end
+	for id, r in pairs(unlit) do
+		local body = r.camp == smart.id and level.object_by_id(id)
+		if body and (body:alive() or body:section() ~= r.sec) then
+			forget(id)
+		elseif body and may_light(npc, smart, body, r, tg) then
+			r.tries = r.tries + 1
+			if r.tries <= TRIES then return body, r.v, to_bury(r) end
+			cdr_settings.log("body %d stays unlit: %d NPCs were sent in vain", id, TRIES)
+			forget(id)
+		end
+	end
+end
+
+-- With burning and burying off nothing is saved (the readme's way to remove the mod). A body on the move outside its camp is saved as if
+-- its NPC let it go now.
+local function save_state(m_data)
+	m_data.cdr_unlit = nil
+	if not is_on() then return end
+	local bodies = {}
+	for id, r in pairs(unlit) do bodies[id] = r end
+	cdr_bodies.each_moving(function(body_id, npc_id)
+		cdr_scheme.note_moving(body_id, npc_id, function(...) bodies[body_id] = record(...) end)
+	end)
+	if next(bodies) then m_data.cdr_unlit = { v = DATA_VERSION, bodies = bodies } end
+end
+
+local function load_state(m_data)
+	reset_state()
+	local d = m_data.cdr_unlit
+	m_data.cdr_unlit = nil
+	if type(d) ~= "table" or d.v ~= DATA_VERSION or type(d.bodies) ~= "table" then return end
+	for id, r in pairs(d.bodies) do
+		if type(id) == "number" and type(r) == "table" and r.sec and r.camp and r.v and r.x and r.z and r.tries then unlit[id] = r end
+	end
+end
+
+local function on_unregister(se_obj)
+	if se_obj and se_obj.id then forget(se_obj.id) end
+end
+
+function on_game_start()
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
+end

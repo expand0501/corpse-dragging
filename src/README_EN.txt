@@ -1,4 +1,4 @@
-Corpse Dragging 2.0.1 by Expand
+Corpse Dragging 2.0.2 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -8,8 +8,8 @@ New in 1.4: stalkers the NPC's faction is not hostile to are buried instead (MCM
 
 Rules, short:
   - Only a body lying inside a camp or base (a smart terrain marked as a base, or with a campfire) is dragged.
-  - A body that still has items in it, or a mutant not skinned yet, waits 60 s first (MCM), counted from its death or from the moment you close its
-    loot window, so you can loot or butcher it. An empty or skinned body is dragged after a short settle time (5 s), no wait.
+  - A body that still has items in it or that nobody has searched yet, or a mutant not skinned yet, waits 60 s first (MCM), counted from its death or from the moment you close its
+    loot window, so you can loot or butcher it. A searched, empty body or a skinned one is dragged after a short settle time (5 s), no wait.
   - A body whose loot or skinning window you have open is never dragged; if it is being dragged when you open it, they let go.
   - A body you move yourself (Shift + use) is not protected: NPCs may still take it.
   - One NPC drags each body: the free NPC of that camp nearest to it. Companions, traders and other
@@ -25,7 +25,9 @@ Rules, short:
     boars, chimeras and pseudogiants are heavy).
   - In some bases the game does not let NPCs leave the base grounds (for example Skadovsk and Yanov). Bodies may stay
     where they lie there.
-  - Combat, danger, a wound or a snagged body ends the drag. An NPC that finds no way to a body gives up and is not
+  - Combat, danger, a wound, a wounded friend to help or a snagged body ends the drag. An item it sees on the way is picked up
+    afterwards. An NPC you talk or trade with is not sent to a body.
+  - An NPC that finds no way to a body gives up and is not
     sent to it for 2 minutes; another one may take it at once. A snagged body is left alone for 2 minutes.
   - Nobody starts dragging while a living enemy (a hostile stalker or mutant, or you if the NPC is hostile to you) is
     within 40 m of it, so camps do not tidy up in the middle of a firefight (MCM: switch and radius, 10-100 m).
@@ -42,6 +44,9 @@ Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only d
   - The NPC pours fuel on the body it has left outside the camp and lights it. It burns 3 minutes (MCM), then an ash
     pile stays for 10 minutes (MCM). The body and everything on it are gone for good once it has burnt, so loot what
     you want before it has burnt down. A body whose loot window you have open is not lit. A body under a roof is not lit.
+  - If the NPC is called away before it has lit the body, another NPC of the camp comes and lights it, also after a load. When
+    five have come in vain, the body stays. The same for a body let go between the camp and its drop point: it is lit, or
+    buried, where it lies (no grave on a road or under a roof: it stays there).
   - The fire hurts anyone who stands in it, you too (radius 1.5 m, MCM). Stalkers walk round it.
   - A dead body within 3 m of a fire (MCM) catches fire from it by itself, also one that lies in the flames.
   - The fire leaves burnt ground, and the grass around it sinks until the ash is gone (DirectX 10/11). Screen Space Shaders is
@@ -51,8 +56,8 @@ Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only d
     body is thrown by one NPC (by default dogs, pseudodogs and cats; MCM, per type), any other by two together: the
     dragger waits up to 40 s (MCM) for a free helper of its camp. Tushkanos and rats are flung from the hand.
     Pseudogiants, boars, fleshes, chimeras and kikimoras are never thrown: they are left outside and lit as usual.
-  - The NPC that lit a body warms its hands at the fire for 20-90 s; up to 2 idle NPCs of its camp join (MCM, 0 =
-    nobody). Guards, traders and companions never join. Combat, danger or another body to drag ends it.
+  - The NPC that lit a body warms its hands at the fire for 20-90 s; up to 2 idle NPCs of its camp join, the nearest
+    first, at most from the middle of the camp (MCM, 0 = nobody). Guards, traders and companions never join. Combat, danger or another body to drag ends it.
   - Nobody lights a fire where a living stalker or you stand in or at the edge of the fire radius: the NPC waits
     about 10 s for them or you to leave; if not, the body is left unburnt.
   - Bodies are dragged to a spot outside other camps. Only if every spot around the camp lies in another camp, one

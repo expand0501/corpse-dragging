@@ -33,7 +33,7 @@ local function world(o)
 			log = function() end,
 			warn = function(fmt, ...) w.warned[#w.warned + 1] = string.format(fmt, ...) end,
 			bone_id = function(b, name) return b.bones and b.bones[name] and 1 or nil end,
-			BODY_TYPES = { { key = "stalker" }, { key = "dog", cls = { "dog_s" }, ash = "cdr_ash_dog" }, { key = "burer", cls = { "burer_s" } }, { key = "boar", cls = { "boar_s" }, ash = "cdr_ash_hoof" } },
+			body_type = function(b) return ({ [10] = { ash = "cdr_ash_dog" }, [11] = {}, [13] = { ash = "cdr_ash_hoof" } })[b:clsid()] end,
 		},
 		cdr_sound = { play = function(_, kind, p) w.played = w.played or {} w.played[#w.played + 1] = kind w.play_at = p end, fall = function(b, m) w.fell = m end },
 		cdr_bodies = {
@@ -232,6 +232,16 @@ T.test("times scale with the time factor (game seconds)", function()
 	T.ok(w.objects[id] ~= nil)
 	tick(w, 1)
 	T.eq(w.objects[id], nil)
+end)
+
+T.test("time left: real seconds until the fire turns to ash, 0 without a fire here", function()
+	local w = world({ tf = 10 })
+	local b, id = body(w)
+	T.eq(w.burn.time_left(id), 0)
+	w.burn.start(b)
+	T.eq(w.burn.time_left(id), 60)
+	w.gsec = w.gsec + 200
+	T.eq(w.burn.time_left(id), 40)
 end)
 
 T.test("ash pile by body type: own pile, human-like without one, tiny, karlik, stalkers one of three", function()

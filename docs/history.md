@@ -2182,3 +2182,19 @@ Run 20261225-105910, 1.5.0 in `src` (live link), profile `Claude Test`, save `cl
 - Same setup, one launch, 4 min. `mutant_lurker_rail` PASS 8: the chest crossed the rail's line 1.16 m from its middle (the rail reaches 2.88 m), 12.2 m moved, held part 0.34 / 0.71 m behind (median / max).
 - `mutant_snork_rail` FAIL `over_the_rail`: the pair went round the rail's end (4.83 m from the middle) and delivered the body; no snag. Test fault, not the mod's: no control value.
 - Not shown: that the boards are solid and stand 15 cm high (no pictures, no height logged; the drag shows no jolt), and that the old force 0.5 fails there.
+
+## Autotest of 2.0.2, new suite `cdr2` (2026-12-27)
+
+Profile `Claude Test`, save `claude_test`, Quark (`AnomalyDX11AVX.exe`), live link. One open game (`-Stay` / `-Again`), 06:45 to 07:53; the
+scenarios were being corrected meanwhile, so these are trial runs, not the result of a clean launch. Runs `20261227-064522`, `-065434`, `-070430`,
+`-071326` (stopped, no report file; lines in the runner log), `-072554`, `-073729`.
+
+- Last result of each scenario: 15 PASS (`basics`, `body_types`, `take_over`, `take_over_load`, `before_match`, `dragger_offline`, `take_over_bury`,
+  `opened_empty`, `item_on_the_way`, `wounded_friend`, `talking`, `guests`, `rat`, `two_to_one_fire`, `dragger_dies`). `unopened` passed with a wait of
+  25 s set (it started after 59 s, so that run proves little); not repeated yet with 60 s.
+- `dragger_dies`: 1 PASS, 2 FAIL (body not lit within 90 s). Verified from the trace: the second NPC stood up to 38 s in the motion it was playing
+  before it walked, and danger ended its job in between. It came again each time. The limit in the test is 5 minutes now, not run yet.
+- Possible weakness (inference, not seen in game): `cdr_unlit` TRIES counts every NPC sent, also one stopped by danger. After five the body stays unlit for good.
+- `two_to_one_fire`: the places were 21 m apart, one body not on its way to the fire's edge: the case itself is proven offline only.
+- Earlier FAIL and UNCLEAR results were the test's: log tag not read, the place lies in a real camp, a fire too near, a story NPC at one drop point.
+- Not tested: the look, real camps, a clean launch, three passes in a row, `__off` runs.

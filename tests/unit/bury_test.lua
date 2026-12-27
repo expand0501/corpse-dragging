@@ -26,7 +26,7 @@ local function world()
 			bone_id = function(_, name) return name end },
 		cdr_bodies = {
 			camp_of = function() return { id = w.camp or 5 } end, claim = function() end, hold_burning = function() end,
-			camp_radius = function() return 50 end, camp_kind = function() return "base" end,
+			drop_ring = function() return 50 + w.settings.drop_distance.base end,
 			set_homing = function(id, on) w.homing = w.homing or {} w.homing[id] = on or nil end,
 			unhold_burning = function(id) w.unheld = id end,
 			is_open = function() return w.open or false end, search_pending = function() return false end, is_quest = function() return w.quest or false end,

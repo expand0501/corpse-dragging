@@ -30,7 +30,7 @@
 		<text>Wait before dragging a body with loot (s)</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_delay_desc">
-		<text>How long a body that still has items in it, or a mutant not skinned yet, waits before anyone drags it. Counted from its death, or from the moment you close its loot window. Empty and skinned bodies are dragged without waiting. 0 = no wait.</text>
+		<text>How long a body that still has items in it or that nobody has searched yet, or a mutant not skinned yet, waits before anyone drags it. Counted from its death, or from the moment you close its loot window. Empty and skinned bodies are dragged without waiting. 0 = no wait.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_drop_distance_base">
 		<text>Drop distance: faction bases (m)</text>
@@ -177,7 +177,7 @@
 		<text>NPCs who join at the fire</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_warm_guests_desc">
-		<text>Up to this many idle NPCs of the camp within 20 m of the fire come and warm their hands too, each for 20-90 seconds. Guards, traders and companions never come. 0 = only the NPC that lit the body.</text>
+		<text>Up to this many idle NPCs of the camp, the nearest first and at most from the middle of the camp, come and warm their hands too, each for 20-90 seconds. Guards, traders and companions never come. 0 = only the NPC that lit the body.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_light_range">
 		<text>Fire light size (m)</text>

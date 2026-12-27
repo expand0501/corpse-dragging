@@ -29,6 +29,8 @@ local function world()
 		o.level_vertex_id = function() return w.vertex(o.pos) end
 		o.has_info = function() return false end
 		o.best_enemy = function() return nil end
+		o.object = function() end
+		o.is_talking = function() return o.talks or false end
 		o.out_restrictions = function() return o.limit and "zone" or "" end
 		o.accessible = function(_, v) return not o.limit or w.verts[v]:distance_to(vec()) <= o.limit end
 		o.character_community = function() return "stalker" end
@@ -68,20 +70,20 @@ local function world()
 		IsStalker = function(o) return o.cls ~= CLSID.gigant_s end, IsMonster = function(o) return o.cls == CLSID.gigant_s end,
 		IsWounded = no, IsTrader = no, get_object_story_id = no, character_community = function() return "stalker" end,
 		xr_danger = { has_danger = no }, xr_conditions = { surge_started = no }, utils_item = { has_quest_item = no },
-		se_load_var = function() return true end, axr_task_manager = {}, ui_mutant_loot = {},
+		se_load_var = function(id, _, name) return not (name == "death_dropped" and w.unopened == id) end, axr_task_manager = {}, ui_mutant_loot = {},
 		xr_gulag = { get_npc_smart = function() return smart end },
 		release_body_manager = { get_release_body_manager = function() return { release_objects_table = {} } end },
 		RegisterScriptCallback = function(n, f) w.cb[n] = f end, UnregisterScriptCallback = function(n) w.cb[n] = nil end,
 		cdr_settings = { get = function() return w.settings end, log = function() end, warn = function() end, can_throw = function() return w.can_throw or false end, can_toss = function() return w.can_toss or false end,
 			bone_id = function(o, n) return o.bones and o.bones[n] and 1 or nil end },
 		ini_sys = { r_string_ex = function() end },
-		cdr_pull = { stop = function() end, feet_of = function() end, collar_of = function(b) return b:position() end },
+		cdr_pull = { stop = function() end, stop_all = function() end, feet_of = function() end, collar_of = function(b) return b:position() end },
 		cdr_fuel = { start = function(n) w.pours = n:id() end, stop = function() w.pours = nil end },
-		cdr_carry = { stop = function() end }, cdr_route = { cancel = function() end },
+		cdr_carry = { stop = function() end, stop_all = function() end }, cdr_route = { cancel = function() end },
 		cdr_burn = {
-			is_burning = function() return false end,
-			on_drop = function(b, roofed) w.on_drop_of = b:id() if w.no_light or roofed then return false, "no" end return true end,
-			start = function(b) w.lit = b:id() return 1 end,
+			is_burning = function(id) return w.lit == id end,
+			on_drop = function(b, roofed) w.on_drop_of = b:id() if w.no_light or roofed then return false, "no", true end return true end,
+			start = function(b) w.lit = b:id() w.unlit.forget(b:id()) return 1 end,
 			fire_point = function(b) return b:position() end,
 			fire_near = function(_, reach) if w.fire_rec and (not w.fire_d or w.fire_d <= reach) then return w.fire_rec end end, -- w.fire_d: the fire's edge from the body
 			throw_body = function(b) if w.no_physics then return false, "no physics" end w.threw = b:id() return true, 5 end,
@@ -92,10 +94,14 @@ local function world()
 			let_go = function(b) w.on_drop_of = b:id() end,
 			THROW_NEAR = 4,
 			fire_of = function(id) if w.lit == id and not w.fire_out then return { x = 1, y = 0, z = 0, r = 1.5 } end end,
+			time_left = function() return w.fire_left or 180 end,
+			is_waiting = function() return w.waits or false end,
 			at_edge = function(p) return w.fire ~= nil and p:distance_to(w.fire) < 2 end,
 		},
 		cdr_bury = {
 			verdict = function() return w.bury and "bury" or w.settings.burning and "burn" or "leave" end,
+			judge = function() return w.bury and "bury" or w.settings.burning and "burn" or "leave" end,
+			place_of = function() if w.no_grave then return nil, "no", w.no_grave == "final" end return {}, 1 end,
 			grave_of = function(id) return w.grave == id and 1 or nil end,
 			near_grave = function(p) return w.grave_at ~= nil and p:distance_to(w.grave_at) < 2.5 end,
 			open_job = function() end,
@@ -107,6 +113,7 @@ local function world()
 		},
 		ini_file = function() return { section_exist = function() return true end, line_count = function() return 1 end,
 			r_line = function() return true, "listed_base", "" end } end,
+		simulation_objects = { is_on_the_same_level = function(a, b) return (a.lvl or 1) == (b.lvl or 1) end },
 		sim_board = { get_sim_board = function() return { smarts = w.smarts or {} } end },
 		state_mgr = { set_state = function(_, name) w.state = name end },
 		game_object = { level_path = 1 },
@@ -122,6 +129,10 @@ local function world()
 	s.cdr_toss = w.toss
 	w.warm = T.load_script("cdr_warm", s)
 	s.cdr_warm = w.warm
+	-- on_game_start of several scripts would overwrite each other's callbacks here: its own table
+	w.unlit = T.load_script("cdr_unlit", setmetatable({ RegisterScriptCallback = function(n, f) w["unlit_" .. n] = f end }, { __index = s }))
+	w.unlit.on_game_start()
+	s.cdr_unlit = w.unlit
 	w.scheme_env = s
 	w.scheme = T.load_script("cdr_scheme", s)
 	s.cdr_scheme = w.scheme
@@ -952,7 +963,7 @@ T.test("warming: switch off = straight home; switched off, the fire out or anoth
 	end
 end)
 
-T.test("warming: guests: the nearest free ones within 20 m, at most N, no guard, each at its own place, each once", function()
+T.test("warming: guests: the nearest free ones, at most N, no guard, each at its own place, each once", function()
 	local w = world()
 	local far, guard = w.helper(5, 40), w.helper(6, 3)
 	w.storage[6].section_logic = "logic@camp_guard_1_walk"
@@ -985,7 +996,7 @@ T.test("warming: guests: the nearest free ones within 20 m, at most N, no guard,
 	T.eq(st.job.phase, "warm")
 end)
 
-T.test("warming: a call nobody takes goes to the next one; a place not reached in 30 s is given up", function()
+T.test("warming: a call nobody takes goes to the next one; a place not reached in 30 s + the way is given up", function()
 	local w = world()
 	local a, b = w.helper(2, 8), w.helper(3, 9)
 	local npc = lighter(w, 1)
@@ -996,7 +1007,7 @@ T.test("warming: a call nobody takes goes to the next one; a place not reached i
 	warm(w, npc, 10)
 	w.check(b)
 	T.eq(b.st.job.phase, "warm")
-	warm(w, b, 30100)
+	warm(w, b, 30100 + 9 / 0.7 * 1000)
 	T.eq(b.st.job, nil)
 end)
 
@@ -1327,6 +1338,527 @@ T.test("1.5.0: what a camp animation left in the hand is put away before the gra
 	job.phase = "bury"
 	w.scheme.empty_hands(npc, job, 4000)
 	T.eq(item.on, false)
+end)
+
+-- 2.0.2 ---------------------------------------------------------------------------------------------------------------
+
+T.test("2.0.2: a camp of another level blocks no drop point here", function()
+	local w = world()
+	local a = w.helper(1, 5)
+	w.settings.burning, w.settings.fire_radius = true, 1.5
+	w.smarts = { [7] = { smrt = { id = 7, lvl = 2, position = vec(80), arrive_dist = 20, props = { base = 1 }, name = function() return "other" end } } }
+	T.eq(#w.bodies.drop_vertices(a, w.smart, vec(), 10), 16)
+	w.smarts[7].smrt.lvl = nil
+	T.ok(#w.bodies.drop_vertices(a, w.smart, vec(), 10) < 16)
+end)
+
+T.test("2.0.2: an NPC that talks or trades with the player is not sent to a body, the next one is", function()
+	local w = world()
+	local a, b = w.helper(1, 5, { talks = true }), w.helper(2, 20)
+	w.body(10, 0)
+	w.now = w.now + 10000
+	T.eq(w.check(a), false)
+	T.eq(w.check(b), true)
+	T.eq(b.st.job.body_id, 10)
+end)
+
+T.test("2.0.2: two bodies for one fire get two places, thrown or tossed", function()
+	local w = world()
+	local npc, job = thrower(w)
+	local first = w.verts[job.drops[1]]
+	local site = w.scheme.throw_site(npc, w.body(11, 0), { w.vertex(vec(80)) })
+	T.ok(not site or w.verts[site]:distance_to(first) >= 4)
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now) -- the first one is over: its place is free
+	w.bodies.finish(10)
+	T.ok(w.scheme.throw_site(npc, w.objects[11], { w.vertex(vec(80)) }))
+
+	w = world()
+	npc, job = tosser(w, true)
+	local to = w.verts[job.toss.to]
+	w.scheme.dropped(npc, npc.st, job, "dropped", w.now)
+	T.eq(job.phase, "toss")
+	w.now = w.now + 5000 -- it waits for its helper and reports no more; another drag begins
+	T.eq(w.bodies.try_begin(11, w.now), true)
+	local leg = w.toss.site(npc, w.fire_rec, vec(79.4), function(_, p, x, y, z) return w.vertex(p:set(x, y, z)) end, 11)
+	T.ok(leg and w.verts[leg.to]:distance_to(to) >= 4, "the place is still taken")
+end)
+
+-- The state manager's animation object, the parts that matter (vanilla state_mgr_animation): the engine calls back only when a motion ends by
+-- itself, clear_animations() leaves the marker set.
+T.test("2.0.2: a motion of ours ends the state manager's kneel properly: its marker does not stay", function()
+	local w = world()
+	w.motions = true
+	local npc = w.helper(1, 0)
+	local states = { anim_marker = 1, target_state = "cdr_kneel" }
+	w.storage[1].state_mgr = { animation = { states = states,
+		set_state = function(_, new, fast) if fast then npc:clear_animations() states.anim_marker, states.current_state, states.target_state = nil, new, new end end,
+		set_control = function() end } }
+	npc.anim = "dinamit_1"
+	T.eq(w.scheme.burn_motion(npc, {}, "cdr_pour_0"), true)
+	T.eq(states.anim_marker, nil)
+	T.eq(states.target_state, nil)
+	T.eq(npc.anim, "cdr_pour_0")
+end)
+
+T.test("2.0.2: the item action waits for a drag, the drag does not wait for the item; a wounded friend still goes first", function()
+	local w = world()
+	local s = w.scheme_env
+	s.world_property = function(id, v) return { id, v } end
+	s.xr_gather_items = { evaid = 90005, actid = 90005 }
+	s.xr_evaluators_id = { wounded_exist = 1, sidor_wounded_base = 2, abuse_base = 3 }
+	s.xr_actions_id = { state_mgr = 100, alife = 200, stohe_meet_base = 300 }
+	local function action() local a = {} function a:add_precondition(p) a[p[1]] = p[2] end return a end
+	local actions = { [90005] = action(), [102] = action(), [200] = action(), [301] = action() }
+	local npc, temp = w.helper(1, 0), { action = action() }
+	npc.motivation_action_manager = function() return { action = function(_, id) return assert(actions[id], "unknown action id") end } end
+	w.storage[1].gather_items = {}
+	w.scheme.configure_actions(npc, nil, nil, nil, nil, temp)
+	T.eq(temp.action[90005], nil)
+	T.eq(actions[90005][w.scheme.EVAL_ID], false)
+	T.eq(temp.action[1], false)
+	w.storage[1].gather_items, actions[90005] = nil, nil -- the scheme is not bound to this NPC: its action does not exist
+	w.scheme.configure_actions(npc, nil, nil, nil, nil, { action = action() })
+end)
+
+T.test("2.0.2: an NPC warming its hands still leaves for an item it sees", function()
+	local w = world()
+	local npc, st = lighter(w, 0)
+	warm(w, npc, 10)
+	T.eq(w.check(npc), true)
+	w.storage[1].gather_items = { selected_id = 55 }
+	T.eq(w.check(npc), false)
+	T.eq(st.job, nil)
+end)
+
+T.test("2.0.2: guests come from the middle of the camp, from nearer when the fire is nearly out", function()
+	for _, c in ipairs({ { 180, true }, { 60, false } }) do
+		local w = world()
+		w.fire_left = c[1]
+		local a = w.helper(2, 70)
+		local npc = lighter(w, 1)
+		warm(w, npc, 10)
+		w.check(a)
+		T.eq(a.st.job ~= nil, c[2])
+		if c[2] then
+			warm(w, a, 60000)
+			T.ok(a.st.job, "70 m take longer than 30 s")
+		end
+	end
+end)
+
+-- Every moment between the drop and the fire x everything that can end the work there. Rules: the body is lit in the end by another NPC of
+-- the camp, by nobody of another camp, by nobody that would bury it; no place or claim is left behind; no NPC is stuck in a job.
+do
+	local states = {
+		turning = function() end,
+		pouring = function(w, npc) w.now = w.now + 800 w.scheme.burn_step(npc, npc.st, npc.st.job, w.now) end,
+		walking_out = function(w, npc)
+			for _, ms in ipairs({ 800, 6000 }) do w.now = w.now + ms w.scheme.burn_step(npc, npc.st, npc.st.job, w.now) end
+		end,
+		match = function(w, npc)
+			for _, ms in ipairs({ 800, 6000 }) do w.now = w.now + ms w.scheme.burn_step(npc, npc.st, npc.st.job, w.now) end
+			npc.pos = w.verts[npc.dest]
+			for _, ms in ipairs({ 3000, 1000 }) do w.now = w.now + ms w.scheme.burn_step(npc, npc.st, npc.st.job, w.now) end
+			T.eq(npc.anim, "cdr_light_0")
+		end,
+		-- the second NPC is on its way to the body already
+		to_body = function(w, npc)
+			npc.best_enemy = function() return {} end
+			w.check(npc)
+			npc.best_enemy = function() end
+			w.now = w.now + 6000
+			T.eq(w.check(npc), true)
+			T.eq(npc.st.job.phase, "to_body")
+		end,
+	}
+	local events = {
+		combat = function(w, npc) npc.best_enemy = function() return {} end w.check(npc) end,
+		taken_over = function(w, npc) w.scheme.act_cdr.finalize({ object = npc, st = npc.st }) npc.talks = true end,
+		death = function(w, npc) npc.dead = true w.cb.npc_on_death_callback(npc) w.smart.npc_info[1] = nil end,
+	offline = function(w, npc)
+		w.objects[1], w.smart.npc_info[1] = nil, nil
+		w.storage[1].corpse_dragging = npc.st
+		w.cb.npc_on_net_destroy({ id = npc.id, name = npc.name })
+		T.eq(npc.st.job, nil, "end_job ran")
+		w.storage[1] = nil
+	end,
+		opened = function(w, npc)
+			w.cb.npc_on_use(w.objects[10], w.objects[0])
+			w.scheme.act_cdr.execute({ object = npc, st = npc.st })
+			T.eq(npc.st.job, nil)
+			npc.talks = true
+			w.now = w.now + 5000 -- the window did not open
+		end,
+		load = function(w, npc)
+			local data = {}
+			w.unlit_save_state(data)
+			w.cb.actor_on_first_update()
+			w.unlit_load_state(data)
+			npc.st, npc.talks = nil, true
+		end,
+		switched_off = function(w, npc) w.settings.enabled = false w.check(npc) w.settings.enabled = true npc.talks = true end,
+	}
+	for sname, reach in pairs(states) do
+		for ename, event in pairs(events) do
+			T.test("2.0.2: unlit body: " .. ename .. " while " .. sname, function()
+				local w = world()
+				w.motions = true
+				w.scheme_env.action_base = { initialize = function() end, execute = function() end, finalize = function() end }
+				w.scheme_env.cdr_sound = { begin = function() return { stop = function() end } end }
+				w.smart.position, w.smart.id = vec(-75), 3
+				local npc, _, body = drop(w)
+				reach(w, npc)
+				T.eq(w.lit, nil)
+				event(w, npc)
+				local mate = w.helper(2, -20)
+				w.now = w.now + 1000
+				if npc.st and not npc.dead and w.objects[1] then T.eq(w.check(mate), false, "it rests first") end -- its job ended (end_job)
+				w.now = w.now + 70000
+				w.smart.id = 4
+				T.eq(w.check(mate), false, "another camp")
+				w.smart.id, w.bury = 3, true
+				T.eq(w.check(mate), false, "it would bury the body")
+				w.bury = nil
+				T.eq(w.check(mate), true)
+				local job = mate.st.job
+				T.eq(job.phase, "to_body")
+				local third = w.helper(3, -10)
+				T.eq(w.check(third), false, "one is enough")
+				for _ = 1, 60 do
+					if not mate.st.job or w.lit then break end
+					w.now = w.now + 1000
+					if mate.dest then mate.pos = w.verts[mate.dest] end
+					w.scheme.act_cdr.execute({ object = mate, st = mate.st })
+				end
+				T.eq(w.lit, 10)
+				T.eq(w.check(third), false, "it burns: nobody else comes")
+				local data = {}
+				w.unlit_save_state(data)
+				T.eq(data.cdr_unlit, nil)
+				T.ok(body)
+			end)
+		end
+	end
+end
+
+T.test("2.0.2: unlit body: not where it is not to be lit, not when it was moved, replaced, or five came in vain; burning off saves nothing", function()
+	local function left(w) -- NPC 1 is called away before the pouring; NPC 2 of the camp is asked later
+		w.smart.position, w.smart.id = vec(-75), 3
+		local npc = drop(w)
+		npc.best_enemy = function() return {} end
+		w.check(npc)
+		w.now = w.now + 6000
+		return w.helper(2, -20)
+	end
+	local w = world()
+	T.eq(w.check(left(w)), true)
+	w = world()
+	w.no_light = true -- a roof, or too many fires: final
+	T.eq(w.check(left(w)), false)
+	w = world()
+	local mate = left(w)
+	w.objects[10].pos = vec(20)
+	T.eq(w.check(mate), false, "carried away")
+	w = world()
+	mate = left(w)
+	w.objects[10].sec = "boar"
+	T.eq(w.check(mate), false, "another object with its id")
+	w = world()
+	mate = left(w)
+	w.settings.burning = false
+	T.eq(w.check(mate), false)
+	local data = {}
+	w.unlit_save_state(data)
+	T.eq(data.cdr_unlit, nil)
+	w = world()
+	mate = left(w)
+	for i = 1, 6 do
+		T.eq(w.check(mate), i <= 5, "try " .. i)
+		if i <= 5 then
+			mate.best_enemy = function() return {} end
+			w.check(mate)
+			mate.best_enemy = function() end
+			w.now = w.now + 6000
+		end
+	end
+	w = world() -- somebody stands there until the time is up: it stays unlit, as before
+	w.crowd = true
+	w.smart.position, w.smart.id = vec(-75), 3
+	local npc, st = drop(w)
+	w.scheme.burn_step(npc, st, st.job, w.now)
+	npc.pos = w.verts[npc.dest]
+	for _, ms in ipairs({ 3000, 1000, 10000 }) do
+		w.now = w.now + ms
+		if st.job then w.scheme.burn_step(npc, st, st.job, w.now) end
+	end
+	T.eq(st.job, nil)
+	w.crowd, w.now = nil, w.now + 6000
+	T.eq(w.check(w.helper(2, -20)), false)
+end)
+
+T.test("2.0.2: a stalker nobody has opened waits the full time, also with an empty inventory; after that 5 s when it is empty", function()
+	local w = world()
+	w.unopened = 10
+	w.body(10, 1)
+	local h = w.helper(1, 2)
+	w.now = w.now + 6000
+	T.eq(w.check(h), false, "unopened: not after 5 s")
+	w.now = w.now + 53000
+	T.eq(w.check(h), false, "nor after 59 s")
+	w.now = w.now + 2000
+	T.ok(w.check(h), "after 61 s")
+	w = world()
+	w.body(10, 1)
+	w.now = w.now + 6000
+	T.ok(w.check(w.helper(1, 2)), "opened and empty: 5 s")
+end)
+
+T.test("2.0.2: an NPC on a long way to an unlit body keeps it: nobody else is sent meanwhile", function()
+	local w = world()
+	w.motions = true
+	w.smart.position, w.smart.id = vec(-75), 3
+	local n = drop(w)
+	n.best_enemy = function() return {} end
+	w.check(n)
+	w.smart.npc_info = {}
+	w.now = w.now + 6000
+	local a = w.helper(2, -60)
+	T.ok(w.check(a), "it sets off")
+	T.eq(a.st.job.phase, "to_body")
+	a.st.job.deadline = math.huge
+	for i = 1, 170 do
+		w.now, a.pos = w.now + 1000, vec(-60 + i * 0.3)
+		w.scheme.light_walk(a, a.st, a.st.job, w.now)
+		T.ok(a.st.job, "still on its way")
+	end
+	T.eq(w.check(w.helper(4, -20)), false)
+end)
+
+T.test("2.0.2: a body let go between its camp and the drop point is lit or buried there by another NPC, also after a load", function()
+	local function dragged(x)
+		local w = world()
+		w.smart.id = 3
+		w.scheme_env.cdr_burn.let_go = function() end
+		local n, j = thrower(w) -- camp at 0, its radius 50 m; the drag has begun
+		j.phase, w.fire_rec, w.can_throw = "drag", nil, false
+		n.pos, w.objects[10].pos = vec(x), vec(x)
+		return w, n
+	end
+	local function let_go(w, n)
+		n.best_enemy = function() return {} end
+		w.check(n)
+		T.eq(n.st.job, nil)
+		w.smart.npc_info = {}
+		w.now = w.now + 6000
+	end
+	for _, how in ipairs({ "combat", "offline", "load" }) do
+		for _, bury in ipairs({ false, true }) do
+			local w, n = dragged(65)
+			w.bury, w.settings.burying = bury, bury
+			if how == "combat" then let_go(w, n) end
+			if how == "offline" then
+				w.objects[1], w.storage[1].corpse_dragging = nil, n.st
+				w.cb.npc_on_net_destroy({ id = n.id, name = n.name })
+				w.storage[1], w.now = nil, w.now + 6000
+			end
+			if how == "load" then
+				local data = {}
+				w.storage[1].corpse_dragging = n.st
+				w.unlit_save_state(data)
+				T.eq(data.cdr_unlit.bodies[10].x, 65)
+				w.unlit_load_state({})
+				w = world()
+				w.settings.burning, w.settings.fire_radius, w.bury, w.settings.burying, w.smart.id = true, 1.5, bury, bury, 3
+				w.body(10, 65)
+				w.unlit_load_state(data)
+			end
+			local began
+			w.scheme_env.cdr_bury.begin = function(_, job) began = job.body_id job.phase = "bury" end
+			local m = w.helper(2, 40)
+			T.eq(w.check(m), true, how)
+			T.eq(m.st.job.phase, "to_body")
+			m.pos = vec(64.5)
+			w.scheme.light_walk(m, m.st, m.st.job, w.now)
+			T.eq(m.st.job.phase, bury and "bury" or "burn")
+			T.eq(began, bury and 10 or nil)
+		end
+	end
+	local w, n = dragged(30) -- still in the camp: dragged again
+	let_go(w, n)
+	local m = w.helper(2, 20)
+	w.now = w.now + 70000
+	T.eq(w.check(m), true)
+	T.eq(m.st.job.phase, "approach")
+	w, n = dragged(65) -- burying switched off meanwhile: burned
+	w.bury, w.settings.burying = true, true
+	let_go(w, n)
+	w.bury, w.settings.burying = false, false
+	m = w.helper(2, 40)
+	T.eq(w.check(m), true)
+	T.eq(m.st.job.bury, false)
+	w, n = dragged(65) -- a fire beside it: when that is out
+	w.bury, w.settings.burying, w.no_grave = true, true, "fire"
+	let_go(w, n)
+	m = w.helper(2, 40)
+	T.eq(w.check(m), false)
+	w.no_grave, w.now = nil, w.now + 100000
+	T.eq(w.check(m), true)
+	T.eq(m.st.job.bury, true)
+	w.no_grave = "fire" -- lit while it walked
+	m.pos = vec(64.5)
+	w.scheme.light_walk(m, m.st, m.st.job, w.now)
+	T.eq(m.st.job, nil)
+	w.no_grave, w.now = nil, w.now + 6000
+	T.eq(w.check(m), true)
+	w, n = dragged(65) -- a road or a roof: never there
+	w.bury, w.settings.burying, w.no_grave = true, true, "final"
+	let_go(w, n)
+	m = w.helper(2, 40)
+	T.eq(w.check(m), false)
+	w.no_grave, w.now = nil, w.now + 100000
+	T.eq(w.check(m), false)
+	w, n = dragged(65) -- burning and burying off: it stays there
+	w.settings.burning = false
+	let_go(w, n)
+	T.eq(w.check(w.helper(2, 40)), false)
+	w, n = dragged(65) -- in another camp: left to that one
+	w.smarts = { { smrt = { id = 9, position = vec(100), props = { base = 1 }, name = function() return "next" end } } }
+	let_go(w, n)
+	T.eq(w.check(w.helper(2, 40)), false)
+end)
+
+-- Every phase of a job x everything that can end it (2.0.2) ------------------------------------------------------------
+-- One table, the same rules for every pair: a bug found later adds its phase, event or rule here.
+-- 2.0.2: an NPC that went offline in phase burn (before the match), heave, toss or fling left the body unlit beside the fire until
+-- the next load: the engine runs no finalize for it, so end_job never ran.
+
+-- Body 10 and NPC 1 in the middle of this phase. Returns the NPC the event happens to and, in a toss, the other one.
+local function held(phase, x)
+	return function(w)
+		local n, j = thrower(w)
+		j.phase, w.pulled = phase, true
+		w.scheme_env.cdr_pull.stop = function() w.pulled = nil end
+		if x then n.pos, w.objects[10].pos = vec(x), vec(x) end
+		return n
+	end
+end
+local PHASES = {
+	approach = held("approach"), pickup = held("pickup"), drag = held("drag"), carry = held("carry"),
+	fling = held("fling", 79), putdown = held("putdown", 79), -- a small body, at the fire it is flung onto
+	heave = function(w) return (heaver(w)) end,
+	toss = function(w) local n, j, mate = tosser(w, true) w.scheme.dropped(n, n.st, j, "dropped", w.now) w.check(mate) return n, mate end,
+	toss_help = function(w) local n, j, mate = tosser(w, true) w.scheme.dropped(n, n.st, j, "dropped", w.now) w.check(mate) return mate, n end,
+	burn = function(w)
+		local n, j = thrower(w)
+		w.motions, w.fire_rec, n.pos, w.objects[10].pos = true, nil, vec(79.8), vec(79)
+		w.scheme.dropped(n, n.st, j, "dropped", w.now)
+		return n
+	end,
+	warm = function(w) local n = lighter(w, 0) n.st.job.deadline, n.st.next_check = math.huge, 0 return n end,
+	bury = function(w) w.bury = true local n, j = thrower(w) w.scheme.dropped(n, n.st, j, "dropped", w.now) w.bodies.set_homing(1, true) return n end, -- as cdr_bury does
+}
+-- What runs a phase in act_cdr:execute; the others need the real drag and are only watched by the evaluator here.
+local STEPS = { heave = "heave_step", toss = "toss_step", toss_help = "help_step", burn = "burn_step", warm = "warm_step", bury = "bury_step" }
+
+local EVENTS = {
+	combat = function(_, n) n.best_enemy = function() return {} end end,
+	switched_off = function(w) w.settings.enabled = false end,
+	dies = function(w, n) n.dead = true w.cb.npc_on_death_callback(n) end,
+	opened = function(w) w.cb.npc_on_use(w.objects[10], w.objects[0]) end,
+	-- The engine destroys the NPC: it is off the level's list already (CGameObject::net_Destroy), its storage goes after the callback
+	-- (xr_motivator). The callback gets an object that answers id and name only: anything else called on it is an error.
+	offline = function(w, n)
+		local id = n:id()
+		w.objects[id], w.storage[id].corpse_dragging = nil, n.st
+		w.cb.npc_on_net_destroy({ id = n.id, name = n.name })
+		w.storage[id], w.smart.npc_info[id], n.st = nil, nil, nil
+	end,
+}
+local OPENED = { heave = true, toss = true, toss_help = true, burn = true } -- the evaluator does not look at the window, the step does
+
+local function pass(w, ms, ...)
+	for _ = 1, ms / 100 do
+		w.now = w.now + 100
+		for _, n in ipairs({ ... }) do
+			local st = n.st
+			if st and st.job and w.scheme.eva_cdr.evaluate({ object = n, st = st }) and st.job and STEPS[st.job.phase] then
+				w.scheme[STEPS[st.job.phase]](n, st, st.job, w.now)
+			end
+		end
+		if w.cb.actor_on_update then w.cb.actor_on_update() end
+	end
+end
+
+-- Runs one pair and names the first rule it breaks.
+local function broken(phase, event)
+	local w = world()
+	local offered = 0 -- how often a fire was asked to take the body
+	local function offer() offered = offered + 1 return true end
+	w.scheme_env.cdr_burn.on_drop, w.scheme_env.cdr_burn.let_go = offer, offer
+	local n, other = PHASES[phase](w)
+	T.eq(n.st.job.phase, phase, "the test's own set-up")
+	pass(w, 1000, n, other)
+	T.eq(n.st.job and n.st.job.phase, phase, "still in it after 1 s")
+	local id, x, before = n:id(), n.pos.x, offered
+	EVENTS[event](w, n)
+	pass(w, 300, n, other)
+	if n.st and n.st.job and n.st.job.phase == phase then return "the job ends" end
+	if w.pours == id then return "the fuel can goes" end
+	if w.storage[10].corpse_already_selected == id then return "the body's looting flag is given back" end
+	if w.pulled then return "the pull ends" end
+	if not other and not w.bodies.may_burn(w.objects[10], w.now) then return "a fire may take the body" end
+	if w.cb.actor_on_update then return "no work per frame is left" end
+	-- back to normal: no enemy, switched on, online again as a new object
+	w.settings.enabled = true
+	if event == "offline" then n = w.helper(id, x) else n.best_enemy = function() return nil end end
+	if not n.dead then
+		if n.anim then return "the motion ends" end
+		w.helper(50, x + 1)
+		w.smart.npc_info = { [id] = {} }
+		if w.bodies.free_near(w.objects[50], n.pos, 5, function() return false end, w.now) ~= id then return "the NPC is free again" end
+	end
+	if w.lit or w.threw or w.bury_left or offered > before then return end -- burnt, buried, or a fire has it
+	local h = w.helper(60, 1) -- else the next NPC takes the body
+	w.smart.npc_info = { [60] = {} }
+	for _ = 1, 40 do
+		w.now = w.now + 5000
+		if w.check(h) and h.st.job.body_id == 10 then return end
+	end
+	return "the body is not forgotten"
+end
+
+T.test("every phase x every event: the job gives everything back and the body is not forgotten", function()
+	local bad = {}
+	for phase in pairs(PHASES) do
+		for event in pairs(EVENTS) do
+			if event ~= "opened" or OPENED[phase] then
+				local ok, why = pcall(broken, phase, event)
+				if why then bad[#bad + 1] = ("%s, %s: %s%s"):format(phase, event, ok and "broken: " or "", why) end
+			end
+		end
+	end
+	table.sort(bad)
+	T.eq(#bad, 0, "\n    " .. table.concat(bad, "\n    ") .. "\n   ")
+end)
+
+T.test("every phase while it runs: no fire takes the body, its NPC is not called to another one", function()
+	for phase, enter in pairs(PHASES) do
+		local w = world()
+		local n, other = enter(w)
+		w.settings.toss_wait_ms = 40000
+		pass(w, 400, n, other)
+		T.eq(n.st.job and n.st.job.phase, phase)
+		if phase ~= "warm" then
+			T.eq(w.bodies.may_burn(w.objects[10], w.now), false, phase)
+			w.settings.delay_ms = 0
+			w.body(11, 30)
+			w.now = w.now + 5000
+			n.pos = vec(31) -- the nearest one
+			local h = w.helper(70, -20)
+			w.check(h)
+			T.eq(h.st.job and h.st.job.body_id, 11, phase)
+		end
+	end
 end)
 
 return T.run()

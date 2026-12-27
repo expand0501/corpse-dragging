@@ -73,8 +73,9 @@ function measure(body)
 	return m
 end
 
--- The last leg of the drag, along a line beside fire f: { from = vertex, to = vertex }, or nil. cell = cdr_scheme's vertex_at.
-function site(npc, f, bp, cell)
+-- The last leg of the drag, along a line beside fire f: { from = vertex, to = vertex }, or nil. Not where another body is on its way to.
+-- cell = cdr_scheme's vertex_at.
+function site(npc, f, bp, cell, body_id)
 	local a, d, p = atan2(bp.z - f.z, bp.x - f.x), f.r + SITE_OUT, vector()
 	for i = 1, #SITE_TRY do
 		local b = a + SITE_TRY[i]
@@ -84,7 +85,7 @@ function site(npc, f, bp, cell)
 			local tx, tz = -oz * s, ox * s
 			local from = cell(npc, p, x + tx * LEG_FROM, f.y, z + tz * LEG_FROM)
 			local to = from and cell(npc, p, x + tx * LEG_TO, f.y, z + tz * LEG_TO)
-			if to and from ~= to then return { from = from, to = to } end
+			if to and from ~= to and not cdr_bodies.drop_taken(body_id, to) then return { from = from, to = to } end
 		end
 	end
 end

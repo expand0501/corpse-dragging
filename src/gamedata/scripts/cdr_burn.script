@@ -6,7 +6,7 @@
 -- bodies within the merge radius (MCM). At most max_fires (MCM) bodies burn at once on the player's level.
 -- Nothing runs per frame: one 1 s check, registered only while a fire or an ash pile exists. The light is a
 -- script_light: the engine plays its animation itself (Level.cpp, ScriptLights), no Lua per frame.
--- luacheck: globals cdr_bury quark_lua
+-- luacheck: globals cdr_bury cdr_unlit quark_lua
 
 local FIRE_SEC = "cdr_fire"
 local LIGHT_ANIM = "koster_00" -- campfire light animation (zone_campfire.ltx idle_light_anim)
@@ -621,7 +621,7 @@ local function burning_here()
 end
 
 -- A dragged body lies at its drop point. Returns true when the dragger has to light it, else false and why not. Within the
--- merge radius of a fire it catches fire from that one.
+-- merge radius of a fire it catches fire from that one. Third value true: that is final, no other NPC comes to light it (cdr_unlit).
 function on_drop(body, roofed)
 	local v = cdr_settings.get()
 	if not v.burning then return false, "burning off" end
@@ -631,8 +631,8 @@ function on_drop(body, roofed)
 		waiting[id] = waiting[id] or time_global() + SPREAD_MS
 		return false, "a fire is near, it spreads"
 	end
-	if roofed then return false, "under a roof" end
-	if burning_here() >= v.max_fires then return false, "the limit of fires is reached" end
+	if roofed then return false, "under a roof", true end
+	if burning_here() >= v.max_fires then return false, "the limit of fires is reached", true end
 	return true
 end
 
@@ -936,18 +936,25 @@ function fire_of(body_id)
 	return n and live[n] and live[n].here and fires[n] or nil
 end
 
+-- Real seconds until the fire of this body turns to ash (0: none here).
+function time_left(body_id)
+	local f = fire_of(body_id)
+	if not f then return 0 end
+	return max(0, f.burn_s - game.get_game_time():diffSec(live[by_body[body_id]].t0)) / (level.get_time_factor() or 1)
+end
+
+-- Is this body to catch fire from a fire near it?
+function is_waiting(body_id)
+	return waiting[body_id] ~= nil
+end
+
 -- Section of the ash pile this body burns to.
 function ash_section(body)
 	if IsStalker(body) then return ASH_STALKER[math.random(#ASH_STALKER)] end
 	-- the karlik (dwarf) has the tushkano class but a human-like body
 	if cdr_bodies.is_tiny(body) then return body:section():find("karlik", 1, true) and ASH_SEC or ASH_TINY end
-	local cls = body:clsid()
-	for _, t in ipairs(cdr_settings.BODY_TYPES) do
-		for _, name in ipairs(t.cls or {}) do
-			if clsid[name] == cls then return t.ash or ASH_SEC end
-		end
-	end
-	return ASH_SEC
+	local t = cdr_settings.body_type(body)
+	return t and t.ash or ASH_SEC
 end
 
 -- Sets a zone's shape: one sphere of `radius` m, `depth` m under its position (base GAMMA does the same: drx_da_main, campfire_placeable).
@@ -1008,6 +1015,7 @@ function start(body, comm)
 	place_grass(f)
 	fires[n] = f
 	by_body[id] = n
+	cdr_unlit.forget(id)
 	make_live(n, f)
 	set_ticking(true)
 	cdr_bodies.hold_burning(id) -- before the dragger lets the body go (its own flag would be cleared then)

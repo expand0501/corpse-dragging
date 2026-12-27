@@ -349,3 +349,85 @@ Expand: stalkers do not walk around the cross; they are to walk around it (not p
     (closest 0.9-1.95 m, the 0.9 when starting 0.5 m from it).
   - destination 0.3 m past the cross or on it: did not arrive, went on far past or away (once each). That the obstacle path fails there and the old path is kept: inference.
   - not tried: the real grave's surroundings (walls, car), combat or running only, several stalkers at once, a cross that appears on a path already walked.
+
+## Player burns a body, first person (PLAN 2026-12-26, for 2.1.0; approved by Expand 2026-12-26; look test done, waits for the verdict; no script yet)
+
+Expand 2026-12-26: burning first (fuel and match scene plus the player's burn action), no burying yet.
+
+### Flow: two steps, no key of its own (changed 2026-12-26: Expand does not want another key bind)
+The fire hurts anyone within `fire_radius`, and `cdr_burn.near_player` keeps fires `fire_radius` + 1 m (2.5 m by default) away from the player. So pouring (close) and lighting (from a distance) are two steps.
+1. **Pour**, body under the crosshair within 2 m, started either way:
+   - modifier + use key (default Alt + F); plain F loots as before;
+   - "Pour on body" in the right-click menu of the fuel item (inventory; the window closes first).
+   Weapon away, can in the hands, stream, can away, weapon back. One use of fuel is taken when the stream ends. The body is now soaked.
+2. **Light**, soaked body under the crosshair, `fire_radius` + 1 m up to 6 m away, either way:
+   - the same modifier + use key: strike and throw a match (one match taken at the throw);
+   - **smoking** (Expand 2026-12-26): when the smoking animation ends, the dropped cigarette lights the body. No match needed.
+   Then `cdr_burn.start`. Flames, spread, ash, burnt ground: as today.
+- Match, too close: message "Step back", nothing used. Cigarette, too close: the body lights once the player has stepped back, within 15 s, else not.
+- **Walls**: only the body under the crosshair counts (`level.get_target_obj()`, the engine's own first hit), never "the nearest within 2 m". A wall in between is hit first, so no menu entry and no pouring.
+- Only a soaked body can be lit, so smoking next to a corpse does nothing by itself.
+- Soaked for 10 min of game time, saved. Meanwhile no NPC drags, loots or buries the body.
+- A fire within `merge_radius`: no fuel needed, the body catches fire from it (`on_drop` does that already); message.
+
+### Refused, with a short message, nothing used
+Story, task-target or quest-item body (`cdr_bodies.is_quest`); body already burning, ash or in a grave; body being dragged by an NPC; under a roof; `max_fires` reached; a living stalker within the fire radius + 1 m (step 2); no fuel or no match; hands busy (`game.hud_motion_allowed()` false); player in dialogue, a menu, on a ladder or in a vehicle.
+Loot burns with the body, as for the NPCs (**fixed**).
+
+### Settings
+| What | Default | Where |
+|---|---|---|
+| Player can burn bodies (`player_burn`) | on | **MCM** |
+| Modifier for the use key (`player_burn_mod`): Shift, Ctrl, Alt | Alt | **MCM** |
+| A cigarette lights a soaked body (`smoke_ignite`) | on | **MCM** |
+| Fuel and a match (or a cigarette) are always needed | | **fixed** |
+| Fuel `kerosene`, `explo_jerrycan_fuel`; fire `matches`, `box_matches`; one use each (`utils_item.discharge`) | | **fixed** |
+| Distances, soaked time, motion timing | above | **fixed** |
+
+Rule per switch (Expand's yes 2026-12-26):
+| `enabled` | `burning` (NPCs) | `player_burn` | Result |
+|---|---|---|---|
+| off | any | any | nobody burns |
+| on | on | on | both |
+| on | on | off | NPCs only, as 2.0.1 |
+| on | off | on | player only; a fire does not spread to other bodies |
+| on | off | off | nobody burns |
+
+Row 4 needs a change: `cdr_burn.start` and `on_drop` refuse when `burning` is off; that check has to know who asks.
+
+### Animation (verified in the engine baseline and vanilla files)
+- `game.play_hud_motion(2, section, "anm_...", false, 1)` plays both hands plus one item model from `item_visual`. One model per call: can and match are two sections, `cdr_hud_can` and `cdr_hud_match`.
+- All 116 vanilla hand models load `anomaly_weapons\hud_hands_animation\*.omf`, so one own `cdr_hud_hands.omf` there reaches every outfit; no vanilla file replaced. Unknown: hand models that GAMMA or other mods replace.
+- The item model must be a skinned, animated `.ogf` (the engine casts it to an animated model), so the vanilla can `kanistra.ogf` needs a converted copy with an own `.omf`.
+- Hand skeleton: `l_`/`r_` clavicle, upperarm, forearm, forearm_twist, hand, finger0; `bip01_l_`/`bip01_r_` finger1-4; `lead_gun`. Not the stalker skeleton: `cdr_pour_0` and `cdr_light_0` serve as timing and pose reference only.
+- Motions: can up, tilt, pour with a slow sweep, tilt back, away (about 6 s); box and match up, strike, flame, underhand throw (about 3.5 s). Own work: nothing taken from Animated Campfire Ignition.
+- Sounds: `cdr_fuel_1`, `cdr_strike_1`, `cdr_catch_1` exist.
+
+### Script: new `cdr_player.script`
+- `on_before_key_press`, use key plus modifier, only with `actor_menu.is_hud_free()`: `flags.ret_value = false` stops the engine's own use (looting). Same way as Loot Claimed Corpses (`lcbo_main`); test both together, and DotMarks, which has its own use key callbacks. Block only when the target is a body that can be poured on or lit, else the key does what it always did.
+- Modifiers: Shift + F is the engine's own body dragging (`CActor::ActorUse`, `DIK_LSHIFT`), Ctrl is crouch in Expand's binds, so Alt is the default; the hint says that Shift replaces dragging for bodies one can burn. The engine uses people within 2.0 m.
+- Item menu: DLTX `use10_functor` / `use10_action_functor` = `cdr_player.menu_pour` / `cdr_player.pour_from_menu` on both fuel items. Vanilla has ten slots; ZoneCars takes 4 on the jerry can and says cooking and repair use the lower ones. Before coding: check slot 10 on both items in the active profile.
+- Smoking: `actor_on_item_use` with a smoke item, then wait until the hands are free again, then light. FDDA Redone calls it at the moment the item is eaten, well before its animation ends (`liz_fdda_redone_consumables`), so the callback alone is too early. No fixed time either (Expand 2026-12-26): FDDA Redone's "enjoy" entry, or Shift while using, plays a longer `_alt` animation. The wait ends only when the hands are free, and a body that was soaked when the smoking began stays soaked until then. Test the short and the long one. Smoke items: detected from their config as in `psy_relief` (`use_sound` inv_smoke, `required_tool` box_matches). Unknown: whether `game.hud_motion_allowed()` marks the end for plain Anomaly's own smoking animation too, and whether every smoking animation shows a drop.
+- Scene: `level.disable_input()`, weapon and detector away, motion, then everything back. The end is timed by the length `play_hud_motion` returns; length 0 (motion missing) = no scene, the step just happens.
+- One `finish()` gives back input, slot and detector. Called at the end, on a hit, on death, on `actor_on_net_destroy`, and by a time limit. Interrupted before the stream ends or the match is thrown: nothing used.
+- Stream: view is locked, so the particle is placed once at the spout; no following.
+
+### Costly methods (Expand's OK 2026-12-26)
+1. An `actor_on_update` callback registered only while a scene runs (about 6 s and 3.5 s), and one check every 0.2 s from smoking until the hands are free (only while a soaked body exists).
+2. One roof ray (`cdr_bodies.is_roofed`, result cached per place) per pour on a body.
+
+### Order of work
+1. **Look test**: hand rig in Blender from `wpn_hand_01.ogf`, pour motion, preview sheet for Expand. Stop here if it does not look right.
+2. Can model with its motion; both sections; seen in game (launch asked first).
+3. Match motion and model.
+4. `cdr_player.script`, switch rules, item menu, smoking, MCM and texts (English, Russian).
+5. Autotest scenarios: pour and light by key and by menu; a body behind a wall; plain F still loots; Shift + F still drags; lit by smoking, near and far, with FDDA Redone and without; each refusal; hit during each scene; save and load while soaked; every row of the switch table.
+6. `gamma-reviewer`, build 2.1.0.
+7. UI Patches by Expand (own version, own session): icon for the menu entry. One row in `mod_menu_cmoei_icons.ltx`, `cdr_player.menu_pour = ui_cmoei_...` (keyed by function name, like `vehicle_service.menu_refuel`); `ui_cmoei_fuel` exists, a new picture (body and drop, or flame) goes at the end of `NAMES` in `tools\make_icons.py`.
+
+### Look test (2026-12-26, Blender only)
+- `tools\cdr_build_pov.py` (`-- sheet` pictures, `-- clip` frames; into `external\out\pov`), clip `reports\cdr_pov_pour_look_test.mp4`. No `.omf` written yet.
+- 6 s: can up by 0.7 s, stream 1.4 to 4.8 s with two sweeps, down from 5.3 s. View 45 degrees down, `hud_fov` 0.58 and 0.45.
+- The can lies across the view, spout to the right. Pouring straight ahead was tried first: the can then hides the hands, the spout and the stream.
+- Right fist: vanilla knife fist rigid on the middle bar; left palm under the lower corner. Can at 0.58 of the model (0.35 m, a 10 litre can); larger hides the body.
+- Open for step 2: the model's cap is shut while it pours (needs an own open cap in the converted model); the stream is a plain tube in the preview.

@@ -133,17 +133,20 @@ local function is_friend(comm, body)
 	return other ~= nil and other ~= "zombied" and comm ~= "zombied" and not game_relations.is_factions_enemies(comm, other)
 end
 
--- What this NPC does with the body: "bury", "burn" or "leave" (only dragged out).
+-- What this NPC would do with the body: "bury", "burn" or "leave" (only dragged out).
 --   burying on:  neutral and friendly stalkers "bury"; enemies, zombies, mutants "burn", with burning off "leave".
 --   burying off: everybody "burn", with burning off "leave".
-function verdict(npc, body)
+function judge(npc, body)
 	local v = cdr_settings.get()
-	if v.burying and is_friend(npc:character_community(), body) then
-		spared[body:id()] = true
-		return "bury"
-	end
-	spared[body:id()] = nil
+	if v.burying and is_friend(npc:character_community(), body) then return "bury" end
 	return v.burning and "burn" or "leave"
+end
+
+-- The same for the NPC that takes the body: no fire may take one that will be buried (is_spared).
+function verdict(npc, body)
+	local todo = judge(npc, body)
+	spared[body:id()] = todo == "bury" or nil
+	return todo
 end
 
 -- May no fire take this body? comm: the faction of the NPC that lit the fire (nil: unknown).
@@ -454,19 +457,27 @@ local function cell(npc, p, x, y, z)
 	if (vp.x - x) ^ 2 + (vp.z - z) ^ 2 < 0.5 and abs(vp.y - y) < 1.5 then return v, vp.y end
 end
 
--- Where the grave comes: middle and axis of the body, the ground there. Returns nil and why not.
-local function measure(g, body)
+-- Can a grave come where the body lies? Returns its middle and the level vertex there; else nil, why not, and true when waiting does not help.
+-- The fire first: the road and the roof cost ray queries.
+function place_of(body)
 	local p = body:position()
 	local a = cdr_settings.bone_id(body, "bip01_pelvis") and body:bone_position("bip01_pelvis")
 	if a then p = vector():set(a.x, a.y, a.z) end
-	local x, y, z = p.x, p.y, p.z
-	local v = level.vertex_id(p)
-	if not v or v >= NO_VERTEX then return nil, "off the AI map" end
-	local vp = level.vertex_position(v)
-	if (vp.x - x) ^ 2 + (vp.z - z) ^ 2 > 1 or abs(vp.y - y) > 1.5 then return nil, "off the AI map" end
-	if cdr_bodies.is_road(vp) then return nil, "no soft ground" end
-	if cdr_bodies.is_roofed(v) then return nil, "under a roof" end
 	if cdr_burn.at_edge(p, FIRE_GAP) then return nil, "a fire is near" end
+	local v = level.vertex_id(p)
+	if not v or v >= NO_VERTEX then return nil, "off the AI map", true end
+	local vp = level.vertex_position(v)
+	if (vp.x - p.x) ^ 2 + (vp.z - p.z) ^ 2 > 1 or abs(vp.y - p.y) > 1.5 then return nil, "off the AI map", true end
+	if cdr_bodies.is_road(vp) then return nil, "no soft ground", true end
+	if cdr_bodies.is_roofed(v) then return nil, "under a roof", true end
+	return p, v
+end
+
+-- Where the grave comes: middle and axis of the body, the ground there. Returns nil and why not.
+local function measure(g, body)
+	local p, v = place_of(body)
+	if not p then return nil, v end
+	local x, z, vp = p.x, p.z, level.vertex_position(v)
 	local yaw = cdr_burn.body_yaw(body)
 	g.x, g.y, g.z, g.yaw, g.lv, g.gv = x, vp.y, z, yaw, v, body:game_vertex_id()
 	g.pitch, g.roll = tilt(x, vp.y, z, yaw + HALF_PI, HALF_X, HALF_Z)
@@ -600,8 +611,9 @@ swap_hands = function(now)
 	end
 end
 
-local function hide(npc, job)
+local function hide(npc, job, gone)
 	digging[npc:id()] = nil
+	if gone then return end -- the engine is destroying the NPC, with all it holds
 	if job.shovel then npc:remove_attachment(SHOVEL) end
 	if job.soil then npc:remove_attachment(SOIL) end
 	if job.cross then npc:remove_attachment(CROSS_ITEM) end
@@ -678,7 +690,7 @@ end
 
 -- Is the body no farther than a drop point of this camp can be?
 local function in_range(npc, smart, body)
-	local r = cdr_bodies.camp_radius(smart) + cdr_settings.get().drop_distance[cdr_bodies.camp_kind(smart)] + AGAIN_SLACK
+	local r = cdr_bodies.drop_ring(smart) + AGAIN_SLACK
 	return npc:position():distance_to_sqr(body:position()) < r * r
 end
 
@@ -709,10 +721,11 @@ function open_job(npc, tg)
 end
 
 -- The job ends, at any moment: shovel and earth go; an unfinished grave waits for the next NPC. Called by cdr_scheme.end_job.
-function leave(npc, job)
+-- gone: the NPC went offline.
+function leave(npc, job, gone)
 	local n = job.grave
 	stop_earth(job)
-	hide(npc, job)
+	hide(npc, job, gone)
 	if workers[n] == npc:id() then workers[n] = nil end
 	local g = graves[n]
 	if not g or g.over or g.cover then return end
@@ -724,7 +737,7 @@ function leave(npc, job)
 	if job.refused and g.stage == 0 then end_grave(n, g) end -- no grave can come here
 end
 
--- An NPC that went offline gets no finalize: its grave is given up here.
+-- The grave of a dead NPC is given up.
 local function forget(npc_id)
 	digging[npc_id] = nil
 	for n, id in pairs(workers) do
@@ -1053,10 +1066,6 @@ local function on_net_destroy()
 	set_ticking(false)
 end
 
-local function on_npc_net_destroy(npc)
-	forget(npc:id())
-end
-
 -- A digger that is killed: its corpse can stay online for long, so the grave is given up and its hands are emptied here.
 local function on_npc_death(npc)
 	local id = npc:id()
@@ -1076,7 +1085,6 @@ function on_game_start()
 	RegisterScriptCallback("load_state", load_state)
 	RegisterScriptCallback("actor_on_first_update", on_first_update)
 	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
-	RegisterScriptCallback("npc_on_net_destroy", on_npc_net_destroy)
 	RegisterScriptCallback("npc_on_death_callback", on_npc_death)
 	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
 end

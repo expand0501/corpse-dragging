@@ -114,6 +114,11 @@ function camp_radius(smart)
 	return smart.arrive_dist or DEFAULT_CAMP_RADIUS
 end
 
+-- m from the middle of the camp: its drop points lie on this circle
+function drop_ring(smart)
+	return camp_radius(smart) + cdr_settings.get().drop_distance[camp_kind(smart)]
+end
+
 function skip(id, ms)
 	skip_until[id] = time_global() + ms
 end
@@ -139,7 +144,9 @@ function try_begin(body_id, now)
 		if id ~= body_id and now - ms >= STALE_JOB_MS then
 			cdr_pull.stop(id)
 			cdr_carry.stop(id)
-			jobs[id], drop_at[id] = nil, nil
+			jobs[id] = nil
+			-- a delivered body whose NPC still works on it (waits for a helper at a fire, throws it) holds its place; it reports no more
+			if not (delivered[id] and claim_npc[id] and now < claim_until[id]) then drop_at[id] = nil end
 		end
 	end
 	jobs[body_id] = now
@@ -156,8 +163,9 @@ end
 
 -- Returns true when body_id was being moved (the first member of a team to end it gets true).
 function finish(body_id)
+	drop_at[body_id] = nil
 	if not jobs[body_id] then return false end
-	jobs[body_id], drop_at[body_id] = nil, nil
+	jobs[body_id] = nil
 	return true
 end
 
@@ -300,11 +308,12 @@ local function hostile_near(npc)
 	return found
 end
 
--- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified; not gathering an
--- item or helping a wounded NPC (the drag action cannot start then; same test as vanilla xr_corpse_detection). Not on a remark
+-- Idle NPC that may be sent to drag: not a companion, trader, camper, sleeper or story NPC; not zombified; not in a dialog or trade
+-- with the player (the window would stay open while it walks off); not gathering an item or helping a wounded NPC (it finishes that
+-- first; same test as vanilla xr_corpse_detection). Not on a remark
 -- job (a scripted scene or pose): that scheme sets place and pose once, so the NPC would stay at the drop point.
 function is_idle_helper(npc)
-	if not may_work(npc) or hostile_near(npc) then return false end
+	if not may_work(npc) or npc:is_talking() or hostile_near(npc) then return false end
 	local id = npc:id()
 	local storage = db.storage[id]
 	local scheme = storage and storage.active_scheme
@@ -352,10 +361,13 @@ local function count_item()
 	loot_found = true
 end
 
--- Any item left in the body's inventory; a mutant has none: true until it is skinned (Expand 2026-12-17). ui_mutant_loot and
--- vanilla xr_corpse_detection save "looted" (true or "true") for a skinned one.
+-- Any item left in the body's inventory. A stalker nobody has opened or looted yet counts as having loot, also with an empty inventory: the
+-- game makes part of its loot at the first use (death_manager.create_release_item, which saves "death_dropped"; Expand 2026-12-27).
+-- A mutant has none: true until it is skinned (Expand 2026-12-17). ui_mutant_loot and vanilla xr_corpse_detection save "looted"
+-- (true or "true") for a skinned one.
 local function has_loot(body)
 	if not IsStalker(body) then return not se_load_var(body:id(), body:name(), "looted") end
+	if not se_load_var(body:id(), body:name(), "death_dropped") then return true end
 	loot_found = false
 	body:iterate_inventory(count_item, body)
 	return loot_found
@@ -499,6 +511,12 @@ function mark_no_way(body_id, npc_id)
 	t[npc_id] = time_global() + NO_WAY_MS
 end
 
+-- Is this NPC kept off this body for now (mark_no_way)?
+function has_no_way(body_id, npc_id, now)
+	local t = no_way[body_id]
+	return t ~= nil and t[npc_id] ~= nil and now < t[npc_id]
+end
+
 -- Is this NPC dragging, or called for, a body other than this one?
 local function engaged(npc_id, body_id, now)
 	if homing[npc_id] then return true end
@@ -520,11 +538,10 @@ local function nearest_helpers(smart, body, vertex)
 	local best, best_d, second, second_d
 	local bpos = body:position()
 	local body_id = body:id()
-	local blocked = no_way[body_id]
 	local now = time_global()
 	for npc_id in pairs(smart.npc_info or {}) do -- mutants of the camp are listed too
 		local n = level.object_by_id(npc_id)
-		if n and IsStalker(n) and not (blocked and blocked[npc_id] and now < blocked[npc_id]) and not engaged(npc_id, body_id, now)
+		if n and IsStalker(n) and not has_no_way(body_id, npc_id, now) and not engaged(npc_id, body_id, now)
 			and is_idle_helper(n) and n:accessible(vertex) then
 			local d = n:position():distance_to_sqr(bpos)
 			if not best_d or d < best_d then
@@ -545,10 +562,10 @@ function free_near(npc, p, radius, skip_npc, now)
 	local self_id = npc:id()
 	for id in pairs(smart and smart.npc_info or {}) do
 		local n = id ~= self_id and not skip_npc(id) and level.object_by_id(id)
-		if n and IsStalker(n) and is_idle_helper(n) and not engaged(id, nil, now) then
+		local d = n and IsStalker(n) and n:position():distance_to_sqr(p)
+		if d and d <= best_d and is_idle_helper(n) and not engaged(id, nil, now) then -- the distance first: the rest costs more
 			local st = db.storage[id]
-			local d = n:position():distance_to_sqr(p)
-			if d <= best_d and not tostring(st and st.section_logic):find("_guard_", 1, true) then best, best_d = id, d end
+			if not tostring(st and st.section_logic):find("_guard_", 1, true) then best, best_d = id, d end
 		end
 	end
 	return best
@@ -673,8 +690,7 @@ function pick(npc, smart, now)
 			if helper then
 				call_helper(id, helper:id())
 			else -- no helper listed (the NPC may be missing from npc_info) unless this one found no way to it
-				local blocked = no_way[id]
-				if not engaged(npc:id(), id, now) and not (blocked and blocked[npc:id()] and now < blocked[npc:id()]) then return body, vertex end
+				if not engaged(npc:id(), id, now) and not has_no_way(id, npc:id(), now) then return body, vertex end
 			end
 		end
 	end
@@ -729,16 +745,15 @@ function open_drops(drops)
 	return open[1] and open or drops
 end
 
--- The other camps of the level as circles (their radius + the fire's radius): with burning on a body is left inside one only when there is no
+-- The other camps of this level as circles (their radius + the fire's radius): with burning on a body is left inside one only when there is no
 -- other point: a fire there lights near NPCs that sit, sleep or trade (Expand 2026-12-19). One walk over the smart terrains per drag start, no per-frame work.
-local function other_camps(smart)
+local function other_camps(smart, margin)
 	local list = {}
 	local board = sim_board and sim_board.get_sim_board and sim_board.get_sim_board()
 	if not (board and board.smarts) then return list end
-	local margin = cdr_settings.get().fire_radius
-	for _, e in pairs(board.smarts) do
+	for _, e in pairs(board.smarts) do -- every smart terrain of the game, those of the other levels too
 		local s = e.smrt
-		if s and s.id ~= smart.id and s.position and is_camp(s) then
+		if s and s.id ~= smart.id and s.position and is_camp(s) and simulation_objects.is_on_the_same_level(s, smart) then
 			local r = camp_radius(s) + margin
 			list[#list + 1] = { x = s.position.x, z = s.position.z, r2 = r * r }
 		end
@@ -754,6 +769,20 @@ local function in_camps(list, p)
 	return false
 end
 
+-- Was the body let go between its camp and the drop point? Nobody drags it any more there (check_body), unless it lies in another camp.
+function is_stranded(smart, body)
+	local p, sp, r = body:position(), smart.position, camp_radius(smart)
+	return (p.x - sp.x) ^ 2 + (p.z - sp.z) ^ 2 > r * r and not in_camps(other_camps(smart, 0), p)
+end
+
+-- For a save: every body on the move now, with the NPC that moves it (of a team the leader).
+function each_moving(fn)
+	for id in pairs(jobs) do
+		local npc_id = claim_npc[id] or teams[id] and teams[id].leader
+		if npc_id then fn(id, npc_id) end
+	end
+end
+
 -- Walkable points on a ring outside the camp, nearest to the body first. Points other drags are on the way to are left out,
 -- unless there is no other. Empty when the NPC may not leave the camp (its job's out_restr zone: Skadovsk, Yanov). mate = the
 -- second helper of a team: only points both may go to. With burning on, points in another camp count only when
@@ -764,12 +793,12 @@ function drop_vertices(npc, smart, body_pos, body_id, mate, grave)
 	local sp = smart.position
 	local radius = camp_radius(smart)
 	local kind = camp_kind(smart)
-	local ring = radius + cdr_settings.get().drop_distance[kind]
+	local ring = drop_ring(smart)
 	cdr_settings.log("body %d: %s is a %s, drop points %d m from its middle", body_id, smart:name(), kind, ring)
 	local point = vector()
 	local found, inside = {}, {} -- points in another camp
 	local off_road, burning = cdr_settings.get().off_road or grave, cdr_settings.get().burning or grave
-	local others = burning and other_camps(smart)
+	local others = burning and other_camps(smart, cdr_settings.get().fire_radius)
 	for k = 0, RING_POINTS - 1 do
 		local angle = k * 2 * pi / RING_POINTS
 		point:set(sp.x + ring * cos(angle), sp.y, sp.z + ring * sin(angle))
@@ -827,6 +856,13 @@ local function on_death(victim)
 	local id = victim:id()
 	dead_since[id] = time_global()
 	end_tosses_of(id)
+	-- it was at work on a body at its drop point: another NPC may light that one (cdr_unlit)
+	for body_id, owner in pairs(claim_npc) do
+		if owner == id and delivered[body_id] then
+			release(body_id, id)
+			drop_at[body_id] = nil
+		end
+	end
 end
 
 -- The player used a dead body: its loot window is about to open.
@@ -859,25 +895,17 @@ local function on_mode_changed(mode, last_mode)
 	end
 end
 
--- A helper went offline: its action gets no finalize (engine CAI_Stalker::net_Destroy), so its team, claim and drag end here.
--- Only tables and the pull: nothing is called on the NPC, it is being destroyed.
+-- A helper went offline: first its job ends as in any other case (cdr_scheme.end_job), then what it was only called to. The body does
+-- not go with it: a dead one stays online until the player leaves the level (CSE_ALifeCreatureAbstract::can_switch_offline).
 local function on_npc_offline(npc)
 	local id = npc and npc:id()
 	if not id then return end
-	local function free(body_id)
-		if finish(body_id) then cdr_pull.stop(body_id) cdr_carry.stop(body_id) end
-		release(body_id, id)
-		local bs = db.storage[body_id]
-		if bs and bs.corpse_already_selected == id then bs.corpse_already_selected = nil end
-	end
-	for body_id, team in pairs(teams) do
-		if team.member[id] then
-			cancel_team(team, "a helper went offline")
-			free(body_id)
-		end
+	cdr_scheme.npc_offline(npc)
+	for _, team in pairs(teams) do
+		if team.member[id] then cancel_team(team, "a helper went offline") end
 	end
 	for body_id, owner in pairs(claim_npc) do
-		if owner == id then free(body_id) end
+		if owner == id then release(body_id, id) end
 	end
 	end_tosses_of(id)
 	homing[id] = nil

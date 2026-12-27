@@ -28,7 +28,7 @@ local function row_of(smart, body_id, reserved)
 			if p then add(p, sp.z - p.z, p.x - sp.x) end
 		end
 	end
-	local far = cdr_bodies.camp_radius(smart) + cdr_settings.get().drop_distance[cdr_bodies.camp_kind(smart)] + SLACK
+	local far = cdr_bodies.drop_ring(smart) + SLACK
 	for id, vertex in pairs(reserved) do
 		if id ~= body_id and cdr_bury.will_bury(id) then
 			local p, body = level.vertex_position(vertex), level.object_by_id(id)
