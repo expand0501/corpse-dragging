@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0-test1
+
+You can now burn bodies yourself, in first person.
+
+- Stand right next to a dead body and press Alt + use, or choose "Pour on the body" in the item menu of kerosene or a fuel canister: you pour fuel on it, and body and ground get wet. No new key bind; the modifier (Shift, Ctrl, Alt) is in MCM.
+- Step back and press the same keys: you strike a match and throw it. Or smoke: the cigarette you drop at the end lights the soaked body (MCM).
+- Works also when the NPCs' burning is switched off; then your fire does not spread to other bodies.
+- Three new settings: burning bodies yourself, the modifier, cigarettes light soaked bodies. "Enable corpse dragging" off switches this off too.
+
 ## 2.0.3
 
 Player report: some bodies got caught (on a gate, for example) and the NPCs stopped dragging them.

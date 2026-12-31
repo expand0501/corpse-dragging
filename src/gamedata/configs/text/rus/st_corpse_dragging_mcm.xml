@@ -18,7 +18,7 @@
 		<text>Включить вытаскивание тел</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_enabled_desc">
-		<text>Свободные NPC базы или лагеря вытаскивают из него тела мёртвых сталкеров и мутантов. Выключено: никто ничего не таскает, тело, которое тащат сейчас, бросают.</text>
+		<text>Свободные NPC базы или лагеря вытаскивают из него тела мёртвых сталкеров и мутантов. Выключено: никто ничего не таскает, тело, которое тащат сейчас, бросают. Вы тоже не можете сжигать тела.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_max_drags">
 		<text>Сколько тел перемещают одновременно</text>
@@ -135,7 +135,7 @@
 		<text>Сжигать вытащенные тела</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_burning_desc">
-		<text>NPC сжигают тела, которые вытащили из лагеря и не хоронят. Выкл. = эти тела только вытаскивают. Уже горящий огонь при выключении не гаснет.</text>
+		<text>NPC сжигают тела, которые вытащили из лагеря и не хоронят. Выкл. = эти тела только вытаскивают, а огонь, который зажгли вы, не перекидывается на другие тела. Уже горящий огонь при выключении не гаснет.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_radius">
 		<text>Радиус огня (м)</text>
@@ -397,5 +397,71 @@
 	</string>
 	<string id="ui_mcm_corpse_dragging_throw_fracture_desc">
 		<text>Галочка: тело такого вида достаточно лёгкое, чтобы один NPC бросил его в огонь.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn">
+		<text>Вы можете сжигать тела сами</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_desc">
+		<text>Облейте труп горючим, отойдите и подожгите его. Встаньте вплотную к телу, посмотрите на него и нажмите клавишу ниже вместе с клавишей использования или выберите «Облить тело» в меню керосина или канистры с топливом. Затем отойдите на несколько метров и нажмите те же клавиши, чтобы бросить спичку. Расходуется одна порция горючего и одна спичка. Вещи сгорают вместе с телом. Работает и тогда, когда NPC тела не сжигают.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod">
+		<text>Клавиша вместе с клавишей использования</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_desc">
+		<text>Удерживайте её и нажмите клавишу использования, глядя на труп, чтобы облить или поджечь его. Одна клавиша использования, как всегда, обыскивает тело. С Shift обычное перетаскивание тел игрой вблизи перестаёт работать.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_shift">
+		<text>Shift</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_ctrl">
+		<text>Ctrl</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_alt">
+		<text>Alt</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_smoke_ignite">
+		<text>Окурок поджигает облитое тело</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_smoke_ignite_desc">
+		<text>Смотрите на облитое горючим тело, когда докуриваете: брошенный окурок подожжёт его, спичка не нужна. Если вы стоите слишком близко, у вас есть 15 секунд, чтобы отойти.</text>
+	</string>
+	<string id="st_cdr_pl_menu">
+		<text>Облить тело</text>
+	</string>
+	<string id="st_cdr_pl_closer">
+		<text>Подойдите к телу вплотную</text>
+	</string>
+	<string id="st_cdr_pl_back">
+		<text>Слишком близко к огню: отойдите</text>
+	</string>
+	<string id="st_cdr_pl_somebody">
+		<text>Кто-то стоит слишком близко к телу</text>
+	</string>
+	<string id="st_cdr_pl_quest">
+		<text>Это тело сжигать нельзя</text>
+	</string>
+	<string id="st_cdr_pl_taken">
+		<text>Этим телом уже кто-то занят</text>
+	</string>
+	<string id="st_cdr_pl_burning">
+		<text>Это тело уже горит</text>
+	</string>
+	<string id="st_cdr_pl_spreads">
+		<text>Оно загорится от огня рядом</text>
+	</string>
+	<string id="st_cdr_pl_roof">
+		<text>Под крышей сжигать нельзя</text>
+	</string>
+	<string id="st_cdr_pl_limit">
+		<text>Уже горит слишком много тел</text>
+	</string>
+	<string id="st_cdr_pl_no_fuel">
+		<text>Нужен керосин или канистра с топливом</text>
+	</string>
+	<string id="st_cdr_pl_no_match">
+		<text>Нужны спички</text>
+	</string>
+	<string id="st_cdr_pl_hands">
+		<text>У вас заняты руки</text>
 	</string>
 </string_table>

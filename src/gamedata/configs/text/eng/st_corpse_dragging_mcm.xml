@@ -18,7 +18,7 @@
 		<text>Enable corpse dragging</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_enabled_desc">
-		<text>Idle NPCs of a base or camp drag dead stalkers and mutants out of it. Off = nobody drags anything; a body already being dragged is dropped.</text>
+		<text>Idle NPCs of a base or camp drag dead stalkers and mutants out of it. Off = nobody drags anything; a body already being dragged is dropped. You cannot burn bodies either.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_max_drags">
 		<text>Bodies moved at the same time</text>
@@ -135,7 +135,7 @@
 		<text>Burn dragged bodies</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_burning_desc">
-		<text>NPCs burn the bodies they drag out of a camp and do not bury. Off = these bodies are only dragged out. A fire already burning is not put out when you switch it off.</text>
+		<text>NPCs burn the bodies they drag out of a camp and do not bury. Off = these bodies are only dragged out, and a fire you lit does not spread to other bodies. A fire already burning is not put out when you switch it off.</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_fire_radius">
 		<text>Fire radius (m)</text>
@@ -397,5 +397,71 @@
 	</string>
 	<string id="ui_mcm_corpse_dragging_throw_fracture_desc">
 		<text>Checked: a body of this kind is light enough to be thrown onto a fire by one NPC.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn">
+		<text>You can burn bodies yourself</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_desc">
+		<text>Pour fuel on a dead body, step back and light it. Stand right next to the body, look at it and press the key below together with the use key, or choose &quot;Pour on the body&quot; in the item menu of kerosene or a fuel canister. Then step back a few metres and press the same keys to throw a match. Needs one use of fuel and one match. Loot burns with the body. Works also when NPCs do not burn bodies.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod">
+		<text>Key held with the use key</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_desc">
+		<text>Hold it and press the use key over a dead body to pour fuel or to light the body. The use key alone searches the body as always. With Shift you can no longer drag a body within reach the game's own way.</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_shift">
+		<text>Shift</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_ctrl">
+		<text>Ctrl</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_alt">
+		<text>Alt</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_smoke_ignite">
+		<text>Cigarettes light soaked bodies</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_smoke_ignite_desc">
+		<text>Look at a body soaked with fuel at the end of your smoke: the cigarette you drop sets it on fire, no match needed. If you stand too close, you have 15 seconds to step back.</text>
+	</string>
+	<string id="st_cdr_pl_menu">
+		<text>Pour on the body</text>
+	</string>
+	<string id="st_cdr_pl_closer">
+		<text>Step closer to the body</text>
+	</string>
+	<string id="st_cdr_pl_back">
+		<text>Too close to the fire: step back</text>
+	</string>
+	<string id="st_cdr_pl_somebody">
+		<text>Somebody is standing too close to the body</text>
+	</string>
+	<string id="st_cdr_pl_quest">
+		<text>This body must not be burned</text>
+	</string>
+	<string id="st_cdr_pl_taken">
+		<text>Somebody is busy with this body</text>
+	</string>
+	<string id="st_cdr_pl_burning">
+		<text>This body is already burning</text>
+	</string>
+	<string id="st_cdr_pl_spreads">
+		<text>It will catch fire from the one next to it</text>
+	</string>
+	<string id="st_cdr_pl_roof">
+		<text>Not under a roof</text>
+	</string>
+	<string id="st_cdr_pl_limit">
+		<text>Too many bodies are burning already</text>
+	</string>
+	<string id="st_cdr_pl_no_fuel">
+		<text>You need kerosene or a fuel canister</text>
+	</string>
+	<string id="st_cdr_pl_no_match">
+		<text>You need matches</text>
+	</string>
+	<string id="st_cdr_pl_hands">
+		<text>Your hands are not free</text>
 	</string>
 </string_table>

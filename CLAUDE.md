@@ -33,6 +33,7 @@ The rules in short. Dates, numbers, file names and reasons of each row: `docs\no
 | Burnt ground, hidden grass | grows with the fire, fades at the end of the ash; no soot on people, bodies, graves, steep surfaces; hiding grass needs the interactive grass of Screen Space Shaders | follows `fire_radius`, `burn_time`, `ash_time` **MCM**; rest **fixed** |
 | Warm hands | the NPC that lit the body stays 20-90 s, the nearest idle NPCs of its camp join; never guards, traders, story NPCs, companions, draggers; uses no drag slot. Off: it walks home at once | `warm_hands` (on), `warm_guests` (2, 0-3) **MCM**; rest **fixed** |
 | Burying | stalkers neutral or friendly to the working NPC's faction are buried, others burned; graves of one camp side by side, 3 m apart | `burying` (on), `dig_time` (65 s), `grave_time` (30 min) **MCM**; rest **fixed** |
+| Player burns a body | modifier + use key or the fuel's item menu: fuel right next to the body, then a match from outside the fire radius + 1 m, at most 6 m, or the cigarette dropped at the end of a smoke. Soaked for 10 min of game time, dry when moved. One use of fuel, one match. Own switch, works with the NPCs' burning off (then no fire spreads) | `player_burn` (on), `player_burn_mod` (Alt), `smoke_ignite` (on) **MCM**; rest **fixed** |
 | Sounds | own files; the fire's crackle belongs to the zone and ignores both options | `sounds` (on), `sound_volume` (100 %) **MCM** |
 | Line at the grave | approved list per voice (`docs\grave-lines.md`), spoken by the NPC itself; no fitting recording = silence, only the bowed head | **fixed** |
 
@@ -47,7 +48,7 @@ The rules in short. Dates, numbers, file names and reasons of each row: `docs\no
 - `cdr_bodies`: which body, which NPC, drop points, reservations, teams. `cdr_scheme`: the NPC's job from grab to way home. `cdr_route`: ways.
 - `cdr_pull`: the forces; rows `BODY_DEFAULT`, `STALKER`, `MUTANT`, `LURKER` (kikimora, by section name), `FIT`, `TEAM_LEGS`.
 - `cdr_burn`, `cdr_toss`, `cdr_unlit`, `cdr_warm`: fire, throw, bodies not lit yet, warm hands. `cdr_bury`, `cdr_row`, `cdr_lines`: graves. `cdr_carry`: tushkano and rat in the hand.
-  `cdr_fuel`: fuel can. `cdr_sound`, `cdr_settings`, `cdr_mcm`.
+  `cdr_player`: the player pours and lights (hands, keys, soaked bodies). `cdr_fuel`: the NPC's fuel can. `cdr_sound`, `cdr_settings`, `cdr_mcm`.
 - Every bone check goes through `cdr_settings.bone_id` (a missing bone gives 65535); never use `get_element_by_bone_id` (crash).
 - Motions are built by `tools\cdr_build_drag.py` (`-- left` for the giant) and checked by `tools\cdr_verify_omf.py`.
 
@@ -70,7 +71,7 @@ Conflicts: none known.
 ## Open items (2.0.3 released 2026-12-28)
 
 **Next**
-- Player burns a body, first person (2.1.0, approved 2026-12-26, no script yet): the pour clip waits for Expand's verdict. `docs\notes.md` "Player burns a body, first person".
+- Player burns a body, first person (2.1.0): built as test build, played in open test games (suite cdr2, `player_burn`). Missing: Expand's verdict, the author's name of Animated Campfire Ignition for the credits, a normal launch, the menu icon in UI Patches (own session), night, other outfits, mutants, plain Anomaly's own smoking, base GAMMA, DX9.
 - A full code review is planned. Clean launch of suite `cdr2` still to do.
 
 **Expand's verdict on the look is missing:** flames of 2.0.0 (thinner on the boar's near flank), burying, cross motion, earth on the blade. Put-away motion: not accepted.

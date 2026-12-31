@@ -350,7 +350,7 @@ Expand: stalkers do not walk around the cross; they are to walk around it (not p
   - destination 0.3 m past the cross or on it: did not arrive, went on far past or away (once each). That the obstacle path fails there and the old path is kept: inference.
   - not tried: the real grave's surroundings (walls, car), combat or running only, several stalkers at once, a cross that appears on a path already walked.
 
-## Player burns a body, first person (PLAN 2026-12-26, for 2.1.0; approved by Expand 2026-12-26; look test done, waits for the verdict; no script yet)
+## Player burns a body, first person (PLAN 2026-12-26, for 2.1.0; approved by Expand 2026-12-26; hands and can accepted 2026-12-31, second clip with a falling stream waits for the verdict; no script yet)
 
 Expand 2026-12-26: burning first (fuel and match scene plus the player's burn action), no burying yet.
 
@@ -400,7 +400,7 @@ Row 4 needs a change: `cdr_burn.start` and `on_drop` refuse when `burning` is of
 - All 116 vanilla hand models load `anomaly_weapons\hud_hands_animation\*.omf`, so one own `cdr_hud_hands.omf` there reaches every outfit; no vanilla file replaced. Unknown: hand models that GAMMA or other mods replace.
 - The item model must be a skinned, animated `.ogf` (the engine casts it to an animated model), so the vanilla can `kanistra.ogf` needs a converted copy with an own `.omf`.
 - Hand skeleton: `l_`/`r_` clavicle, upperarm, forearm, forearm_twist, hand, finger0; `bip01_l_`/`bip01_r_` finger1-4; `lead_gun`. Not the stalker skeleton: `cdr_pour_0` and `cdr_light_0` serve as timing and pose reference only.
-- Motions: can up, tilt, pour with a slow sweep, tilt back, away (about 6 s); box and match up, strike, flame, underhand throw (about 3.5 s). Own work: nothing taken from Animated Campfire Ignition.
+- Motions: can up, tilt, pour with a slow sweep, tilt back, away (about 6 s); box and match up, strike, flame, underhand throw (about 3.5 s). The match: Expand 2026-12-31 wants the motion of Animated Campfire Ignition 2.1, see below.
 - Sounds: `cdr_fuel_1`, `cdr_strike_1`, `cdr_catch_1` exist.
 
 ### Script: new `cdr_player.script`
@@ -431,6 +431,17 @@ Row 4 needs a change: `cdr_burn.start` and `on_drop` refuse when `burning` is of
 - The can lies across the view, spout to the right. Pouring straight ahead was tried first: the can then hides the hands, the spout and the stream.
 - Right fist: vanilla knife fist rigid on the middle bar; left palm under the lower corner. Can at 0.58 of the model (0.35 m, a 10 litre can); larger hides the body.
 - Open for step 2: the model's cap is shut while it pours (needs an own open cap in the converted model); the stream is a plain tube in the preview.
+- **Verdict 2026-12-31:** hands and can are OK; the stream was wrong: aimed at the body with forward speed, it must fall almost straight down.
+- Second clip `reports\cdr_pov_pour_look_test_2.mp4`: fuel leaves the lip at 0.4 m/s the way the can points, then falls freely (0.7 m down, about 0.15 m sideways). Right elbow
+  moved out (`ELBOW_R`), else the forearm hides the falling stream; right wrist bend 14 to 34 degrees while it is in view.
+- For the script: the fuel lands about 0.3 m ahead of the player, so the 2 m pour distance above misses the body. Expand 2026-12-31: pour only right next to the body
+  (further away a hint says to step closer). The particle must point down in the world, not along the view, and not at the body as `cdr_fuel` does for an NPC.
+
+### Seen in game (2026-12-31, `Claude Test`, Quark, runs 20261231-012041, -012354, -013029; suite cdr2, scenario `pov_pour`)
+- Hands and can look as in Blender, first try. Files: `cdr_hud_can.ogf` (`tools\cdr_build_can.py`: open lid, dark mouth), `cdr_hud_hands.omf` (`cdr_build_pov.py -- export`,
+  motion `cdr_hud_pour`), section `cdr_hud_can` (`mod_system_cdr_hud.ltx`). The can hangs on the bone `lead_gun`, so all offsets stay 0.
+- Stream: own particle `cdr_pour_hand`, `set_hud_mode(true)`, moved every frame to the spout (table printed by the export) with 0.4 m/s along the can. Drawn in the view of the
+  world it is hidden behind can and arm. In the view of the hands its drops came out again below the body: life cut to 0.28 s, seen in game: no stray drops, fades out on body or ground, a little lumpy (run 20261231-014357).
 
 ## Decisions in detail (moved from CLAUDE.md 2026-12-29, unchanged text)
 
@@ -490,3 +501,27 @@ Values and reasons: `docs\notes.md` "State detail".
   the grab, cost OK'd by Expand 2026-12-12), `cdr_pull` (draggers `DR`, row `TEAM_LEGS`, `foot_feed`). Left-hand motions
   `cdr_dragl*.omf` (`cdr_build_drag.py -- left`). Autotest: `team_gigant*`; `mutant_gigant` = switch off.
   Known issues: `docs\notes.md` "State detail", end of "Two-NPC giant drag".
+
+#### Expand's verdict on the pour in game (2026-12-31): "Why so far away from the corpse?"
+- Verified in the clip: the test placed the player 0.36 m from the hips, but the body lies about 0.5 m away in the first play and about 0.9 m in the slow one (reckoned from its place on the screen). So the fuel ran into the grass. Inference: the engine pushes the player off the body after `set_actor_position`. `pov_pour` now logs the real distance (`DATA placed`, `DATA pouring`); not played yet.
+- Run 20261231-020021 (`Claude Test`) never reached the save: `owc_scope_groups.script` (GAMMA Overhaul for Attachable Tacticoolness) stops the game with `wpn_svd_cyclops: scope_status must be 2`. That weapon comes from the Brotherhood patch, which was not loaded in the last good run (014357). Not our mod.
+
+#### Match motion: Animated Campfire Ignition 2.1
+- Hands `hand_ignit` (106 frames, 3.5 s) and box `itm_ignit` on section `tch_matches_fire_start_hud_anm`, `anm_show`; that mod plays it at `hud_fov 0.6` with a camera motion, one sound and a script light. Box out, match out, strike at 2.7 s, flame at 2.9 s, the burning match falls at 3.2-3.3 s: it fits a body as it is. Preview: `external\out\pov\match.py`, `reports\cdr_pov_match_look_test.mp4`.
+- Expand 2026-12-31: has permission, the files go into Corpse Dragging with credit. Copied with own names (inside the files too, same length), so both mods can be installed: `cdr_hud_hands_match.omf` (motion `cdr_hmatch`), `cdr_hud_match.ogf`, `textures\cdr\cdr_matchbox.dds`, `cdr_match_flame1.seq` + `match_flame\`, `sounds\cdr\cdr_match_hand.ogg`, `anims\camera_effects\cdr\cdr_match.anm`; section `cdr_hud_match`. The author's name for the credit is still missing (not in the archive). Test scenario `pov_match`; not played yet.
+- Item models: the engine puts the model's root bone on the item's own place; in Blender set the root bone's pose to `MATRIX_BONE` before judging the grip.
+
+#### Distance solved, match seen in game (2026-12-31, open game, runs 20261231-021841 and -022140)
+- Measured: plain `set_actor_position(pos)` leaves the player 0.10 to 0.66 m from the hips and lets them slide to 0.42-0.72 m. `set_actor_position(pos, true, false)` (no collision correction) with the feet on the ground: 0.34 m in every sample. The fuel lands on the body.
+- `pov_match` with our own copy: 3535 ms, hands, box and match sit right at the player's own hands view (0.58), no `hud_fov` change needed.
+- Slow play beside the original (run -022336): same pictures; the flame shows, but only for about 0.2 s at normal speed, then the match falls unlit. Open: keep a flame on it until it lands.
+- Still to do: a normal launch (these were open games).
+
+#### Wet fuel on body and ground (Expand 2026-12-31: "Body and ground", the body's part is lost when it is dragged)
+- `cdr_ground.ps` already finds the real surface behind each pixel (position picture); bodies are left clean only by its `bones` branch. A second shader of that kind (`cdr_wet`) can darken body and ground alike and add a sheen from the surface's normal. Its blend multiplies the picture by 0 to 2, so the sheen can at most double the brightness (inference: enough outdoors, weak in the dark).
+- Built: `tools\cdr_wet_patch.py` -> `cdr_wet` (darkens) and `cdr_wet_gloss` (adds gloss: the wall mark pass writes to the colour picture, whose alpha is the gloss). Each is one square that faces the camera; the patch grows with the particle's alpha. Compiled outside the game with `d3dcompiler_47.dll`.
+- Open games 20261231-023621, -024027, -024518: works on ground, grass and body. Placed at the hips it was lost when a looter changed the body's clothes (it falls anew), so it goes where the stream lands. The first strengths (dark 0.5, even gloss 0.45) cancelled each other on clothes; then gloss only in glints was tried.
+- Gloss compared live (open game 20261231-152158, noon shade, evening, lamp): glints look like camouflage spots in the shade; even gloss looks wet as soon as the darkening is strong enough (applied twice); 0.96 looks like plastic. Now dark twice and even gloss 0.60, seen in open game 20261231-152839: soaked look on clothes, darker ground. FPS with and without the patch, 6 times 3 s each: 102.9 and 105.7, difference within the spread of the samples. Expand has not judged it yet.
+- Match flame `cdr_match_hand`: needs `particles\alpha_add` (the picture's colour fills the whole square); its path follows the match to the end (seen, run -152158). Rate 40 flickered, 150 at 0.05 s left a trail of up to four flames; now 300 at 0.025 s, **not seen in game yet**.
+- The patch lies in the world: it does not follow a soaked body that is dragged away.
+- Other way: `set_shader` on the body with its own texture (as the charred skin does): follows the body, but wets whole parts evenly and must suit every outfit's shader.

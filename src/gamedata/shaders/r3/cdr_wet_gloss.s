@@ -1,0 +1,13 @@
+-- Corpse Dragging by Expand: spilled fuel (tools\cdr_wet_patch.py)
+function normal(shader, t_base, t_second, t_detail)
+	shader:begin	("cdr_wet", "cdr_wet_gloss")
+			: sorting	(1, false)
+			: blend		(true, blend.one, blend.one)
+			: zb 		(false, false)
+			: fog		(false)
+			: wmark		(true)
+	shader:dx10texture	("s_base", t_base)
+	shader:dx10texture	("s_position", "$user$position")
+	shader:dx10sampler	("smp_base")
+	shader:dx10color_write_enable(false, false, false, true)
+end

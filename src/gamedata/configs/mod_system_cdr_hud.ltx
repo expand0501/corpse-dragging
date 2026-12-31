@@ -1,0 +1,35 @@
+; Corpse Dragging by Expand - what the player holds while burning a body (first person). DLTX: merged into system.ltx.
+; Played with game.play_hud_motion. The motion carries the can itself (bone lead_gun, tools\cdr_build_pov.py): all offsets stay 0.
+[cdr_hud_can]
+hands_position          = 0, 0, 0
+hands_orientation       = 0, 0, 0
+hands_position_16x9     = 0, 0, 0
+hands_orientation_16x9  = 0, 0, 0
+item_visual             = dynamics\cdr\cdr_hud_can
+item_position           = 0, 0, 0
+item_orientation        = 0, 0, 0
+attach_place_idx        = 0
+; motion of the hands, motion of the can
+anm_pour                = cdr_hud_pour, idle
+
+; Player strikes a match and drops it. Motion, matchbox, flame, sound and camera motion: Animated Campfire Ignition 2.1, used with
+; permission; files renamed, so both mods can be installed.
+[cdr_hud_match]
+hands_position           = 0,0,0
+hands_orientation        = 0,0,0
+hands_position_16x9      = 0,0,0
+hands_orientation_16x9   = 0,0,0
+item_position            = 0,0,-0.005
+item_orientation         = 0,0,0
+item_visual              = dynamics\cdr\cdr_hud_match
+attach_place_idx         = 0
+anm_match                = cdr_hmatch, itm_ignit
+
+; "Pour on the body" in the item menu of the fuel (cdr_player). Slots 1-9 stay free for other mods.
+![kerosene]
+use10_functor           = cdr_player.menu_pour
+use10_action_functor    = cdr_player.pour_from_menu
+
+![explo_jerrycan_fuel]
+use10_functor           = cdr_player.menu_pour
+use10_action_functor    = cdr_player.pour_from_menu

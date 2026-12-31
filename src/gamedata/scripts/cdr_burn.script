@@ -620,14 +620,21 @@ local function burning_here()
 	return c
 end
 
+-- Who may burn bodies: the player and the NPCs have a switch each (Expand 2026-12-26).
+local function is_allowed(v, by_player)
+	if by_player then return v.player_burn end
+	return v.burning
+end
+
 -- A dragged body lies at its drop point. Returns true when the dragger has to light it, else false and why not. Within the
 -- merge radius of a fire it catches fire from that one. Third value true: that is final, no other NPC comes to light it (cdr_unlit).
-function on_drop(body, roofed)
+-- by_player: the player wants to burn it (cdr_player), which has its own switch; with the NPCs' burning off no fire spreads.
+function on_drop(body, roofed, by_player)
 	local v = cdr_settings.get()
-	if not v.burning then return false, "burning off" end
+	if not is_allowed(v, by_player) then return false, "burning off" end
 	local id = body:id()
-	if by_body[id] then return false, "already burning" end
-	if near_fire(fire_point(body), v.merge_radius) then
+	if by_body[id] or burnt[id] then return false, "already burning" end
+	if v.burning and near_fire(fire_point(body), v.merge_radius) then
 		waiting[id] = waiting[id] or time_global() + SPREAD_MS
 		return false, "a fire is near, it spreads"
 	end
@@ -985,10 +992,10 @@ place_grass = function(f)
 end
 
 -- comm: faction of the NPC that lights it (saved: whom the fire may spread to, cdr_bury.is_spared).
--- Lights a fire on a dead, online body. Returns the fire number, or nil and why not.
-function start(body, comm)
+-- Lights a fire on a dead, online body (by_player: as in on_drop). Returns the fire number, or nil and why not.
+function start(body, comm, by_player)
 	local v = cdr_settings.get()
-	if not v.burning then return nil, "burning off" end
+	if not is_allowed(v, by_player) then return nil, "burning off" end
 	if not body or body:alive() or not (IsStalker(body) or IsMonster(body)) then return nil, "not a dead body" end
 	local id = body:id()
 	if by_body[id] then return nil, "already burning" end

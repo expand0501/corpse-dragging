@@ -3,7 +3,7 @@
 -- there, no way out, the limit of fires). When its NPC is interrupted before the match, an idle NPC of the same camp goes on (cdr_scheme
 -- light_job); the drag itself never takes such a body again, it lies outside the camp. Saved: it also works after a load.
 -- Asked by idle NPCs' own checks (once a second at most) while a body waits; nothing runs by itself.
--- luacheck: globals cdr_bury
+-- luacheck: globals cdr_bury cdr_player
 
 local DATA_VERSION = 1
 local AGAIN_MS = 5000 -- an interrupted body rests this long
@@ -66,7 +66,7 @@ end
 
 local function may_light(npc, smart, body, r, tg)
 	local id = body:id()
-	if is_held(id, tg) or tg < (again[id] or 0) then return false end
+	if cdr_player.is_held(id) or is_held(id, tg) or tg < (again[id] or 0) then return false end
 	local p, reach = body:position(), cdr_bodies.drop_ring(smart) + SLACK
 	if (p.x - r.x) ^ 2 + (p.z - r.z) ^ 2 > MOVED * MOVED then
 		forget(id)

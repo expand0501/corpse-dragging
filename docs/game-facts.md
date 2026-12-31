@@ -31,5 +31,12 @@ Fact | source | mirror | date read. Read a line again when its source file chang
 - A dead creature does not go offline by distance (it needs health > 0) | `CSE_ALifeCreatureAbstract::can_switch_offline` | xray-monolith-baseline | 2026-12-27
 - Part of a stalker's loot is made at the first use of the body or when an NPC loots it; `death_dropped` is saved then | `death_manager.script:187-191`, `xr_motivator.script:411-413`, `xr_corpse_detection.script:504` | vanilla | 2026-12-27
 
+## The player's hands and keys
+- `game.play_hud_motion` returns the length in ms, 0 when section or motion is missing; `game.hud_motion_allowed()` is false while it plays and while an item is drawn or put away | `player_hud.cpp:2095-2160, 2447` | xray-monolith-baseline | 2026-12-31
+- `on_before_key_press` comes before the engine uses the key and also while input is disabled (third argument true) | `Level_input.cpp:160-197`, `level_input.script:10` | xray-monolith-baseline, vanilla | 2026-12-31
+- `level.get_target_obj()` is the first thing on the camera's ray, whatever the distance: a body 40 m below counts (run 20261231-160500) | `level_script.cpp:2156` | xray-monolith-baseline | 2026-12-31
+- FDDA Redone eats the item at about a third of its animation, `actor_on_item_use` comes then | `liz_fdda_redone_consumables.script:170-185, 312` | installed | 2026-12-31
+- `use1`-`use10_functor` of an item section: called with the object, a text = the menu entry, false = none | `ui_inventory.script` `Name_Custom` | vanilla, UI Rework | 2026-12-31
+
 ## Dialogs
 - Walking away does not end a dialog, and trading starts without ending it: `is_talking()` covers both | `UITalkWnd.cpp:206, 336-350` | xray-monolith-baseline | 2026-12-27

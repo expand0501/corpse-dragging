@@ -1,4 +1,4 @@
--- Corpse Dragging 2.0.3 by Expand - settings.
+-- Corpse Dragging 2.1.0-test1 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -22,6 +22,9 @@ defaults = {
 	sounds = true,         -- the mod's own sounds (cdr_sound)
 	sound_volume = 100,    -- %, on top of the game's own volume
 	burning = true,        -- bodies are burned (cdr_burn); off: as 1.0.0
+	player_burn = true,    -- the player can pour fuel on a body and light it (cdr_player), whatever `burning` says
+	player_burn_mod = 3,   -- held with the use key: 1 Shift, 2 Ctrl, 3 Alt (as ui_mcm.get_mod_key)
+	smoke_ignite = true,   -- the cigarette dropped at the end of the smoking animation lights a soaked body
 	fire_radius = 1.5,     -- m: radius of the fire zone that burns anyone standing in it
 	merge_radius = 3,      -- m: a body this near a fire catches fire from it, nobody lights it
 	max_fires = 4,         -- bodies burning at the same time
@@ -102,6 +105,9 @@ local function load_values()
 		sounds = read("sounds") == true,
 		sound_volume = math.min(100, math.max(10, number("sound_volume"))) / 100,
 		burning = read("burning") == true,
+		player_burn = read("enabled") == true and read("player_burn") == true,
+		player_burn_mod = number("player_burn_mod"),
+		smoke_ignite = read("smoke_ignite") == true,
 		fire_radius = math.min(3, math.max(0.5, number("fire_radius"))),
 		merge_radius = math.min(6, math.max(1, number("merge_radius"))),
 		max_fires = math.min(50, math.max(2, math.floor(number("max_fires") + 0.5))),

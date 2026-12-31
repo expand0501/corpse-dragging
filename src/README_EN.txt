@@ -1,4 +1,4 @@
-Corpse Dragging 2.0.3 by Expand
+Corpse Dragging 2.1.0-test1 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -66,7 +66,17 @@ Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only d
     of those is used.
   - The fire light size, brightness and shadows are in MCM.
 
-Credits: the grave cross model is by facelessez, from "Even More Hideout Furnitures"; used with permission. The flame textures and effects are from Particles Cinematic VFX, used with its author's permission.
+Burning a body yourself (MCM "You can burn bodies yourself", on by default; works also when the NPCs do not burn bodies):
+  - Stand right next to a dead body, look at it and press Alt + use (MCM: Shift, Ctrl or Alt), or choose "Pour on the body"
+    in the item menu of kerosene or a fuel canister. Takes one use of fuel. The use key alone searches the body as always.
+  - Step back a few metres (about 2.5 m with the default fire radius) and press Alt + use again: you throw a match. The body
+    must be in sight, at most 6 m away.
+  - Or smoke instead: look at the soaked body when the cigarette is finished, and the one you drop lights it, no match needed
+    (MCM). If you or somebody else stands too close, there are 15 seconds to step back.
+  - The body stays soaked for 10 minutes of game time; nobody drags or loots it meanwhile. Moving it dries it.
+  - Not for story, task and quest-item bodies, not under a roof. Being hit breaks it off, nothing is used then.
+
+Credits: the grave cross model is by facelessez, from "Even More Hideout Furnitures"; used with permission. The flame textures and effects are from Particles Cinematic VFX, used with its author's permission. The matchbox, the flame and the hand motion of striking a match are from Animated Campfire Ignition 2.1, used with permission.
 
 Install: MO2, any priority.
 Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance for faction bases (50 m by default), camps (50 m) and campfires (30 m), off-pavement drop, drag

@@ -1,0 +1,604 @@
+-- Corpse Dragging by Expand - the player burns a body, first person (2.1.0). Fuel is poured right next to the body, the soaked body is then lit from
+-- some steps away by a match or by the cigarette dropped at the end of a smoke. Started with the modifier (MCM) + use key, or from the fuel's item menu.
+-- Rules and state table: docs\rules.md 19-24. Fire itself: cdr_burn.
+-- Per frame only while a scene runs or a match flies; once a second while a soaked body exists, five times a second while a smoke is waited for (Expand's OK 2026-12-26).
+-- luacheck: globals cdr_bury key_state
+
+local DATA_VERSION = 1
+local FUEL = { "kerosene", "explo_jerrycan_fuel" }
+local MATCHES = { "matches", "box_matches" }
+local USE_REACH = 2.0       -- m from a body: the engine's own use distance; further off the key does what it always did
+local NEAR = 0.7            -- m more than the standing place: pouring starts from here, else a hint to step closer
+local STAND = { boar = 0.55, flesh = 0.55, chimera = 0.55, gigant = 0.85 } -- m from the middle of a body where the player stands to pour
+local STAND_MIN = 0.34
+local LEVEL = 0.8          -- m: the body lies at most this far above or below the player's feet to be poured on
+local LIGHT_MAX = 6         -- m: a match or a cigarette reaches this far
+local SOAKED_S = 600        -- s of game time a body stays soaked
+local MOVED = 1             -- m: a soaked body moved further than this has lost its wet part
+local LOOK_DOWN = math.rad(55)
+local TURN_MS = 700         -- the view goes down to the body and the player takes the last half step
+local READY_MS = 3000       -- hands not free by then: no scene
+local LAND_AHEAD, LAND_UP = 0.32, 0.14 -- m from the player's feet: where the stream lands
+local WET_AFTER = 300       -- ms after the stream's start
+local WET_KEEP = 4000       -- ms the wet patch stays under the first flames
+local SMOKE_MIN, SMOKE_MAX = 1500, 180000 -- ms: when the hands are looked at first, when the wait ends
+local DROP_WAIT = 15000     -- ms a dropped cigarette waits for the player, or somebody else, to step back
+local CAM_ID = 9665
+local BONES = { "bip01_pelvis", "bip01_spine", "bip01_spine1", "bip01_neck" }
+
+-- Spout and the can's axis in the view (right, up, ahead), every 0.2 s from STREAM_ON on (printed by tools\cdr_build_pov.py)
+local SPOUT = {
+	{ -0.043, -0.130, 0.743, 0.923, 0.380, 0.065 }, { -0.055, -0.127, 0.741, 0.945, 0.309, 0.106 }, { -0.038, -0.128, 0.741, 0.963, 0.255, 0.082 },
+	{ -0.014, -0.130, 0.742, 0.975, 0.218, 0.045 }, { -0.009, -0.130, 0.742, 0.977, 0.209, 0.042 }, { -0.025, -0.129, 0.743, 0.966, 0.244, 0.087 },
+	{ -0.049, -0.127, 0.743, 0.941, 0.299, 0.157 }, { -0.071, -0.126, 0.743, 0.911, 0.344, 0.225 }, { -0.083, -0.125, 0.742, 0.897, 0.353, 0.266 },
+	{ -0.078, -0.126, 0.740, 0.913, 0.313, 0.261 }, { -0.064, -0.126, 0.737, 0.943, 0.242, 0.227 }, { -0.047, -0.126, 0.735, 0.969, 0.165, 0.186 },
+	{ -0.038, -0.126, 0.732, 0.980, 0.109, 0.167 }, { -0.046, -0.124, 0.729, 0.977, 0.090, 0.195 }, { -0.072, -0.119, 0.722, 0.962, 0.088, 0.260 },
+	{ -0.096, -0.115, 0.716, 0.942, 0.098, 0.322 }, { -0.098, -0.117, 0.715, 0.933, 0.131, 0.334 }, { -0.066, -0.129, 0.724, 0.944, 0.244, 0.224 },
+}
+local STREAM_ON, STREAM_OFF, FLOW = 1400, 4767, 0.4
+-- The burning match in the view (right, up, ahead), one row per frame (1/30 s) from frame 88 of cdr_hmatch on, until it leaves the hand
+local FLAME = {
+	{ 0.011, -0.052, 0.302 }, { 0.031, -0.031, 0.406 }, { 0.040, -0.031, 0.500 }, { 0.055, -0.059, 0.572 }, { 0.066, -0.069, 0.616 }, { 0.044, -0.089, 0.626 },
+}
+local FLAME_ON = 88 / 0.03 -- ms
+local FLY_SPEED = 5        -- m/s, level
+local GRAVITY = 9.8
+
+-- cdr_burn.on_drop's answers and our own -> message
+local WHY = {
+	["already burning"] = "st_cdr_pl_burning", ["a fire is near, it spreads"] = "st_cdr_pl_spreads", ["under a roof"] = "st_cdr_pl_roof",
+	["the limit of fires is reached"] = "st_cdr_pl_limit",
+}
+
+local soaked  -- saved: body id -> { sec, t = game time (table), x, y, z = the wet patch, bx, bz = the body then }
+local wet     -- body id -> { particles }, not saved
+local out     -- body id -> when the patch of a body that burns now goes
+local scene   -- { kind = "pour" / "match", id, sec, since, ... }
+local flight  -- the match in the air: { id, sec, t0, ms, from, to, fx }
+local smoke   -- { since } while the player smokes, { id, till } once the cigarette is dropped
+local next_check, ticking, framing
+
+local tick, frame -- forward
+
+local function reset_state()
+	soaked, wet, out = {}, {}, {}
+	scene, flight, smoke = nil, nil, nil
+	next_check, ticking, framing = 0, false, false
+end
+reset_state()
+
+local function msg(id)
+	actor_menu.set_msg(1, game.translate_string(id), 4)
+end
+
+local function set_ticking(on)
+	if on == ticking then return end
+	ticking = on
+	if on then RegisterScriptCallback("actor_on_update", tick) else UnregisterScriptCallback("actor_on_update", tick) end
+end
+
+local function set_framing(on)
+	if on == framing then return end
+	framing = on
+	if on then RegisterScriptCallback("actor_on_update", frame) else UnregisterScriptCallback("actor_on_update", frame) end
+end
+
+-- The body with this id while it is still the same one, online.
+local function body_of(id, sec)
+	local o = level.object_by_id(id)
+	if o and o:section() == sec and not o:alive() then return o end
+end
+
+-- The dead body under the crosshair. Never one behind a wall: the engine's ray ends there.
+local function target()
+	local o = level.get_target_obj()
+	if o and (IsStalker(o) or IsMonster(o)) and not o:alive() then return o end
+end
+
+-- The middle of the body nearest to the player, how far away it is on the level, and how far above or below the feet.
+local function near_point(body)
+	local a = db.actor:position()
+	local best, best_d
+	for i = 1, #BONES do
+		local p = cdr_settings.bone_id(body, BONES[i]) and body:bone_position(BONES[i])
+		local d = p and (p.x - a.x) ^ 2 + (p.z - a.z) ^ 2
+		if d and (not best or d < best_d) then best, best_d = p, d end
+	end
+	best = best or body:position()
+	return best, math.sqrt((best.x - a.x) ^ 2 + (best.z - a.z) ^ 2), math.abs(best.y - a.y)
+end
+
+-- Near enough that a match or a cigarette reaches it.
+local function in_throw(body)
+	local _, d, h = near_point(body)
+	return d * d + h * h <= LIGHT_MAX * LIGHT_MAX
+end
+
+-- Near enough for the use key.
+local function in_reach(body)
+	local _, d, h = near_point(body)
+	return d <= USE_REACH and h <= USE_REACH
+end
+
+local function stand_of(body)
+	local t = cdr_settings.body_type(body)
+	return t and STAND[t.key] or STAND_MIN
+end
+
+local function find_item(list)
+	for i = 1, #list do
+		local o = db.actor:object(list[i])
+		if o then return o end
+	end
+end
+
+local function hands_free()
+	return game.hud_motion_allowed() and not game.only_movekeys_allowed() and not IsMoveState("mcClimb") and not db.actor:is_talking()
+		and not db.actor:get_attached_vehicle()
+end
+
+-- What is with this body that nobody may burn it: a message, or nil.
+local function why_not_body(body, roofed)
+	if cdr_bodies.is_quest(body) then return "st_cdr_pl_quest" end
+	if cdr_bury.grave_of(body:id()) or not cdr_bodies.may_burn(body, time_global()) then return "st_cdr_pl_taken" end
+	local ok, why = cdr_burn.on_drop(body, roofed, true)
+	if not ok then return WHY[why] or "st_cdr_pl_quest" end
+end
+
+local function why_not_pour(body)
+	local _, d, h = near_point(body)
+	return why_not_body(body, cdr_bodies.is_roofed(body:level_vertex_id())) or (d > stand_of(body) + NEAR or h > LEVEL) and "st_cdr_pl_closer"
+		or not hands_free() and "st_cdr_pl_hands" or nil
+end
+
+-- For the match and the cigarette. Second value true: only somebody, or the player, stands too near.
+local function why_not_light(body)
+	local why = why_not_body(body, false)
+	if why then return why end
+	if cdr_burn.bystander(body) then return "st_cdr_pl_somebody", true end
+	if cdr_burn.near_player(body) then return "st_cdr_pl_back", true end
+end
+
+-- Soaked bodies -------------------------------------------------------------------------------------------------------
+
+function is_soaked(id)
+	return soaked[id] ~= nil and not out[id]
+end
+
+-- Soaked, or fuel is being poured on it: no NPC touches it (cdr_bodies, cdr_unlit).
+function is_held(id)
+	return soaked[id] ~= nil or scene ~= nil and scene.id == id
+end
+
+local function stop_wet(id)
+	for _, p in ipairs(wet[id] or {}) do p:stop() end
+	wet[id] = nil
+end
+
+local function place_wet(id, x, y, z)
+	wet[id] = {}
+	for _, name in ipairs({ "cdr\\cdr_wet", "cdr\\cdr_wet_gloss" }) do
+		local p = particles_object(name)
+		p:play_at_pos(vector():set(x, y, z))
+		table.insert(wet[id], p)
+	end
+end
+
+local function dry(id, why)
+	cdr_settings.log("player: body %d is no longer soaked: %s", id, why)
+	stop_wet(id)
+	soaked[id], out[id] = nil, nil
+	cdr_bodies.unhold_burning(id)
+end
+
+-- The soaking doesn't end while the player is lighting this body.
+local function in_use(id)
+	return scene ~= nil and scene.id == id or flight ~= nil and flight.id == id or smoke ~= nil and (not smoke.id or smoke.id == id)
+end
+
+local function check_soaked(id, r, now)
+	if out[id] then
+		if now >= out[id] then dry(id, "it burns") end
+		return
+	end
+	local body = level.object_by_id(id)
+	if body and (body:section() ~= r.sec or body:alive()) then return dry(id, "another object") end
+	if cdr_burn.is_burning(id) then
+		out[id] = now + WET_KEEP
+		return
+	end
+	if not cdr_settings.get().player_burn then return dry(id, "switched off") end
+	local age = game.get_game_time():diffSec(utils_data.CTime_from_table(r.t))
+	if (age > SOAKED_S or age < 0) and not in_use(id) then return dry(id, "the time is over") end
+	if not body then return end
+	local p = cdr_burn.fire_point(body)
+	if (p.x - r.bx) ^ 2 + (p.z - r.bz) ^ 2 > MOVED * MOVED then return dry(id, "it was moved") end
+	if not wet[id] then place_wet(id, r.x, r.y, r.z) end -- after a load
+	cdr_bodies.hold_burning(id)
+end
+
+local function soak(body, at)
+	local p = cdr_burn.fire_point(body)
+	soaked[body:id()] = { sec = body:section(), t = utils_data.CTime_to_table(game.get_game_time()), x = at.x, y = at.y, z = at.z, bx = p.x, bz = p.z }
+	cdr_bodies.hold_burning(body:id())
+	set_ticking(true)
+	cdr_settings.log("player: body %d is soaked", body:id())
+end
+
+-- The match or the cigarette has reached the body.
+local function light(body)
+	local why = why_not_light(body)
+	if why then return msg(why) end
+	local n, no = cdr_burn.start(body, get_actor_true_community(), true)
+	cdr_settings.log("player: body %d %s", body:id(), n and "lit, fire " .. n or "not lit: " .. no)
+end
+
+-- The scene -----------------------------------------------------------------------------------------------------------
+
+-- A point of the hands' view (right, up, ahead) in the world. k: 1, or world_scale() for the place an effect of the world must have to be seen there.
+local function view_point(x, y, z, k)
+	local d = device()
+	local r, u, f, o = d.cam_right, d.cam_top, d.cam_dir, d.cam_pos
+	x, y = x * k, y * k
+	return vector():set(o.x + r.x * x + u.x * y + f.x * z, o.y + r.y * x + u.y * y + f.y * z, o.z + r.z * x + u.z * y + f.z * z)
+end
+
+-- The hands are drawn with a narrower view than the world.
+local function world_scale()
+	local con = get_console()
+	return math.tan(math.rad(con:get_float("fov") / 2)) / math.tan(math.rad(con:get_float("hud_fov") * 83 / 2))
+end
+
+-- The row of a table at place n (1 = the first), between two rows.
+local function row_at(list, n)
+	local i = math.min(math.floor(n), #list)
+	local a, b, k, v = list[i], list[i + 1] or list[i], n - i, {}
+	for c = 1, #a do v[c] = a[c] + (b[c] - a[c]) * k end
+	return v
+end
+
+-- The one way out of a scene. cut: broken off, what is not done yet does not happen.
+local function finish(cut)
+	local s = scene
+	if not s then return end
+	scene = nil
+	if s.stream then s.stream:stop_deffered() end
+	if s.flame then s.flame:stop() end
+	if cut then
+		if s.snd then s.snd:stop() end
+		if s.t0 then
+			game.stop_hud_motion()
+			level.remove_cam_effector(CAM_ID)
+		end
+		if not soaked[s.id] then stop_wet(s.id) end
+		cdr_settings.log("player: %s broken off: %s", s.kind, cut)
+	end
+	level.enable_input()
+	db.actor:restore_weapon()
+	local det = s.det and db.actor:item_in_slot(9)
+	if det and det:id() == s.det then det:switch_state(1) end
+	if not flight then set_framing(false) end
+end
+
+local function begin(kind, body, item)
+	local det = db.actor:active_detector()
+	scene = { kind = kind, id = body:id(), sec = body:section(), item = item:id(), item_sec = item:section(), since = time_global(), det = det and det:id() }
+	if kind == "pour" then
+		-- the last half step, and the view down at the body
+		local p, d = near_point(body)
+		local a, v = db.actor:position(), device().cam_dir
+		local dx, dz = p.x - a.x, p.z - a.z
+		if d < 0.05 then dx, dz = v.x, v.z end
+		local len = math.max(math.sqrt(dx * dx + dz * dz), 0.01)
+		dx, dz = dx / len, dz / len
+		local step = math.max(d - stand_of(body), 0)
+		local to = vector():set(a.x + dx * step, a.y, a.z + dz * step)
+		local here, there = db.actor:level_vertex_id(), level.vertex_id(to)
+		if there < 4294967295 then
+			local dy = level.vertex_position(there).y - level.vertex_position(here).y
+			if math.abs(dy) < 0.5 then to.y = to.y + dy end
+		end
+		scene.from, scene.to, scene.v0 = vector():set(a), to, vector():set(v)
+		scene.v1 = vector():set(dx * math.cos(LOOK_DOWN), -math.sin(LOOK_DOWN), dz * math.cos(LOOK_DOWN))
+	end
+	level.disable_input()
+	db.actor:hide_weapon()
+	if det then det:switch_state(2) end
+	set_framing(true)
+	cdr_settings.log("player: %s, body %d", kind, scene.id)
+end
+
+local function turn_step(s, now)
+	if not s.from or s.turned then return end
+	local k = math.min((now - s.since) / TURN_MS, 1)
+	s.turned = k == 1
+	k = k * k * (3 - 2 * k)
+	local a, b, v, w = s.from, s.to, s.v0, s.v1
+	-- true, false: without the engine's collision correction, which moves the player up to 0.7 m off the body
+	db.actor:set_actor_position(vector():set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k), true, false)
+	local d = vector():set(v.x + (w.x - v.x) * k, v.y + (w.y - v.y) * k, v.z + (w.z - v.z) * k):normalize()
+	db.actor:set_actor_direction(-d:getH(), -d:getP())
+end
+
+-- One use of the item the scene began with, or of another one of its kind.
+local function use_up(s, list)
+	local o = level.object_by_id(s.item)
+	if not (o and o:section() == s.item_sec and o:parent() and o:parent():id() == 0) then o = find_item(list) end
+	if not o then return false end
+	utils_item.discharge(o)
+	return true
+end
+
+local function landing()
+	local a, d = db.actor:position(), device().cam_dir
+	local len = math.max(math.sqrt(d.x * d.x + d.z * d.z), 0.01)
+	return vector():set(a.x + d.x / len * LAND_AHEAD, a.y + LAND_UP, a.z + d.z / len * LAND_AHEAD)
+end
+
+local function pour_done(s, body)
+	if not use_up(s, FUEL) then return finish("no fuel") end
+	if not s.land then
+		s.land = landing()
+		place_wet(s.id, s.land.x, s.land.y, s.land.z)
+	end
+	soak(body, s.land)
+end
+
+local function pour_step(s, body, t)
+	if t < STREAM_ON or s.done then return end
+	if t >= STREAM_OFF then
+		s.done = true
+		if s.stream then s.stream:stop_deffered() end
+		s.stream = nil
+		return pour_done(s, body)
+	end
+	local v, d = row_at(SPOUT, (t - STREAM_ON) / 200 + 1), device()
+	local r, u, f = d.cam_right, d.cam_top, d.cam_dir
+	local pos = view_point(v[1], v[2], v[3], 1)
+	-- out of the spout along the can, never upwards; then it falls
+	local vel = vector():set(r.x * v[4] + u.x * v[5] + f.x * v[6], math.min(0, r.y * v[4] + u.y * v[5] + f.y * v[6]), r.z * v[4] + u.z * v[5] + f.z * v[6]):normalize():mul(FLOW)
+	if not s.stream then
+		s.stream = particles_object("cdr\\cdr_pour_hand")
+		s.stream:play_at_pos(pos)
+		s.stream:set_hud_mode(true)
+		s.snd = cdr_sound.begin(db.actor, "fuel", pos)
+	end
+	if not s.land and t > STREAM_ON + WET_AFTER then
+		s.land = landing()
+		stop_wet(s.id)
+		place_wet(s.id, s.land.x, s.land.y, s.land.z)
+	end
+	s.stream:move_to(pos, vel)
+end
+
+-- The match leaves the hand: from here on it is an effect of the world.
+local function throw(s, body)
+	if not use_up(s, MATCHES) then return finish("no match") end
+	local last = FLAME[#FLAME]
+	local from, to = view_point(last[1], last[2], last[3], world_scale()), vector():set(cdr_burn.fire_point(body))
+	local d = math.sqrt((to.x - from.x) ^ 2 + (to.z - from.z) ^ 2)
+	flight = { id = s.id, sec = s.sec, t0 = time_global(), ms = math.max(d / FLY_SPEED * 1000, 100), from = from, to = to, fx = particles_object("cdr\\cdr_match_hand") }
+	flight.fx:play_at_pos(from)
+end
+
+local function match_step(s, body, t)
+	if t < FLAME_ON or s.done then return end
+	local n = (t - FLAME_ON) * 0.03 + 1
+	if n >= #FLAME then
+		s.done = true
+		if s.flame then s.flame:stop() end
+		s.flame = nil
+		return throw(s, body)
+	end
+	local v = row_at(FLAME, n)
+	local pos = view_point(v[1], v[2], v[3], 1)
+	if not s.flame then
+		s.flame = particles_object("cdr\\cdr_match_hand")
+		s.flame:play_at_pos(pos)
+		s.flame:set_hud_mode(true)
+	end
+	s.flame:move_to(pos, vector():set(0, 0, 0))
+end
+
+-- Turned and the hands empty: the motion starts. A motion that is missing (length 0): what it stands for just happens.
+local function start_motion(s, body)
+	if s.kind == "pour" then
+		s.ms = game.play_hud_motion(2, "cdr_hud_can", "anm_pour", false, 1)
+	else
+		s.ms = game.play_hud_motion(2, "cdr_hud_match", "anm_match", false, 1)
+		level.add_cam_effector("camera_effects\\cdr\\cdr_match.anm", CAM_ID, false, "")
+		s.snd = cdr_sound.own("cdr\\cdr_match_hand")
+	end
+	s.t0 = time_global()
+	if s.ms > 0 then return end
+	cdr_settings.warn("player: no motion for %s", s.kind)
+	s.done = true
+	if s.kind == "pour" then pour_done(s, body) else throw(s, body) end
+end
+
+local function scene_step(s, now)
+	local body = body_of(s.id, s.sec)
+	if not body then return finish("the body is gone") end
+	turn_step(s, now)
+	if not s.t0 then
+		if (s.turned or not s.from) and not db.actor:active_item() and not db.actor:active_detector() and hands_free() then return start_motion(s, body) end
+		if now - s.since > READY_MS then finish("the hands are not free") msg("st_cdr_pl_hands") end
+		return
+	end
+	local t = now - s.t0
+	if s.kind == "pour" then pour_step(s, body, t) else match_step(s, body, t) end
+	if scene and t >= s.ms then finish() end
+end
+
+local function flight_step(f, now)
+	local k = math.min((now - f.t0) / f.ms, 1)
+	if k < 1 then
+		local a, b, s = f.from, f.to, f.ms / 1000
+		local up = 0.5 * GRAVITY * s * s * k * (1 - k) -- a throw: above the straight line
+		f.fx:move_to(vector():set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k + up, a.z + (b.z - a.z) * k), vector():set(0, 0, 0))
+		return
+	end
+	f.fx:stop()
+	flight = nil
+	if not scene then set_framing(false) end
+	local body = is_soaked(f.id) and body_of(f.id, f.sec)
+	if body then light(body) end
+end
+
+frame = function()
+	local now = time_global()
+	if flight then flight_step(flight, now) end
+	if scene then scene_step(scene, now) end
+end
+
+-- Smoking -------------------------------------------------------------------------------------------------------------
+
+local function is_smoke(sec)
+	return (SYS_GetParam(0, sec, "use_sound", "") or ""):find("inv_smoke", 1, true) ~= nil or SYS_GetParam(0, sec, "required_tool", "") == "box_matches"
+end
+
+-- FDDA Redone eats the cigarette long before its animation ends: the drop is when the hands are free again.
+local function smoke_step(now)
+	if smoke.id then
+		local r = is_soaked(smoke.id) and soaked[smoke.id]
+		local body = r and body_of(smoke.id, r.sec)
+		if body and now < smoke.till and select(2, why_not_light(body)) then return end
+		smoke = nil
+		if body then light(body) end
+		return
+	end
+	if now - smoke.since < SMOKE_MIN or not actor_effects.allow_animation() and now - smoke.since < SMOKE_MAX then return end
+	smoke = nil
+	local body = target()
+	if not (body and is_soaked(body:id()) and in_throw(body)) then return end
+	smoke = { id = body:id(), till = now + DROP_WAIT }
+	local why, wait = why_not_light(body)
+	if wait then msg(why) end
+end
+
+tick = function()
+	local now = time_global()
+	if now < next_check then return end
+	next_check = now + (smoke and 200 or 1000)
+	if smoke then smoke_step(now) end
+	for id, r in pairs(soaked) do check_soaked(id, r, now) end
+	if not next(soaked) then
+		smoke = nil
+		set_ticking(false)
+	end
+end
+
+local function on_item_use(obj, sec)
+	if not next(soaked) or not cdr_settings.get().smoke_ignite then return end
+	if is_smoke(sec or obj:section()) then smoke, next_check = { since = time_global() }, 0 end
+end
+
+-- Start ---------------------------------------------------------------------------------------------------------------
+
+local function pour(body, fuel)
+	local why = why_not_pour(body) or not fuel and "st_cdr_pl_no_fuel"
+	if why then return msg(why) end
+	begin("pour", body, fuel)
+end
+
+local function strike(body)
+	local match = find_item(MATCHES)
+	local why = why_not_light(body) or not match and "st_cdr_pl_no_match" or not hands_free() and "st_cdr_pl_hands"
+	if why then return msg(why) end
+	begin("match", body, match)
+end
+
+local MOD_KEYS = { { "DIK_LSHIFT", "DIK_RSHIFT" }, { "DIK_LCONTROL", "DIK_RCONTROL" }, { "DIK_LMENU", "DIK_RMENU" } }
+local function mod_held()
+	for _, key in ipairs(MOD_KEYS[cdr_settings.get().player_burn_mod] or MOD_KEYS[3]) do
+		local on = key_state(DIK_keys[key])
+		if on and on ~= 0 then return true end
+	end
+	return false
+end
+
+-- Blocks the use key only for a body that is poured on or lit now, or when the player is told why not.
+local function on_key(_, bind, dis, flags)
+	if bind ~= key_bindings.kUSE or dis or scene or flight or not cdr_settings.get().player_burn then return end
+	if not mod_held() or not db.actor:alive() or not actor_menu.is_hud_free() then return end
+	local body = target()
+	if not body then return end
+	if is_soaked(body:id()) then
+		if not in_throw(body) then return end
+		flags.ret_value = false
+		strike(body)
+	elseif in_reach(body) then
+		flags.ret_value = false
+		pour(body, find_item(FUEL))
+	end
+end
+
+-- Item menu of the fuel (configs\mod_system_cdr_hud.ltx): the entry shows only over a body in reach.
+function menu_pour()
+	local body = cdr_settings.get().player_burn and not scene and target()
+	if body and not soaked[body:id()] and not cdr_burn.is_burning(body:id()) and in_reach(body) then
+		return game.translate_string("st_cdr_pl_menu")
+	end
+	return false
+end
+
+function pour_from_menu(fuel)
+	local body = menu_pour() and target()
+	if not body then return end
+	hide_hud_inventory()
+	pour(body, fuel)
+end
+
+-- Ends ----------------------------------------------------------------------------------------------------------------
+
+local function on_hit(shit)
+	if scene and shit.power > 0 and shit.type ~= hit.radiation then finish("hit") end
+end
+
+local function on_death()
+	finish("death")
+end
+
+local function on_net_destroy()
+	finish("the level ends")
+	if flight then flight.fx:stop() end
+	for id in pairs(wet) do stop_wet(id) end
+	set_framing(false)
+	set_ticking(false)
+end
+
+local function on_unregister(se_obj)
+	local id = se_obj and se_obj.id
+	if id and soaked[id] then dry(id, "it is gone") end
+end
+
+local function on_first_update()
+	set_ticking(next(soaked) ~= nil)
+end
+
+local function save_state(m_data)
+	local bodies = {}
+	for id, r in pairs(soaked) do
+		if not out[id] then bodies[id] = r end
+	end
+	m_data.cdr_player = next(bodies) and { v = DATA_VERSION, bodies = bodies } or nil
+end
+
+local function load_state(m_data)
+	reset_state()
+	local d = m_data.cdr_player
+	m_data.cdr_player = nil
+	if type(d) == "table" and d.v == DATA_VERSION then soaked = d.bodies end
+end
+
+function on_game_start()
+	RegisterScriptCallback("on_before_key_press", on_key)
+	RegisterScriptCallback("actor_on_item_use", on_item_use)
+	RegisterScriptCallback("actor_on_before_hit", on_hit)
+	RegisterScriptCallback("actor_on_before_death", on_death)
+	RegisterScriptCallback("actor_on_net_destroy", on_net_destroy)
+	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
+	RegisterScriptCallback("actor_on_first_update", on_first_update)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+end

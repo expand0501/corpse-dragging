@@ -1,10 +1,11 @@
-"""Corpse Dragging: first-person pour motion of the player (plan: docs\\notes.md, "Player burns a body, first person"). LOOK TEST: preview only, no export yet.
+"""Corpse Dragging: first-person pour motion of the player (plan: docs\\notes.md, "Player burns a body, first person"). Preview and the
+motion file meshes\\anomaly_weapons\\hud_hands_animation\\cdr_hud_hands.omf (motion cdr_hud_pour).
 
-Hands: vanilla wpn_hand_01 (every hand model has the same bones). Can: vanilla dynamics\\balon\\kanistra.
+Hands: vanilla wpn_hand_01 (every hand model has the same bones). Can: cdr_hud_can.ogf (cdr_build_can.py, run it first).
 Poses are given in the player's level frame: eye = origin, +Y = ahead, +X = right, +Z = up, metres; the view looks PITCH degrees down.
 The right fist is rigid on the middle bar of the handle, the left palm on the side of the can that turns to the ground.
 
-Run:  blender.exe --background --python cdr_build_pov.py -- [sheet] [clip] [out=<folder>]
+Run:  blender.exe --background --python cdr_build_pov.py -- [sheet] [clip] [export] [out=<folder>]
 """
 import math, os, sys
 import bpy
@@ -28,11 +29,12 @@ HUD_FOV = 0.58                          # hud_fov of the preview; the engine mul
 WORLD_FOV = 55
 CAN_SCALE = 0.58                        # 0.35 m tall: a 10 litre can; the full 20 litre one hides the body
 BAR = Vector((0.0, 0.03, 0.585))        # can's own axes (x across, -y spout side, z up), unscaled: middle of the middle bar
-SPOUT = Vector((0.04, -0.185, 0.535))
+SPOUT = Vector((0.039, -0.176, 0.518))  # the lip the fuel runs over (cdr_build_can.py prints it)
 LEFT_AT = Vector((0.0, -0.165, 0.030))  # left palm: cups the lower edge of the bottom
 LEFT_N = Vector((0, 0.75, 0.66))         # into the can there
 PALM_L = (0.085, 0.030)                 # m, left hand: wrist to palm centre, palm centre to skin
-SHOULDER = {"r": Vector((0.21, -0.05, -0.35)), "l": Vector((-0.21, -0.01, -0.29))}
+ELBOW_R = Vector((0.75, -0.5, -0.35))    # right elbow out to the side: the falling fuel stays in sight between can and arm
+SHOULDER = {"r": Vector((0.24, -0.05, -0.33)), "l": Vector((-0.21, -0.01, -0.29))}
 
 # frame, grip point, tilt (0 = upright, 90 = lying, spout down), yaw of the pour (+ = right), roll, both shoulders moved (ahead, up)
 KEYS = [
@@ -49,7 +51,13 @@ KEYS = [
     (180, (0.06, 0.14, -0.96),  56, 66, 0, (-0.10, -0.46)),
 ]
 STREAM_ON, STREAM_OFF = 42, 143
+LOOK = 55                               # preview only: how far the player really looks down, standing right at the body. The hands hang on
+                                        # the view, so they stay as built for PITCH; ground, body and falling fuel follow LOOK
+BODY_AT = (0.88, 0.46)                  # preview only: the body, right and ahead of the player
+FLOW = 0.40                             # m/s: the fuel only runs over the lip, then it falls (Expand 2026-12-31: almost straight down)
 LAST = KEYS[-1][0]
+MESHES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "gamedata", "meshes")
+CAN = os.path.join(MESHES, "dynamics", "cdr", "cdr_hud_can.ogf")
 
 bpy.ops.wm.read_homefile(use_empty=True)
 bpy.context.preferences.addons["io_scene_xray"].preferences.custom_owner_name = "Expand"
@@ -202,7 +210,7 @@ def pose(f, turn_r=None, turn_l=None):
     out = {}
     q = right_hand(rc, TURN_R if turn_r is None else turn_r)
     bar = o + rc @ BAR * CAN_SCALE
-    out["r"] = arm_to("r", VIEW @ (SHOULDER["r"] + ahead), VIEW @ (bar - q @ GRIP_C), VIEW @ q, VIEW @ Vector((0.35, -0.7, -0.7)))
+    out["r"] = arm_to("r", VIEW @ (SHOULDER["r"] + ahead), VIEW @ (bar - q @ GRIP_C), VIEW @ q, VIEW @ ELBOW_R)
     q = left_hand(rc, SPREAD_L if turn_l is None else turn_l)
     at = o + rc @ LEFT_AT * CAN_SCALE
     w = at - q @ (HAND_L * PALM_L[0] + PALM_DIR_L * PALM_L[1])
@@ -316,6 +324,62 @@ print("WORST miss %.3f" % max(max(r["r"][0], r["l"][0]) for _, r in rows))
 jumps = [(math.degrees(POSES[f][n].to_quaternion().rotation_difference(POSES[f - 1][n].to_quaternion()).angle), n, f) for f in range(1, LAST + 1) for n in POSES[0]]
 print("WORST turn in one frame: %s" % ", ".join("%.0f deg %s frame %d" % j for j in sorted(jumps, key=lambda j: -min(j[0], 360 - j[0]))[:4]))
 
+if "export" in ARGS:
+    # the can hangs on the bone lead_gun: in the game its place is the can's own place (bone axes of the add-on: MATRIX_BONE), item_position = 0
+    from io_scene_xray.formats.motions.const import MATRIX_BONE
+    act = bpy.data.actions["knife_draw"].copy(); act.name = "cdr_hud_pour"       # flags and bone part of a hands motion that stops at its end
+    act.xray.speed = 1.0
+    for s in act.slots: s.name_display = "xray"
+    arm.animation_data.action = act; arm.animation_data.action_slot = act.slots[0]
+    scn.frame_set(0)
+    old = {b.name: b.rotation_euler.copy() for b in P}
+    arm.animation_data.action = None      # else the base motion comes back on frame 0
+    rows_e = {}
+    for f in range(LAST + 1):
+        for n, m in POSES[f].items(): P[n].matrix_basis = m
+        rc, o = can_pose(f); m = (VIEW @ rc).to_4x4(); m.translation = VIEW @ o
+        update(); P["lead_gun"].matrix = m @ MATRIX_BONE; update()
+        rows_e[f] = {b.name: (b.matrix_basis.to_euler(b.rotation_mode, old[b.name]), b.matrix_basis.to_translation()) for b in P}
+        old = {n: e for n, (e, _) in rows_e[f].items()}
+    arm.animation_data.action = act; arm.animation_data.action_slot = act.slots[0]
+    if hasattr(act, "fcurves"): curves = act.fcurves
+    else: curves = act.layers[0].strips[0].channelbag(act.slots[0]).fcurves
+    for c in list(curves): curves.remove(c)
+    for f, row in rows_e.items():
+        for n, (e, l) in row.items():
+            P[n].rotation_euler, P[n].location = e, l
+            P[n].keyframe_insert("rotation_euler", frame=f); P[n].keyframe_insert("location", frame=f)
+    mc = arm.xray.motions_collection
+    for i in reversed(range(len(mc))): mc.remove(i)
+    mc.add().name = act.name
+    OMF = os.path.join(MESHES, "anomaly_weapons", "hud_hands_animation"); os.makedirs(OMF, exist_ok=True)
+    arm.select_set(True); bpy.context.view_layer.objects.active = arm
+    bpy.ops.xray_export.omf_file(filepath=os.path.join(OMF, "cdr_hud_hands.omf"), processed=True, fmt_ver="cscop", high_quality=True)
+    # read back: the file must give the same poses
+    bpy.ops.xray_import.omf(directory=OMF + os.sep, files=[{"name": "cdr_hud_hands.omf"}], import_motions=True, import_bone_parts=False)
+    back = [a for a in bpy.data.actions if a.name.startswith("cdr_hud_pour") and a != act][0]
+    arm.animation_data.action = back; arm.animation_data.action_slot = back.slots[0]
+    far = {}
+    for f in range(0, LAST + 1, 6):
+        scn.frame_set(f); update()
+        got = {b.name: b.matrix.copy() for b in P if b.name != "lead_gun"}; gun = P["lead_gun"].matrix.copy()
+        rc, o = can_pose(f); far["lead_gun", f] = (gun.translation - VIEW @ o).length
+        arm.animation_data.action = None
+        for n, m in POSES[f].items(): P[n].matrix_basis = m
+        update()
+        for n in got: far[n, f] = (got[n].translation - P[n].matrix.translation).length
+        arm.animation_data.action = back; arm.animation_data.action_slot = back.slots[0]
+    arm.animation_data.action = None
+    print("EXPORT cdr_hud_hands.omf %d bytes, range %s, largest differences after reading it back: %s" % (os.path.getsize(os.path.join(OMF, "cdr_hud_hands.omf")), tuple(act.frame_range),
+          ", ".join("%s frame %d %.4f m" % (*k, v) for k, v in sorted(far.items(), key=lambda x: -x[1])[:8])))
+
+    # for the script: spout and the can's long axis in the view (right, up, ahead), one row every 0.2 s from STREAM_ON
+    rows = []
+    for f in range(STREAM_ON, STREAM_OFF + 6, 6):
+        rc, o = can_pose(min(f, STREAM_OFF)); a, d = VIEW @ (o + rc @ SPOUT * CAN_SCALE), VIEW @ rc @ Vector((0, 0, 1))
+        rows.append("{ %.3f, %.3f, %.3f, %.3f, %.3f, %.3f }" % (a.x, a.z, a.y, d.x, d.z, d.y))
+    print("SPOUT " + ", ".join(rows))
+
 # --- preview scene: everything in the view frame ---------------------------------------------------------------------------
 def textured(name, path, dds, shift=None):
     objs = []
@@ -343,25 +407,26 @@ def material(name, tex=None, color=(0.3, 0.3, 0.3, 1), rough=0.75):
 
 
 skin.data.materials[0] = material("skin", os.path.join(U, "textures", "act", "act_arm_1.dds"), rough=0.8)
-can = textured("can", os.path.join(U, "meshes", "dynamics", "balon", "kanistra.ogf"), None)[0]
+can = textured("can", CAN, None)[0]
 V4 = VIEW.to_4x4()
+W4 = Matrix.Rotation(D(LOOK), 4, "X")     # the world as the player sees it
 ground = bpy.data.meshes.new("g"); ground.from_pydata([(-9, -9, 0), (9, -9, 0), (9, 9, 0), (-9, 9, 0)], [], [(0, 1, 2, 3)])
-go = bpy.data.objects.new("g", ground); scn.collection.objects.link(go); go.matrix_world = V4 @ Matrix.Translation((0, 0, -EYE))
+go = bpy.data.objects.new("g", ground); scn.collection.objects.link(go); go.matrix_world = W4 @ Matrix.Translation((0, 0, -EYE))
 gm = material("g", None, rough=1); ground.materials.append(gm)
 nz = gm.node_tree.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 9; nz.inputs["Detail"].default_value = 12
 ramp = gm.node_tree.nodes.new("ShaderNodeValToRGB"); ramp.color_ramp.elements[0].color = (0.05, 0.045, 0.03, 1); ramp.color_ramp.elements[1].color = (0.2, 0.17, 0.11, 1)
 gm.node_tree.links.new(nz.outputs[0], ramp.inputs[0]); gm.node_tree.links.new(ramp.outputs[0], gm.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
 BODY = os.path.join(EXT, "unpacked", "meshes", "actors", "stalker_bandit", "stalker_bandit1a.ogf")
-lie = V4 @ Matrix.Translation((0.95, 1.50, -EYE + 0.13)) @ Matrix.Rotation(D(-90), 4, "Z") @ Matrix.Rotation(D(-90), 4, "X") @ Matrix.Rotation(D(180), 4, "Y")
+lie = W4 @ Matrix.Translation((*BODY_AT, -EYE + 0.13)) @ Matrix.Rotation(D(-90), 4, "Z") @ Matrix.Rotation(D(-90), 4, "X") @ Matrix.Rotation(D(180), 4, "Y")
 body = []
 if os.path.isfile(BODY):
     body = textured("body", BODY, None)
     for o in body: o.matrix_world = lie
 stream_mat = material("fuel", None, (0.55, 0.42, 0.12, 1), 0.15)
 cu = bpy.data.curves.new("s", "CURVE"); cu.dimensions = "3D"; cu.bevel_depth = 0.0065; cu.materials.append(stream_mat)
-stream = bpy.data.objects.new("s", cu); scn.collection.objects.link(stream); stream.matrix_world = V4
+stream = bpy.data.objects.new("s", cu); scn.collection.objects.link(stream); stream.matrix_world = W4
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sun.data.energy = 4.5; sun.data.angle = 0.15
-sun.matrix_world = V4 @ Matrix.Rotation(D(38), 4, "X") @ Matrix.Rotation(D(-28), 4, "Y"); scn.collection.objects.link(sun)
+sun.matrix_world = W4 @ Matrix.Rotation(D(38), 4, "X") @ Matrix.Rotation(D(-28), 4, "Y"); scn.collection.objects.link(sun)
 w = bpy.data.worlds.new("w"); scn.world = w; w.use_nodes = True
 w.node_tree.nodes["Background"].inputs[0].default_value = (0.5, 0.56, 0.62, 1); w.node_tree.nodes["Background"].inputs[1].default_value = 1.5
 
@@ -380,20 +445,31 @@ def look(o, at, frm):
     o.location = VIEW @ Vector(frm); o.rotation_euler = (VIEW @ (Vector(frm) - Vector(at))).to_track_quat("Z", "Y").to_euler()
 
 
+def lip(f):
+    """Spout and speed of the fuel there, in the world's frame."""
+    rc, o = can_pose(f); turn = W4.to_3x3().transposed() @ VIEW
+    d = turn @ rc @ Vector((0, 0, 1)); d.z = min(d.z, 0)
+    return turn @ (o + rc @ SPOUT * CAN_SCALE), d.normalized() * FLOW * (1 + 0.15 * math.sin(f * 0.9))
+
+
 def show(f):
     for n, m in POSES[f].items(): P[n].matrix_basis = m
     rc, o = can_pose(f)
-    m = (rc * CAN_SCALE).to_4x4(); m.translation = o
+    m = rc.to_4x4(); m.translation = o   # the model is already scaled
     can.matrix_world = V4 @ m
     cu.splines.clear()
-    if STREAM_ON <= f <= STREAM_OFF:
-        p0 = o + rc @ SPOUT * CAN_SCALE
-        to = Vector((p0.x + 0.10, 1.45, -EYE + 0.22)) - p0      # aimed at the body, as cdr_fuel does for an NPC
-        fall = math.sqrt(-to.z / 4.9); v = Vector((to.x, to.y, 0)) / fall
-        t0 = max(0.0, (f - STREAM_OFF + 8) / 30) * 1.2
-        pts = [p0 + v * t + Vector((0, 0, -4.9 * t * t)) for t in np.linspace(t0, min(fall, (f - STREAM_ON + 1) / 30), 14)]
-        sp = cu.splines.new("POLY"); sp.points.add(len(pts) - 1)
-        for a, b in zip(sp.points, pts): a.co = (*b, 1); a.radius = 1.0
+    # every drop leaves the lip slowly, the way the can points at that moment, and falls freely from there
+    drops = []
+    for age in np.linspace(0, 0.6, 37):
+        left = f - age * 30
+        if not STREAM_ON <= left <= STREAM_OFF: continue
+        p0, v = lip(left)
+        at = p0 + v * age + Vector((0, 0, -4.9 * age * age))
+        if at.z < -EYE + 0.24: break                             # the body's top
+        drops.append((at, max(0.45, 1.25 / (1 + 9.8 * age / FLOW) ** 0.25)))
+    if len(drops) > 1:
+        sp = cu.splines.new("POLY"); sp.points.add(len(drops) - 1)
+        for a, (b, w) in zip(sp.points, drops): a.co = (*b, 1); a.radius = w
     update()
 
 
@@ -422,10 +498,18 @@ if "sheet" in ARGS:
         show(f)
         look(side, (0.05, 0.4, -0.42), (0.75, 0.85, 0.05)); render(os.path.join(OUT, "side_%03d_a.jpg" % f), side, 800, 450)
         look(side, (-0.12, 0.4, -0.47), (-0.55, 0.9, -0.75)); render(os.path.join(OUT, "side_%03d_b.jpg" % f), side, 800, 450)
+    for f in (64, 90):                   # the whole fall, from the player's right and from the front
+        show(f)
+        for tag, frm in (("fall_a", (2.6, 0.2, -0.5)), ("fall_b", (0.7, 2.9, -0.6))):
+            side.location = W4 @ Vector(frm); side.rotation_euler = (W4.to_3x3() @ (Vector(frm) - Vector((0.2, 0.3, -0.9))).to_track_quat("Z", "Y").to_matrix()).to_euler()
+            render(os.path.join(OUT, "side_%03d_%s.jpg" % (f, tag)), side, 800, 450)
     low = camera("low", 0.45 * 83)       # the engine's default hud_fov
     for f in (30, 64, 90):
         show(f); render(os.path.join(OUT, "fov45_%03d.jpg" % f), low, 800, 450)
 if "clip" in ARGS:
     for f in range(0, LAST + 1, 2):
         show(f); render(os.path.join(OUT, "clip_%03d.jpg" % f), cam, 960, 540)
+for f in (STREAM_ON, 64, 90, 116, 136):
+    p0, v = lip(f); t = math.sqrt((p0.z + EYE - 0.24) / 4.9)
+    print("FALL %d: lip %.2f right %.2f ahead, falls %.2f m, lands %.2f m sideways" % (f, p0.x, p0.y, p0.z + EYE - 0.24, (v * t).to_2d().length))
 print("DONE")

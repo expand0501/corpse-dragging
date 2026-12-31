@@ -2230,3 +2230,11 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Rare, cause unknown: 15 s stand at the first drag.
 - Full text of the items above: `docs\history.md`, "Moved from CLAUDE.md (2026-12-22)" and "(2026-12-24)".
 - Untested by hand: real camp (`props.base`), paved camp, combat interruption, use-key dialog with a dragger, models without `stalker_animation.omf`, `ROAD_WORDS`.
+
+## 2.1.0-test1: the player burns a body (2026-12-31)
+
+- Scenario `player_burn` (suite `cdr2`, profile `Claude Test`, Quark, open games). Runs 20261231-160500 and -160940 FAIL at the cigarette only: a villager looting the body stood in the fire's reach, the refusal was right. Changed: the dropped cigarette now waits 15 s for anybody to leave, not only for the player. In the test the villagers are moved away.
+- The first run put the player some 40 m up in the air (test fault: no AI point) and pouring still worked from there: the distance now counts height too (offline test).
+- Run 20261231-161319 PASS, 17 checks: hint too far, pour by Alt + use, one use of kerosene, hint too near, match, menu, cigarette 10.6 s after the start (FDDA Redone, short animation). Pictures: one flame, no trail, flies on to the body; the unlit match itself drops near the feet for a moment.
+- Review (`gamma-reviewer`): no fault in the mod, two weak checks in the scenario, fixed before the run.
+- Not played: normal launch, real key presses, hit during a scene, save and load while soaked, the long smoke, mutants, night, other outfits, other profiles.
