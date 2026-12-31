@@ -545,3 +545,10 @@ Open, for the brief:
 - Changing a file of FDDA Redone or Asnen's animations: the authors' permission and credit, as for Animated Campfire Ignition; a replaced file also conflicts with those mods. An own motion for the throw, played after or in place of the end of theirs, avoids both.
 - The ember effect: keep it as the glowing tip of the flying cigarette (my recommendation; the match does the same since test4) or drop it?
 - Without FDDA Redone there is no cigarette in the hand: the ember alone, as now?
+
+**Started 2026-12-31 (preview only, nothing in `src`).** Expand: the new throw only next to a soaked body, other smokes keep the side flick.
+- Way: at 0.55 s before the end of FDDA Redone's motion, if a soaked body is the target and in reach, `game.play_hud_motion(0, ...)` with an own section: its `item_visual` replaces FDDA Redone's cigarette, so nothing of that mod is patched. No body: nothing is played, its side flick stays. `lam2.get_current_action().duration` must grow by what our motion lasts longer (about 0.2 s), else the weapon comes up too early (planned, not tried).
+- Hand: frames 82-103 of our match throw (`cdr_hmatch`, permission given), so no part of Asnen's motion is copied. Needs a cut `.omf` with accrue and falloff 8 (about 0.125 s from pose to pose).
+- Cigarette: own model with bones `link` + `cig` (the engine pins the root), leaves the fingers at frame 88, lands at 103, for a body 3.2 m away, hands view 0.45.
+- Tools: `tools\cdr_build_cig.py -- clip` + `cdr_cig_preview.py`; clip from `external\out\pov\cig_clip.py` (`reports\cdr_cig_throw_preview.mp4`). `export` is not written yet.
+- Left: Expand's yes to the preview, export (omf, ogf, small texture), section in `mod_system_cdr_hud.ltx`, `cdr_player` (`smoke_step`, `BUTT` = 0.017, -0.055, 0.340 at hands view 0.45 with `world_scale()`, ember starts 0.2 s after the throw), offline tests, review, one game launch (ask).
