@@ -2275,3 +2275,12 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 ## Review of the player's burning, after 2.1.0-test6 (2026-12-31)
 
 - 4 findings fixed in code, report `docs\reviews\2026-12-31-player-burning-review.md`; offline tests red before, green after. `gamma-reviewer` on the fixes: one low finding (a hit did not call off a pouring chosen in the menu), fixed with a test. No game run, no build.
+
+## 2.1.0-test7: game run of the player's burning (2026-12-31)
+
+- `Claude Test`, Quark, live link. Normal launch 20261231-223353: `player_menu` 18/18, `player_mutants` 24/24 PASS. `player_save` PASS in 20261231-215800 (before the two fixes below).
+- Found: detector brought back late by FDDA Redone -> "Your hands are not free" (20261231-220327); proven fixed in 20261231-221801 and the normal launch.
+- Found: dead burer's and pseudogiant's bones 0.75-0.96 m above the feet, `LEVEL` 0.8 -> "Step closer" (20261231-222732, -223114). `LEVEL` 1.15; offline test red before. In game the gigant pose of 0.94 m passed in -223114 with a 1.3 limit; 1.15 itself has met only low poses (-223353).
+- Test faults: mutants fell side by side and the fire spread (scenario now runs with `burning` off). One run (20261231-222218) refused keys at chimera and burer with no logged reason: not explained, did not recur.
+- Not played on this code: `player_burn`.
+

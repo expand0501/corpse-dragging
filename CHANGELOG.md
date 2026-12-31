@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0-test7
+
+- Fix: with FDDA Redone, "Pour on the body" in the item menu works.
+- Fix: "Your hands are not free" when FDDA Redone brought your detector back after you chose to pour from the item menu.
+- Fix: a dead burer or big pseudogiant could answer "Step closer to the body" although you stood right next to it.
+- Fix: for a burer, chimera or big pseudogiant the player's hints and the fire's damage zone are placed at the body, not beside it.
+- Fix: without a smoke motion (plain Anomaly, joints, cigars, tobacco) the ember no longer flies before the smoke ends.
+- Fix: asking to burn a body beside a fire no longer makes that fire burn it for nothing.
+
 ## 2.1.0-test6
 
 - With FDDA Redone the cigarette at the end of a smoke is now thrown forward to the soaked body, turning over in the air with its tip glowing. Its way is worked out for where the body lies. Before, the hand flicked it to the side while an ember flew to the body. Every other smoke ends as FDDA Redone made it.

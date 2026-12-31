@@ -11,7 +11,7 @@ local USE_REACH = 2.0       -- m from a body: the engine's own use distance; fur
 local NEAR = 0.7            -- m more than the standing place: pouring starts from here, else a hint to step closer
 local STAND = { boar = 0.55, flesh = 0.55, chimera = 0.55, gigant = 0.85 } -- m from the middle of a body where the player stands to pour
 local STAND_MIN = 0.34
-local LEVEL = 0.8          -- m: the body lies at most this far above or below the player's feet to be poured on
+local LEVEL = 1.15         -- m: the body's nearest bone is at most this far above or below the feet (a dead burer's or pseudogiant's: up to 1 m up)
 local LIGHT_MAX = 6         -- m: a match or a cigarette reaches this far
 local SOAKED_S = 600        -- s of game time a body stays soaked
 local MOVED = 1             -- m: a soaked body moved further than this has lost its wet part
@@ -299,10 +299,17 @@ local function finish(cut)
 	rest()
 end
 
+-- Asked again while the scene waits for the hands: FDDA Redone brings the detector back only after its own motion.
+local function hide_detector(s)
+	local det = not s.det and db.actor:active_detector()
+	if not det then return end
+	s.det = det:id()
+	det:switch_state(2)
+end
+
 local function begin(kind, body, item)
 	order = nil
-	local det = db.actor:active_detector()
-	scene = { kind = kind, id = body:id(), sec = body:section(), item = item:id(), item_sec = item:section(), since = time_global(), det = det and det:id() }
+	scene = { kind = kind, id = body:id(), sec = body:section(), item = item:id(), item_sec = item:section(), since = time_global() }
 	if kind == "pour" then
 		-- the last half step, and the view down at the body
 		local p, d = near_point(body)
@@ -323,7 +330,7 @@ local function begin(kind, body, item)
 	end
 	level.disable_input()
 	db.actor:hide_weapon()
-	if det then det:switch_state(2) end
+	hide_detector(scene)
 	set_framing(true)
 	cdr_settings.log("player: %s, body %d", kind, scene.id)
 end
@@ -474,6 +481,7 @@ local function scene_step(s, now)
 	if not body then return finish("the body is gone") end
 	turn_step(s, now)
 	if not s.t0 then
+		hide_detector(s)
 		if (s.turned or not s.from) and not db.actor:active_item() and not db.actor:active_detector() and hands_free() then return start_motion(s, body) end
 		if now - s.since > READY_MS then finish("the hands are not free") msg("st_cdr_pl_hands") end
 		return

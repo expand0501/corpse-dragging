@@ -411,6 +411,23 @@ T.test("item menu with FDDA Redone: the pouring waits until its backpack is clos
 	end
 end)
 
+T.test("a detector that comes up only after the start is put away too, and given back", function()
+	local s = game()
+	local det = { state = 0, id = function() return 77 end }
+	function det:switch_state(n) self.state = n if n == 2 then self.out = false end end
+	local f = s.w:e(s.w:actor()).fake
+	f.active_detector = function() return det.out and det or nil end
+	f.item_in_slot = function(_, n) return n == 9 and det or nil end
+	s.press()
+	s.w:advance(300)
+	T.eq(#s.played, 0)
+	det.out = true
+	s.w:advance(8000)
+	T.eq(s.soaked(), true)
+	T.eq(s.msg, nil)
+	T.eq(det.state, 1)
+end)
+
 T.test("item menu: a level end or a second start while it waits leaves one scene at most", function()
 	local s = game()
 	s.free = false
@@ -513,6 +530,17 @@ T.test("chimera, burer, big pseudogiant: no bip01 bones; their place is read fro
 	T.eq(s.soaked(), true)
 	local p = s.w.G.cdr_burn.fire_point(s.body)
 	T.eq(p.x, 0.3) T.eq(p.y, 0.2)
+end)
+
+T.test("a dead burer's or pseudogiant's bones lie high above the ground: it is poured on all the same", function()
+	for _, c in ipairs{ { 0.96, true }, { 1.6, false } } do
+		local s = game()
+		local e = s.w:e(s.body)
+		e.fake.get_bone_id = function(_, n) return n == "chest" and 1 or 65535 end
+		e.fake.bone_position = function() return s.w.G.vector():set(0, c[1], 0.8) end
+		s.press()
+		T.eq(s.msg == nil, c[2])
+	end
 end)
 
 return T.run()
