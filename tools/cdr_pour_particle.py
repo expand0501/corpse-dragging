@@ -27,6 +27,7 @@ HAND_COLOR = (0.66, 0.55, 0.30)     # lighter than cdr_pour: it has to stand out
 FLAME_SIZE, FLAME_AGE, FLAME_RATE, FLAME_ALPHA = 0.055, 0.025, 300, 0.5   # cdr_match_hand.pe: the match's flame as a square that faces the player; the model's own
                         # flame is two crossed planes and vanishes when seen along the match, just as it falls. Many short-lived ones: fewer than one a frame
                         # flickers, longer-lived ones trail behind the match as separate flames (runs 20261231-152158, -152839)
+EMBER_SIZE, EMBER_COLOR, EMBER_ALPHA = 0.035, (1, 0.35, 0.08), 0.9    # cdr_butt.pe: the glowing cigarette on its way to the body
 HAND_AGE = 0.28         # s, about 0.4 m: drawn in the narrow view of the hands (set_hud_mode) the stream meets the body on the screen there;
                         # older drops came out again below it, at the lower edge of the picture (run 20261231-013029)
 HAND_STRETCH = 0.009    # s: a drop is as long as the way it falls in twice this time, so there are no gaps down to 60 frames per second
@@ -70,11 +71,16 @@ def flame():
     return t
 
 
+def ember():
+    t = effect(FLAME_RATE, EMBER_SIZE, 0, FLAME_AGE, EMBER_ALPHA, color=EMBER_COLOR).replace("particles\\blend", "particles\\alpha_add").replace("texture = cdr\\cdr_pour", "texture = cdr\\cdr_flame_glow")
+    return t.replace("fuel stream (", "glow of the dropped cigarette (").replace("vec_0000 = 0, -9.8, 0", "vec_0000 = 0, 0, 0").replace("flt_0000 = 0.02\r\n", "flt_0000 = 0.001\r\n")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     os.makedirs(os.path.join(GD, "particles", "cdr"), exist_ok=True)
     for name, text in (("cdr_pour", effect(RATE, SIZE, SPREAD, AGE, ALPHA)), ("cdr_pour_hand", effect(HAND_RATE, HAND_SIZE, HAND_SPREAD, HAND_AGE, HAND_ALPHA, HAND_STRETCH, HAND_COLOR)),
-                       ("cdr_match_hand", flame())):
+                       ("cdr_match_hand", flame()), ("cdr_butt", ember())):
         with open(os.path.join(GD, "particles", "cdr", name + ".pe"), "w", newline="", encoding="ascii") as f:
             f.write(text)
     y, x = np.mgrid[0:64, 0:64] / 31.5 - 1

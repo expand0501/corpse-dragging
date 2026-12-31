@@ -43,6 +43,7 @@ local FLAME = {
 local FLAME_ON = 88 / 0.03 -- ms
 local FLY_SPEED = 5        -- m/s, level
 local GRAVITY = 9.8
+local BUTT = { 0.12, -0.25, 0.45 } -- the cigarette leaves the right hand here, in the view (right, up, ahead)
 
 -- cdr_burn.on_drop's answers and our own -> message
 local WHY = {
@@ -54,8 +55,8 @@ local soaked  -- saved: body id -> { sec, t = game time (table), x, y, z = the w
 local wet     -- body id -> { particles }, not saved
 local out     -- body id -> when the patch of a body that burns now goes
 local scene   -- { kind = "pour" / "match", id, sec, since, ... }
-local flight  -- the match in the air: { id, sec, t0, ms, from, to, fx }
-local smoke   -- { since } while the player smokes, { id, till } once the cigarette is dropped
+local flight  -- the match or the cigarette in the air: { id, sec, t0, ms, from, to, fx, butt = it is the cigarette }
+local smoke   -- { since } while the player smokes, { id, till } once the dropped cigarette lies at the body
 local next_check, ticking, framing
 
 local tick, frame -- forward
@@ -371,14 +372,19 @@ local function pour_step(s, body, t)
 	s.stream:move_to(pos, vel)
 end
 
--- The match leaves the hand: from here on it is an effect of the world.
+-- The match or the cigarette flies from the hand to the body, an effect of the world.
+local function fly(body, from, name, butt)
+	local to = vector():set(cdr_burn.fire_point(body))
+	local d = math.sqrt((to.x - from.x) ^ 2 + (to.z - from.z) ^ 2)
+	flight = { id = body:id(), sec = body:section(), t0 = time_global(), ms = math.max(d / FLY_SPEED * 1000, 100), from = from, to = to, fx = particles_object(name), butt = butt }
+	flight.fx:play_at_pos(from)
+	set_framing(true)
+end
+
 local function throw(s, body)
 	if not use_up(s, MATCHES) then return finish("no match") end
 	local last = FLAME[#FLAME]
-	local from, to = view_point(last[1], last[2], last[3], world_scale()), vector():set(cdr_burn.fire_point(body))
-	local d = math.sqrt((to.x - from.x) ^ 2 + (to.z - from.z) ^ 2)
-	flight = { id = s.id, sec = s.sec, t0 = time_global(), ms = math.max(d / FLY_SPEED * 1000, 100), from = from, to = to, fx = particles_object("cdr\\cdr_match_hand") }
-	flight.fx:play_at_pos(from)
+	fly(body, view_point(last[1], last[2], last[3], world_scale()), "cdr\\cdr_match_hand")
 end
 
 local function match_step(s, body, t)
@@ -442,7 +448,12 @@ local function flight_step(f, now)
 	flight = nil
 	if not scene then set_framing(false) end
 	local body = is_soaked(f.id) and body_of(f.id, f.sec)
-	if body then light(body) end
+	if not body then return end
+	if not f.butt then return light(body) end
+	local why, wait = why_not_light(body)
+	if not wait then return light(body) end
+	msg(why)
+	smoke = { id = f.id, till = now + DROP_WAIT }
 end
 
 frame = function()
@@ -467,13 +478,11 @@ local function smoke_step(now)
 		if body then light(body) end
 		return
 	end
-	if now - smoke.since < SMOKE_MIN or not actor_effects.allow_animation() and now - smoke.since < SMOKE_MAX then return end
+	if scene or flight or now - smoke.since < SMOKE_MIN or not actor_effects.allow_animation() and now - smoke.since < SMOKE_MAX then return end
 	smoke = nil
 	local body = target()
 	if not (body and is_soaked(body:id()) and in_throw(body)) then return end
-	smoke = { id = body:id(), till = now + DROP_WAIT }
-	local why, wait = why_not_light(body)
-	if wait then msg(why) end
+	fly(body, view_point(BUTT[1], BUTT[2], BUTT[3], 1), "cdr\\cdr_butt", true)
 end
 
 tick = function()

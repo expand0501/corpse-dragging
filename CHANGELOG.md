@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test3
+
+- At the end of a smoke a small ember now flies from your hand to the soaked body, and the body lights when it lands.
+
 ## 2.1.0-test2
 
 - Fix: a second burning match no longer falls at your feet; only the match that flies to the body is seen.

@@ -214,7 +214,11 @@ T.test("a cigarette lights it when the hands are free again; too near it waits f
 	s.w:advance(20000)
 	T.eq(s.burns(), false)
 	s.free = true
-	s.w:advance(500)
+	s.w:advance(400)
+	T.eq(s.playing("cdr_butt"), 1) -- it is seen flying before the body burns
+	T.eq(s.burns(), false)
+	s.w:advance(1000)
+	T.eq(s.playing("cdr_butt"), 0)
 	T.eq(s.burns(), true)
 	T.eq(s.has("matches"), true)
 	s = game()
@@ -247,6 +251,37 @@ T.test("a cigarette waits while somebody stands at the body, 15 s at most", func
 		s.w:advance(1000)
 		T.eq(s.burns(), leaves)
 	end
+end)
+
+T.test("a cigarette waits for the match in the hand: never two in the air; a level end stops it", function()
+	local function smoking()
+		local s = game()
+		s.press() s.w:advance(8000)
+		s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
+		s.w.G.actor_effects = { allow_animation = function() return true end }
+		s.away(3)
+		s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test")
+		return s
+	end
+	local s = smoking()
+	s.press()
+	for _ = 1, 30 do
+		s.w:advance(100)
+		T.eq(s.playing("cdr_butt"), 0)
+		T.eq(s.burns(), false)
+	end
+	s.w:advance(6000)
+	T.eq(s.burns(), true)
+	T.eq(s.playing("cdr_butt") + s.playing("cdr_match_hand"), 0)
+	s = smoking()
+	for _ = 1, 40 do
+		if s.playing("cdr_butt") == 0 then s.w:advance(50) end
+	end
+	T.eq(s.playing("cdr_butt"), 1)
+	s.w.G.SendScriptCallback("actor_on_net_destroy")
+	T.eq(s.playing("cdr_butt"), 0)
+	s.w:advance(2000)
+	T.eq(s.burns(), false)
 end)
 
 T.test("item menu: shown over a body in reach only, starts the pouring", function()

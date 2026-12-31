@@ -2244,3 +2244,9 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Expand: a fire source drops right in front of the player while another one flies to the body. Cause (verified): the motion of Animated Campfire Ignition drops the match, with its own flame, from frame 94 on; `cdr_player` throws its flame at frame 93.
 - `tools\cdr_match_release.py` rewrote `cdr_hud_match.ogf`: from frame 94 on the match is back in the box and the flame below the view. Seen in Blender (hands view 0.6), not played.
 - The cigarette: Corpse Dragging draws none and throws none. What falls is part of FDDA Redone's animation, its glow comes from Cigarette Ember Light; unchanged.
+
+## 2.1.0-test3: the ember of the cigarette (2026-12-31)
+
+- Expand: "Add it" (an ember that flies from the hand to the body). `cdr_player` `fly` is shared by match and cigarette; effect `cdr_butt.pe` (`tools\cdr_pour_particle.py`). The 15 s wait starts when it lands; a smoke that ends during a match scene waits for its end.
+- Review (`gamma-reviewer`): no fault in the mod; one weak test, fixed and shown red without the guard.
+- Run 20261231-164016 (normal launch, `Claude Test`, Quark, live link) PASS, 17 checks. Pictures: one match only, it flies to the body, nothing falls at the feet (the test2 fix, now seen in game). Ember: flies to the body and lights it, but about 0.7 s after FDDA Redone's cigarette has left the hand (flicked to the left, out of view), because the script waits until the animation has ended.
