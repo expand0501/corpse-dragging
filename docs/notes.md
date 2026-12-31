@@ -528,9 +528,9 @@ Values and reasons: `docs\notes.md` "State detail".
 
 ## Cigarette animations to be remade (Expand, 2026-12-31; not started, no design yet)
 
-Expand, after the clip of 2.1.0-test5: "Nah, we need to remake those cigarette animations". Not said yet: what exactly is wrong, and which part to remake. Ask before building.
+Expand, after the clip of 2.1.0-test5: "Nah, we need to remake those cigarette animations". What is wrong (Expand, same day): "Cigarette is throwed to the side instead of the body in front". So the throw at the end is to be remade: the cigarette flies forward to the body.
 
-What test5 shows: FDDA Redone's hand flicks the cigarette, which flies off to the left; our ember flies from the hand to the body at the same time. So two things leave the hand in two directions (my guess at what bothers Expand).
+What test5 shows: FDDA Redone's hand flicks the cigarette, which flies off to the left; our ember flies from the hand to the body at the same time. So two things leave the hand in two directions.
 
 | What | Verified 2026-12-31 |
 |---|---|
@@ -541,7 +541,7 @@ What test5 shows: FDDA Redone's hand flicks the cigarette, which flies off to th
 | Who plays it | FDDA Redone, `liz_fdda_redone_consumables` through `lam2`; Corpse Dragging only reads its time (`cdr_player` `flick_time`) |
 
 Open, for the brief:
-- Only the end (the flick) or the whole smoke? Only next to a soaked body or always? Always would change FDDA Redone's animation for every smoke, not a thing Corpse Dragging does today.
+- Only next to a soaked body (my recommendation) or always? Always would change FDDA Redone's animation for every smoke, not a thing Corpse Dragging does today.
 - Changing a file of FDDA Redone or Asnen's animations: the authors' permission and credit, as for Animated Campfire Ignition; a replaced file also conflicts with those mods. An own motion for the throw, played after or in place of the end of theirs, avoids both.
-- Does the cigarette itself fly to the body (as the match does since test4), and does the ember effect then go?
+- The ember effect: keep it as the glowing tip of the flying cigarette (my recommendation; the match does the same since test4) or drop it?
 - Without FDDA Redone there is no cigarette in the hand: the ember alone, as now?

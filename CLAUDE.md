@@ -71,7 +71,7 @@ Conflicts: none known.
 ## Open items (2.0.3 released 2026-12-28)
 
 **Next**
-- Player burns a body, first person (2.1.0-test5). **Next: the cigarette animations are to be remade** (Expand 2026-12-31; `docs\notes.md`, last section: ask what first). Missing: Expand's verdict, the author's name of Animated Campfire Ignition for the credits, a normal launch, the menu icon in UI Patches (own session), night, other outfits, mutants, plain Anomaly's own smoking, base GAMMA, DX9.
+- Player burns a body, first person (2.1.0-test5). **Next: the cigarette is to be thrown forward to the body, not to the side** (Expand 2026-12-31; `docs\notes.md`, last section). Missing: Expand's verdict, the author's name of Animated Campfire Ignition for the credits, a normal launch, the menu icon in UI Patches (own session), night, other outfits, mutants, plain Anomaly's own smoking, base GAMMA, DX9.
 - A full code review is planned. Clean launch of suite `cdr2` still to do.
 
 **Expand's verdict on the look is missing:** flames of 2.0.0 (thinner on the boar's near flank), burying, cross motion, earth on the blade. Put-away motion: not accepted.
