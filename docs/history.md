@@ -2250,3 +2250,10 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Expand: "Add it" (an ember that flies from the hand to the body). `cdr_player` `fly` is shared by match and cigarette; effect `cdr_butt.pe` (`tools\cdr_pour_particle.py`). The 15 s wait starts when it lands; a smoke that ends during a match scene waits for its end.
 - Review (`gamma-reviewer`): no fault in the mod; one weak test, fixed and shown red without the guard.
 - Run 20261231-164016 (normal launch, `Claude Test`, Quark, live link) PASS, 17 checks. Pictures: one match only, it flies to the body, nothing falls at the feet (the test2 fix, now seen in game). Ember: flies to the body and lights it, but about 0.7 s after FDDA Redone's cigarette has left the hand (flicked to the left, out of view), because the script waits until the animation has ended.
+
+## 2.1.0-test4: one curve for the match (2026-12-31)
+
+- Expand: the match first looks as if it drops close, then its way is worked out anew and it flies much further. Cause (verified by the numbers of the model): the script's flight began at frame 93, when the borrowed motion had already slowed the match and let it sink for three frames.
+- The flight now begins at frame 89, at the fingers and on the way up (`FLAME` two rows), 6 m/s instead of 5. The model's own flame is never seen; its match flies along with the flame (`tools\cdr_match_release.py`, places solved in Blender for a body 3.2 m away; further off the match ends a little beside its flame, inferred).
+- Run 20261231-164642 (open game, match scene at a fifth of the speed) PASS: one curve, but the unlit match darted back to the box for one frame; hence the way above. Run 20261231-165159 (normal launch, same slow scene) PASS, 17 checks: match and flame fly together to the body.
+- Open: the cigarette's ember still starts about 0.7 s late.

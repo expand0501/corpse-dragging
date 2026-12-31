@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test4
+
+- Fix: the thrown match flies to the body in one curve. Before, it first began to fall at your feet and then changed its way.
+
 ## 2.1.0-test3
 
 - At the end of a smoke a small ember now flies from your hand to the soaked body, and the body lights when it lands.

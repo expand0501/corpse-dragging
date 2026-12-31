@@ -36,12 +36,13 @@ local SPOUT = {
 	{ -0.096, -0.115, 0.716, 0.942, 0.098, 0.322 }, { -0.098, -0.117, 0.715, 0.933, 0.131, 0.334 }, { -0.066, -0.129, 0.724, 0.944, 0.244, 0.224 },
 }
 local STREAM_ON, STREAM_OFF, FLOW = 1400, 4767, 0.4
--- The burning match in the view (right, up, ahead), one row per frame (1/30 s) from frame 88 of cdr_hmatch on, until it leaves the hand
+-- The burning match in the view (right, up, ahead), one row per frame (1/30 s) from frame 88 of cdr_hmatch on. It flies from the last row on,
+-- while it is still at the fingers and on its way up: the rest of that motion, a drop at the feet, is not in our copy of the model (tools\cdr_match_release.py)
 local FLAME = {
-	{ 0.011, -0.052, 0.302 }, { 0.031, -0.031, 0.406 }, { 0.040, -0.031, 0.500 }, { 0.055, -0.059, 0.572 }, { 0.066, -0.069, 0.616 }, { 0.044, -0.089, 0.626 },
+	{ 0.011, -0.052, 0.302 }, { 0.031, -0.031, 0.406 },
 }
 local FLAME_ON = 88 / 0.03 -- ms
-local FLY_SPEED = 5        -- m/s, level
+local FLY_SPEED = 6        -- m/s, level
 local GRAVITY = 9.8
 local BUTT = { 0.12, -0.25, 0.45 } -- the cigarette leaves the right hand here, in the view (right, up, ahead)
 
