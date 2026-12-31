@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test6
+
+- With FDDA Redone the cigarette at the end of a smoke is now thrown forward to the soaked body, turning over in the air with its tip glowing. Its way is worked out for where the body lies. Before, the hand flicked it to the side while an ember flew to the body. Every other smoke ends as FDDA Redone made it.
+
 ## 2.1.0-test5
 
 - With FDDA Redone the ember now flies to the body the moment the fingers flick the cigarette away, in the short and the long smoke. Before, it came almost a second later.

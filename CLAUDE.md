@@ -33,7 +33,7 @@ The rules in short. Dates, numbers, file names and reasons of each row: `docs\no
 | Burnt ground, hidden grass | grows with the fire, fades at the end of the ash; no soot on people, bodies, graves, steep surfaces; hiding grass needs the interactive grass of Screen Space Shaders | follows `fire_radius`, `burn_time`, `ash_time` **MCM**; rest **fixed** |
 | Warm hands | the NPC that lit the body stays 20-90 s, the nearest idle NPCs of its camp join; never guards, traders, story NPCs, companions, draggers; uses no drag slot. Off: it walks home at once | `warm_hands` (on), `warm_guests` (2, 0-3) **MCM**; rest **fixed** |
 | Burying | stalkers neutral or friendly to the working NPC's faction are buried, others burned; graves of one camp side by side, 3 m apart | `burying` (on), `dig_time` (65 s), `grave_time` (30 min) **MCM**; rest **fixed** |
-| Player burns a body | modifier + use key or the fuel's item menu: fuel right next to the body, then a match from outside the fire radius + 1 m, at most 6 m, or the cigarette dropped at the end of a smoke. Soaked for 10 min of game time, dry when moved. One use of fuel, one match. Own switch, works with the NPCs' burning off (then no fire spreads) | `player_burn` (on), `player_burn_mod` (Alt), `smoke_ignite` (on) **MCM**; rest **fixed** |
+| Player burns a body | modifier + use key or the fuel's item menu: fuel right next to the body, then a match from outside the fire radius + 1 m, at most 6 m, or the cigarette thrown at the end of a smoke. Soaked for 10 min of game time, dry when moved. One use of fuel, one match. Own switch, works with the NPCs' burning off (then no fire spreads) | `player_burn` (on), `player_burn_mod` (Alt), `smoke_ignite` (on) **MCM**; rest **fixed** |
 | Sounds | own files; the fire's crackle belongs to the zone and ignores both options | `sounds` (on), `sound_volume` (100 %) **MCM** |
 | Line at the grave | approved list per voice (`docs\grave-lines.md`), spoken by the NPC itself; no fitting recording = silence, only the bowed head | **fixed** |
 
@@ -71,7 +71,7 @@ Conflicts: none known.
 ## Open items (2.0.3 released 2026-12-28)
 
 **Next**
-- Player burns a body, first person (2.1.0-test5). **Next: the cigarette is to be thrown forward to the body, not to the side** (Expand 2026-12-31; `docs\notes.md`, last section). Missing: Expand's verdict, the author's name of Animated Campfire Ignition for the credits, a normal launch, the menu icon in UI Patches (own session), night, other outfits, mutants, plain Anomaly's own smoking, base GAMMA, DX9.
+- Player burns a body, first person (2.1.0-test6; the cigarette is thrown forward to the body: `docs\notes.md`, last section). Missing: Expand's verdict, the author's name of Animated Campfire Ignition for the credits, a normal launch, the menu icon in UI Patches (own session), night, other outfits, mutants, plain Anomaly's own smoking, base GAMMA, DX9.
 - A full code review is planned. Clean launch of suite `cdr2` still to do.
 
 **Expand's verdict on the look is missing:** flames of 2.0.0 (thinner on the boar's near flank), burying, cross motion, earth on the blade. Put-away motion: not accepted.

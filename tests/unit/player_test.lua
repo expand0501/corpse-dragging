@@ -12,11 +12,18 @@ local function game(o)
 	local w
 	local mcm = {}
 	for k, v in pairs(o.mcm or {}) do mcm["corpse_dragging/" .. k] = v end
-	local s = { ms = o.ms or { cdr_hud_can = 6000, cdr_hud_match = 3535 }, free = true, played = {}, turns = 0, fx = {}, z = 0 }
+	local s = { ms = o.ms or { cdr_hud_can = 6000, cdr_hud_match = 3535, cdr_hud_cig = 567 }, free = true, played = {}, turns = 0, fx = {}, z = 0 }
 	w = world.new{ scripts = SCRIPTS, mcm = mcm, globals = { key_state = function(k) return held[k] and 1 or 0 end, bit_and = function(a, b) return bit.band(a, b) end },
 		engine = {
 			level = { pick_material = function() return o.roof and "materials\\concrete" or "$null" end, actor_moving_state = function() return 0 end, vertex_id = function() return 1 end,
-				vertex_position = function() return w.G.vector():set(0, 0, 0) end, remove_cam_effector = function() end, iterate_nearest = function(p, r, f)
+				vertex_position = function() return w.G.vector():set(0, 0, 0) end, remove_cam_effector = function() end,
+				add_attachment = function(name, model)
+					s.cig = { name = name, model = model, way = {} }
+					function s.cig:set_position(x, y, z) self.way[#self.way + 1] = { x, y, z } end
+					function s.cig:set_rotation(h, p) self.h, self.p = h, p end
+					return s.cig
+				end,
+				remove_attachment = function(name) if s.cig and s.cig.name == name then s.cig.gone = true end end, iterate_nearest = function(p, r, f)
 					for id, e in pairs(w.ids) do
 						local ob = e.online and id ~= 0 and w:handle(id)
 						if ob and ob:position():distance_to(p) <= r and f(ob) then return end
@@ -233,30 +240,73 @@ T.test("a cigarette lights it when the hands are free again; too near it waits f
 	T.eq(s.burns(), true)
 end)
 
-T.test("a cigarette of FDDA Redone: the ember starts at the flick, before the hands are free; a smoke cut short: at once", function()
-	for _, cut in ipairs{ false, true } do
-		local s = game()
-		s.press() s.w:advance(8000)
-		s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
-		s.w.G.actor_effects = { allow_animation = function() return s.free end }
-		-- eaten 3.85 s into a motion of 9.88 s: 6.03 s are left, the flick is 0.33 s before the end
-		s.w.G.lam2 = { get_current_action = function() return { is_consumed = true, duration = 9.88, tm = 3.85 } end }
-		s.away(3)
-		s.free = false
-		s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test")
-		if cut then
-			s.w:advance(3000)
-			T.eq(s.playing("cdr_butt"), 0)
-			s.free = true
-			s.w:advance(300)
-		else
-			s.w:advance(5600)
-			T.eq(s.playing("cdr_butt"), 0)
-			s.w:advance(200)
-		end
+-- A soaked body and FDDA Redone's smoke: eaten 3.85 s into a motion of 9.88 s, so 6.03 s are left when the script hears of it
+local function redone(dist) -- the body lies 0.8 m further
+	local s = game()
+	s.press() s.w:advance(8000)
+	s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
+	s.w.G.actor_effects = { allow_animation = function() return s.free end }
+	s.w.G.lam2 = { get_current_action = function() return { is_consumed = true, duration = 9.88, tm = 3.85 } end }
+	s.away(dist)
+	s.free, s.played = false, {}
+	s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test")
+	return s
+end
+
+T.test("a cigarette of FDDA Redone: our throw begins 0.82 s before its end, the cigarette flies to where the body lies, near or far", function()
+	for _, dist in ipairs{ 2, 5 } do
+		local s = redone(dist)
+		s.w:advance(5130)
+		T.eq(#s.played, 0)
+		s.w:advance(120)
+		T.eq(s.played[1], "cdr_hud_cig")
+		T.eq(s.cig, nil) -- still in the hand
+		s.w:advance(170)
 		T.eq(s.playing("cdr_butt"), 1)
-		s.w:advance(1000)
+		T.eq(s.cig.gone, nil)
+		while not s.cig.gone do s.w:advance(16) end
+		local way = s.cig.way
+		local a, b, top = way[1], way[#way], way[1][2]
+		for _, p in ipairs(way) do top = math.max(top, p[2]) end
+		T.ok(a[3] < -dist + 0.5, "starts at the player")
+		T.ok(math.abs(b[3] - 0.8) < 0.3 and math.abs(b[1]) < 0.1, "ends at the body")
+		T.ok(top > b[2], "a curve")
+		T.eq(math.abs(s.cig.h) < 5, true) -- the body lies straight ahead
+		T.eq(#s.played, 1)
+		T.eq(s.playing("cdr_butt"), 0)
+		s.w:advance(100)
 		T.eq(s.burns(), true)
+	end
+end)
+
+T.test("FDDA Redone's own flick stays: no soaked body under the crosshair; a smoke cut short drops the ember at once", function()
+	local s = redone(3)
+	s.w.target = nil
+	s.w:advance(7000)
+	T.eq(#s.played, 0)
+	T.eq(s.burns(), false)
+	s = redone(3)
+	s.w:advance(3000)
+	T.eq(s.playing("cdr_butt"), 0)
+	s.free = true
+	s.w:advance(300)
+	T.eq(s.playing("cdr_butt"), 1)
+	T.eq(#s.played, 0)
+	T.eq(s.cig, nil)
+	s.w:advance(1000)
+	T.eq(s.burns(), true)
+end)
+
+T.test("a level end during the throw or the flight leaves nothing behind", function()
+	for _, ms in ipairs{ 5300, 5500 } do
+		local s = redone(5)
+		s.w:advance(ms)
+		T.eq(#s.played, 1)
+		s.w.G.SendScriptCallback("actor_on_net_destroy")
+		s.w:advance(3000)
+		T.eq(s.playing("cdr_butt"), 0)
+		T.eq(s.cig == nil or s.cig.gone == true, true)
+		T.eq(s.burns(), false)
 	end
 end)
 

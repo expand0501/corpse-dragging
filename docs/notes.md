@@ -526,7 +526,7 @@ Values and reasons: `docs\notes.md` "State detail".
 - The patch lies in the world: it does not follow a soaked body that is dragged away.
 - Other way: `set_shader` on the body with its own texture (as the charred skin does): follows the body, but wets whole parts evenly and must suit every outfit's shader.
 
-## Cigarette animations to be remade (Expand, 2026-12-31; not started, no design yet)
+## Cigarette animations to be remade (Expand, 2026-12-31; built for 2.1.0-test6)
 
 Expand, after the clip of 2.1.0-test5: "Nah, we need to remake those cigarette animations". What is wrong (Expand, same day): "Cigarette is throwed to the side instead of the body in front". So the throw at the end is to be remade: the cigarette flies forward to the body.
 
@@ -546,9 +546,10 @@ Open, for the brief:
 - The ember effect: keep it as the glowing tip of the flying cigarette (my recommendation; the match does the same since test4) or drop it?
 - Without FDDA Redone there is no cigarette in the hand: the ember alone, as now?
 
-**Started 2026-12-31 (preview only, nothing in `src`).** Expand: the new throw only next to a soaked body, other smokes keep the side flick.
-- Way: at 0.55 s before the end of FDDA Redone's motion, if a soaked body is the target and in reach, `game.play_hud_motion(0, ...)` with an own section: its `item_visual` replaces FDDA Redone's cigarette, so nothing of that mod is patched. No body: nothing is played, its side flick stays. `lam2.get_current_action().duration` must grow by what our motion lasts longer (about 0.2 s), else the weapon comes up too early (planned, not tried).
-- Hand: frames 82-103 of our match throw (`cdr_hmatch`, permission given), so no part of Asnen's motion is copied. Needs a cut `.omf` with accrue and falloff 8 (about 0.125 s from pose to pose).
-- Cigarette: own model with bones `link` + `cig` (the engine pins the root), leaves the fingers at frame 88, lands at 103, for a body 3.2 m away, hands view 0.45.
-- Tools: `tools\cdr_build_cig.py -- clip` + `cdr_cig_preview.py`; clip from `external\out\pov\cig_clip.py` (`reports\cdr_cig_throw_preview.mp4`). `export` is not written yet.
-- Left: Expand's yes to the preview, export (omf, ogf, small texture), section in `mod_system_cdr_hud.ltx`, `cdr_player` (`smoke_step`, `BUTT` = 0.017, -0.055, 0.340 at hands view 0.45 with `world_scale()`, ember starts 0.2 s after the throw), offline tests, review, one game launch (ask).
+**Built for 2.1.0-test6 (Expand 2026-12-31):** the new throw only next to a soaked body, other smokes keep the side flick; the flight worked out for each body; the switch of cigarettes hidden below the picture (Expand's idea).
+- 0.82 s before the end of FDDA Redone's motion `cdr_player` plays section `cdr_hud_cig` over it (0.567 s, so `lam2` ends as always and the weapon comes up no later). Nothing of FDDA Redone is patched or copied.
+- Why 0.82: after the last puff its hand goes down to the lower edge; its cigarette is out of the picture from about 0.85 to 0.8 s before the end (short and long smoke, measured in Blender). Tried first: 0.55 s with our cigarette taking over in the fingers. In game (run 20261231-191803) it floated above the hand: the engine blends the bone `lead_gun` otherwise than the preview.
+- Hand `cdr_hcig`: frames 82-98 of our match throw (Animated Campfire Ignition 2.1, permission given), accrue 8 = 0.125 s from pose to pose. Its item is `cdr_cig_none.ogf`, too small to be seen: without an item FDDA Redone's would stay.
+- Cigarette `cdr_cig.ogf`: own model, 4 cm, what is left of FDDA Redone's at the end.
+- From 0.167 s on it flies through the world (`level.add_attachment`, moved per frame) from below the lower edge of the hands' view: `HAND`, divided by `world_scale()`, so it is seen at the same place. Way and speed as the ember's, 6 m/s and an arc; it turns over 620 degrees a second; the ember sits on the lit end.
+- Tools: `tools\cdr_build_cig.py` (`clip`, `long`, `export`), `cdr_cig_preview.py`, `cdr_cig_texture.py`.

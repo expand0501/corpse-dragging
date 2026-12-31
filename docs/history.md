@@ -2263,3 +2263,11 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Review (`gamma-reviewer`): no fault in the mod; the test's timing check was too loose, tightened.
 - One open game (`Claude Test`, Quark, live link), no normal launch: run 20261231-170716 UNCLEAR (the aim at a body from 3.2 m was blocked; the test now steps around the body), run 20261231-171250 PASS, 24 checks: ember 0.32 s before the end of the motion, short (9.9 s) and long (22.4 s) smoke. Pictures show it leave the hand as the fingers let go.
 - Not played: a smoke cut short, smoking without FDDA Redone (offline tests only).
+
+## 2.1.0-test6: the cigarette is thrown forward (2026-12-31)
+
+- Expand on test5: "Cigarette is throwed to the side instead of the body in front". New: our own throw in place of the end of FDDA Redone's motion, the cigarette itself flies through the world (`docs\notes.md`, last section). Expand's ideas: the flight worked out for each body, the switch of cigarettes out of the picture.
+- Review (`gamma-reviewer`): no findings; it saw the version before the fix below (about 15 script lines and two models changed after it).
+- Open games (`Claude Test`, Quark, live link), no normal launch. Run 20261231-191803 FAIL: our cigarette, taking over in the fingers 0.55 s before the end, floated above the hand (pictures), and the motion lasts 567 ms, not 533. Fix: begin 0.82 s before the end, no cigarette in the hand. Run 20261231-192403 PASS, 28 checks: short smoke from 3.2 m and long smoke from 5.4 m with the view turned in the flight; it lands 0.01 m from the fire's middle.
+- Pictures: the tip of FDDA Redone's cigarette still shows at the lower edge when it goes (the game's hands view is a little wider than the preview's); it goes while the hand swings up.
+- Not played: cigars and joints (same motions; what flies is always the white cigarette), other fields of view, a smoke cut short, smoking without FDDA Redone.

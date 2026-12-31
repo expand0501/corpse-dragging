@@ -51,5 +51,6 @@ Final, nobody comes: a roof, a road (only a body to be buried), the limit of fir
 | Match in the hand | `finish`, no match taken | the same | not saved, the body stays soaked | the match falls, nothing burns | `finish` |
 | Match in the air | lights the body all the same | gone | gone, the body stays soaked | nothing burns | nothing burns |
 | Smoking, a soaked body exists | goes on | ends | ends: no cigarette | nothing burns | nothing burns |
+| Cigarette thrown, still in the hand (0.17 s) | goes on | gone | gone, the body stays soaked | flies, nothing burns | gone |
 | Cigarette in the air | goes on | gone | gone, the body stays soaked | nothing burns | nothing burns |
 | Cigarette dropped too near | waits up to 15 s until the player, or whoever stands there, has left | ends | ends | nothing burns | ends |
