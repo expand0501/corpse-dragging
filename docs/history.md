@@ -2271,3 +2271,7 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Open games (`Claude Test`, Quark, live link), no normal launch. Run 20261231-191803 FAIL: our cigarette, taking over in the fingers 0.55 s before the end, floated above the hand (pictures), and the motion lasts 567 ms, not 533. Fix: begin 0.82 s before the end, no cigarette in the hand. Run 20261231-192403 PASS, 28 checks: short smoke from 3.2 m and long smoke from 5.4 m with the view turned in the flight; it lands 0.01 m from the fire's middle.
 - Pictures: the tip of FDDA Redone's cigarette still shows at the lower edge when it goes (the game's hands view is a little wider than the preview's); it goes while the hand swings up.
 - Not played: cigars and joints (same motions; what flies is always the white cigarette), other fields of view, a smoke cut short, smoking without FDDA Redone.
+
+## Review of the player's burning, after 2.1.0-test6 (2026-12-31)
+
+- 4 findings fixed in code, report `docs\reviews\2026-12-31-player-burning-review.md`; offline tests red before, green after. `gamma-reviewer` on the fixes: one low finding (a hit did not call off a pouring chosen in the menu), fixed with a test. No game run, no build.

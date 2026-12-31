@@ -694,6 +694,12 @@ function each_known(f)
 	for id in pairs(manager and manager.release_objects_table or {}) do f(id) end
 end
 
+-- Does the game's list hold this body? A fire spreads to no other (cdr_burn).
+function is_known(id)
+	local manager = release_body_manager and release_body_manager.get_release_body_manager()
+	return manager ~= nil and manager.release_objects_table[id] ~= nil
+end
+
 local function note_known_bodies(now)
 	if now < known_ms then return end
 	known_ms = now + KNOWN_MS

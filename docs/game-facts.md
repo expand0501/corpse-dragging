@@ -32,7 +32,7 @@ Fact | source | mirror | date read. Read a line again when its source file chang
 - Part of a stalker's loot is made at the first use of the body or when an NPC loots it; `death_dropped` is saved then | `death_manager.script:187-191`, `xr_motivator.script:411-413`, `xr_corpse_detection.script:504` | vanilla | 2026-12-27
 
 ## The player's hands and keys
-- `game.play_hud_motion` returns the length in ms, 0 when section or motion is missing; `game.hud_motion_allowed()` is false while it plays and while an item is drawn or put away | `player_hud.cpp:2095-2160, 2447` | xray-monolith-baseline | 2026-12-31
+- `game.play_hud_motion` returns the length in ms, 0 when section or motion is missing or the motion has no StopAtEnd flag (it then plays until replaced); `game.hud_motion_allowed()` is false while it plays and while an item is drawn or put away | `player_hud.cpp:2095-2160, 2447` | xray-monolith-baseline | 2026-12-31
 - `game.play_hud_motion` over a running motion: its `item_visual` replaces the running one's item at once, with `bMixIn` the hands blend by the new motion's accrue; at its end `StopScriptAnim`. FDDA Redone's action (`lam2`) ends by its own timer and does not look at the motion | `player_hud.cpp:2095-2205, 2015`; `lam2.script` `actor_on_update` | xray-monolith-baseline | 2026-12-31
 - `level.add_attachment(name, model)`: a model in the world; `set_position`, `set_rotation(h, p, b)` in degrees move it, its scale is ignored. A model without bone shapes gets no physics: one log line "Failed to create physics shell!", harmless | `script_attachment_manager.cpp:771-828, 946-1006`, `level_script.cpp:2632` | xray-monolith-baseline, Quark 1.5.5 | 2026-12-31
 - `on_before_key_press` comes before the engine uses the key and also while input is disabled (third argument true) | `Level_input.cpp:160-197`, `level_input.script:10` | xray-monolith-baseline, vanilla | 2026-12-31
@@ -40,6 +40,14 @@ Fact | source | mirror | date read. Read a line again when its source file chang
 - FDDA Redone eats the item at about a third of its animation, `actor_on_item_use` comes then | `liz_fdda_redone_consumables.script:170-185, 312` | installed | 2026-12-31
 - `use1`-`use10_functor` of an item section: called with the object, a text = the menu entry, false = none | `ui_inventory.script` `Name_Custom` | vanilla, UI Rework | 2026-12-31
 - FDDA Redone eats an item `tm` s after its motion's start (`is_consumed` true just before); `lam2.get_current_action()` then gives `duration` and `tm` in seconds | `liz_fdda_redone_consumables.script`, `lam2.script` | FDDA Redone, run 20261231-171250 | 2026-12-31
+
+- FDDA Redone's backpack motion loops while the inventory is open; the closing one starts on `lam2`'s next update after it closed. At the end of its queue weapon and detector come back 0.1 s later; `lam2.is_running()` is true until then | `liz_fdda_redone_backpack.script`, `lam2.script:191, 534-571` | installed | 2026-12-31
+- The game's own effects of eaten, drunk and smoked items play no hud motion: weapon away at 0 ms, input enabled at 7681 and 9080 ms, weapon back at 9680 ms. Whether one runs can't be asked (`item_not_in_use` is a local) | `actor_effects.ltx:1083-1162`, `actor_effects.script:736, 1362` | vanilla | 2026-12-31
+- `hide_weapon` / `restore_weapon` count per slot, a blocked slot is only remembered; `show_detector` ignores the block | `Inventory.cpp:583-587, 1547-1564`, `script_game_object_inventory_owner.cpp:1584` | xray-monolith-baseline | 2026-12-31
+- No `actor_on_update` for a dead player | `bind_stalker_ext.script:80-83` | vanilla | 2026-12-31
+- `position()` of a ragdoll is its root bone minus the standing height, not its middle | `PHShell.cpp:1256` | xray-monolith-baseline | 2026-12-31
+- A ragdoll's bones are saved and restored: it does not fall anew after a load | `PHSkeleton.cpp:170-223, 246-270` | xray-monolith-baseline | 2026-12-31
+- No NPC loots within `npc_loot_distance` of the player (default 5 m, GAMMA 12) | `xr_corpse_detection.script:285-307` | vanilla, gamma-main | 2026-12-31
 
 ## Dialogs
 - Walking away does not end a dialog, and trading starts without ending it: `is_talking()` covers both | `UITalkWnd.cpp:206, 336-350` | xray-monolith-baseline | 2026-12-27

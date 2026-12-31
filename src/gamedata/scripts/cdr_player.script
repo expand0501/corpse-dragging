@@ -17,6 +17,7 @@ local SOAKED_S = 600        -- s of game time a body stays soaked
 local MOVED = 1             -- m: a soaked body moved further than this has lost its wet part
 local LOOK_DOWN = math.rad(55)
 local TURN_MS = 700         -- the view goes down to the body and the player takes the last half step
+local MENU_MS = 6000       -- the item menu: waits this long for the inventory's own animation to end
 local READY_MS = 3000       -- hands not free by then: no scene
 local LAND_AHEAD, LAND_UP = 0.32, 0.14 -- m from the player's feet: where the stream lands
 local WET_AFTER = 300       -- ms after the stream's start
@@ -24,7 +25,7 @@ local WET_KEEP = 4000       -- ms the wet patch stays under the first flames
 local SMOKE_MIN, SMOKE_MAX = 1500, 180000 -- ms: when the hands are looked at first, when the wait ends
 local DROP_WAIT = 15000     -- ms a dropped cigarette waits for the player, or somebody else, to step back
 local CAM_ID = 9665
-local BONES = { "bip01_pelvis", "bip01_spine", "bip01_spine1", "bip01_neck" }
+local BONES = { "bip01_pelvis", "bip01_spine", "bip01_spine1", "bip01_neck", "hip", "spine", "chest" } -- the last three: burer, chimera, big pseudogiant
 
 -- Spout and the can's axis in the view (right, up, ahead), every 0.2 s from STREAM_ON on (printed by tools\cdr_build_pov.py)
 local SPOUT = {
@@ -65,13 +66,15 @@ local out     -- body id -> when the patch of a body that burns now goes
 local scene   -- { kind = "pour" / "match", id, sec, since, ... }
 local flight  -- the match or the cigarette in the air: { id, sec, t0, ms, from, to, fx, butt = it is the cigarette, cig = its model }; { at } until it leaves the hand
 local smoke   -- { since, flick = when the throw has to begin, if known } while the player smokes, { id, till } once the dropped cigarette lies at the body
+local order   -- { id, sec, fuel = item id, since }: chosen in the item menu, begins when the hands are free
+local effect_until -- the game's own effect of an eaten, drunk or smoked item runs until then
 local next_check, ticking, framing
 
 local tick, frame -- forward
 
 local function reset_state()
 	soaked, wet, out = {}, {}, {}
-	scene, flight, smoke = nil, nil, nil
+	scene, flight, smoke, order, effect_until = nil, nil, nil, nil, 0
 	next_check, ticking, framing = 0, false, false
 end
 reset_state()
@@ -90,6 +93,11 @@ local function set_framing(on)
 	if on == framing then return end
 	framing = on
 	if on then RegisterScriptCallback("actor_on_update", frame) else UnregisterScriptCallback("actor_on_update", frame) end
+end
+
+-- Per frame only as long as something moves or waits for the hands.
+local function rest()
+	if not (scene or flight or order) then set_framing(false) end
 end
 
 -- The body with this id while it is still the same one, online.
@@ -141,8 +149,10 @@ local function find_item(list)
 	end
 end
 
+-- Nothing else has the hands: no motion, no action of FDDA Redone (after its motion it still brings weapon and detector back), no effect of an
+-- item, which plays no motion but gives the keys back in the end (vanilla actor_effects).
 local function hands_free()
-	return game.hud_motion_allowed() and not game.only_movekeys_allowed() and not IsMoveState("mcClimb") and not db.actor:is_talking()
+	return time_global() >= effect_until and not (lam2 and lam2.is_running()) and game.hud_motion_allowed() and not game.only_movekeys_allowed() and not IsMoveState("mcClimb") and not db.actor:is_talking()
 		and not db.actor:get_attached_vehicle()
 end
 
@@ -286,10 +296,11 @@ local function finish(cut)
 	db.actor:restore_weapon()
 	local det = s.det and db.actor:item_in_slot(9)
 	if det and det:id() == s.det then det:switch_state(1) end
-	if not flight then set_framing(false) end
+	rest()
 end
 
 local function begin(kind, body, item)
+	order = nil
 	local det = db.actor:active_detector()
 	scene = { kind = kind, id = body:id(), sec = body:section(), item = item:id(), item_sec = item:section(), since = time_global(), det = det and det:id() }
 	if kind == "pour" then
@@ -406,7 +417,7 @@ local function end_flight()
 	if flight.fx then flight.fx:stop() end
 	if flight.cig then level.remove_attachment(CIG) end
 	flight = nil
-	if not scene then set_framing(false) end
+	rest()
 end
 
 -- Turns over in the air, the ember on its lit end.
@@ -501,8 +512,11 @@ local function flight_step(f, now)
 	smoke = { id = f.id, till = now + DROP_WAIT }
 end
 
+local order_step -- forward
+
 frame = function()
 	local now = time_global()
+	if order then order_step(order, now) end
 	if flight then flight_step(flight, now) end
 	if scene then scene_step(scene, now) end
 end
@@ -513,10 +527,23 @@ local function is_smoke(sec)
 	return (SYS_GetParam(0, sec, "use_sound", "") or ""):find("inv_smoke", 1, true) ~= nil or SYS_GetParam(0, sec, "required_tool", "") == "box_matches"
 end
 
--- FDDA Redone eats the cigarette long before its animation ends, tm seconds after its start. nil: another mod's animation or none
+-- FDDA Redone eats an item long before its animation ends, tm seconds after its start. nil: another mod's animation or none
 local function flick_time(now)
 	local a = lam2 and lam2.get_current_action()
 	return a and a.is_consumed and now + (a.duration - math.min(a.tm, a.duration)) * 1000 - THROW or nil
+end
+
+-- How long the game's own effect of this item runs, ms: its last step (actor_effects.play_item_fx; whether it runs can't be asked there).
+local effects
+local function effect_ms(sec)
+	if not actor_effects.is_animations_on() then return 0 end
+	effects = effects or ini_file("plugins\\actor_effects.ltx")
+	local ms = 0
+	for i = 0, effects:section_exist(sec) and effects:line_count(sec) - 1 or -1 do
+		local _, at = effects:r_line_ex(sec, i, "", "")
+		ms = math.max(ms, tonumber(at) or 0)
+	end
+	return ms
 end
 
 -- The throw: with the end of FDDA Redone's motion, or when the hands are free again (another motion, or the smoke was cut short): the ember alone.
@@ -531,7 +558,7 @@ local function smoke_step(now)
 	end
 	if scene or flight then return end
 	local ms = now - smoke.since
-	local free = ms >= SMOKE_MIN and (actor_effects.allow_animation() or ms >= SMOKE_MAX)
+	local free = ms >= SMOKE_MIN and (now >= effect_until and actor_effects.allow_animation() or ms >= SMOKE_MAX)
 	if not free and not (smoke.flick and now >= smoke.flick) then return end
 	smoke = nil
 	local body = target()
@@ -554,9 +581,11 @@ tick = function()
 end
 
 local function on_item_use(obj, sec)
-	if not next(soaked) or not cdr_settings.get().smoke_ignite then return end
 	local now = time_global()
-	if is_smoke(sec or obj:section()) then smoke, next_check = { since = now, flick = flick_time(now) }, 0 end
+	local flick = flick_time(now)
+	sec = sec or obj:section()
+	if not flick then effect_until = math.max(effect_until, now + effect_ms(sec)) end
+	if next(soaked) and cdr_settings.get().smoke_ignite and is_smoke(sec) then smoke, next_check = { since = now, flick = flick }, 0 end
 end
 
 -- Start ---------------------------------------------------------------------------------------------------------------
@@ -611,23 +640,37 @@ end
 function pour_from_menu(fuel)
 	local body = menu_pour() and target()
 	if not body then return end
+	order = { id = body:id(), sec = body:section(), fuel = fuel:id(), since = time_global() }
+	set_framing(true)
 	hide_hud_inventory()
-	pour(body, fuel)
+end
+
+order_step = function(o, now)
+	if not hands_free() and now - o.since < MENU_MS then return end
+	order = nil
+	local body = body_of(o.id, o.sec)
+	if body then pour(body, level.object_by_id(o.fuel) or find_item(FUEL)) end
+	rest()
 end
 
 -- Ends ----------------------------------------------------------------------------------------------------------------
 
 local function on_hit(shit)
-	if scene and shit.power > 0 and shit.type ~= hit.radiation then finish("hit") end
+	if not (scene or order) or shit.power <= 0 or shit.type == hit.radiation then return end
+	order = nil
+	finish("hit")
+	rest()
 end
 
 local function on_death()
+	order = nil
 	finish("death")
 end
 
 local function on_net_destroy()
 	finish("the level ends")
 	if flight then end_flight() end
+	order = nil
 	for id in pairs(wet) do stop_wet(id) end
 	set_framing(false)
 	set_ticking(false)

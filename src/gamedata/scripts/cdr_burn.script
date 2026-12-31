@@ -427,9 +427,13 @@ local function char_step(n, f, l, elapsed)
 	end
 end
 
--- Fire position of a body: the middle of it when it has a spine bone, else its origin.
+-- Fire position of a body: its middle. Burer, chimera and the big pseudogiant have no bip01 bones. The object's own position is the last resort
+-- only: the engine puts it a standing height off the root bone, beside or under a lying body.
+local MIDDLE = { "bip01_spine", "spine", "hip" }
 function fire_point(body)
-	if cdr_settings.bone_id(body, "bip01_spine") then return body:bone_position("bip01_spine") end
+	for i = 1, #MIDDLE do
+		if cdr_settings.bone_id(body, MIDDLE[i]) then return body:bone_position(MIDDLE[i]) end
+	end
 	return body:position()
 end
 
@@ -626,6 +630,18 @@ local function is_allowed(v, by_player)
 	return v.burning
 end
 
+-- Will a fire here spread to this body by itself (spread)?
+local function is_reached(body, v)
+	if not cdr_bodies.is_known(body:id()) then return false end
+	local p = fire_point(body)
+	for n, l in pairs(live) do
+		local f = fires[n]
+		if l.here and f and f.stage == STAGE_BURN and (f.x - p.x) ^ 2 + (f.y - p.y) ^ 2 + (f.z - p.z) ^ 2 <= max(v.merge_radius, f.r) ^ 2
+			and not cdr_bury.is_spared(body, f.comm) then return true end
+	end
+	return false
+end
+
 -- A dragged body lies at its drop point. Returns true when the dragger has to light it, else false and why not. Within the
 -- merge radius of a fire it catches fire from that one. Third value true: that is final, no other NPC comes to light it (cdr_unlit).
 -- by_player: the player wants to burn it (cdr_player), which has its own switch; with the NPCs' burning off no fire spreads.
@@ -634,7 +650,10 @@ function on_drop(body, roofed, by_player)
 	if not is_allowed(v, by_player) then return false, "burning off" end
 	local id = body:id()
 	if by_body[id] or burnt[id] then return false, "already burning" end
-	if v.burning and near_fire(fire_point(body), v.merge_radius) then
+	if by_player then
+		-- only a question: the fire finds the body by itself (spread), and one that it spares the player may burn
+		if v.burning and (waiting[id] or is_reached(body, v)) then return false, "a fire is near, it spreads" end
+	elseif v.burning and near_fire(fire_point(body), v.merge_radius) then
 		waiting[id] = waiting[id] or time_global() + SPREAD_MS
 		return false, "a fire is near, it spreads"
 	end

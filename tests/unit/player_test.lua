@@ -214,7 +214,7 @@ T.test("a cigarette lights it when the hands are free again; too near it waits f
 	s.press() s.w:advance(8000)
 	local function smoke() s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test") end
 	s.w.G.SYS_GetParam = function(_, sec, key, def) return sec == "cigarettes_test" and key == "use_sound" and "interface\\inv_smoke" or def end
-	s.w.G.actor_effects = { allow_animation = function() return s.free end }
+	s.w.G.actor_effects = { allow_animation = function() return s.free end, is_animations_on = function() return false end }
 	s.away(3)
 	s.free = false
 	smoke()
@@ -231,7 +231,7 @@ T.test("a cigarette lights it when the hands are free again; too near it waits f
 	s = game()
 	s.press() s.w:advance(8000)
 	s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
-	s.w.G.actor_effects = { allow_animation = function() return true end }
+	s.w.G.actor_effects = { allow_animation = function() return true end, is_animations_on = function() return false end }
 	smoke()
 	s.w:advance(5000)
 	T.eq(s.burns(), false)
@@ -245,8 +245,8 @@ local function redone(dist) -- the body lies 0.8 m further
 	local s = game()
 	s.press() s.w:advance(8000)
 	s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
-	s.w.G.actor_effects = { allow_animation = function() return s.free end }
-	s.w.G.lam2 = { get_current_action = function() return { is_consumed = true, duration = 9.88, tm = 3.85 } end }
+	s.w.G.actor_effects = { allow_animation = function() return s.free end, is_animations_on = function() return false end }
+	s.w.G.lam2 = { is_running = function() return not s.free end, get_current_action = function() return { is_consumed = true, duration = 9.88, tm = 3.85 } end }
 	s.away(dist)
 	s.free, s.played = false, {}
 	s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test")
@@ -315,7 +315,7 @@ T.test("a cigarette waits while somebody stands at the body, 15 s at most", func
 		local s = game()
 		s.press() s.w:advance(8000)
 		s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
-		s.w.G.actor_effects = { allow_animation = function() return true end }
+		s.w.G.actor_effects = { allow_animation = function() return true end, is_animations_on = function() return false end }
 		s.away(3)
 		local near = true
 		s.w.G.cdr_burn.bystander = function() return near end
@@ -335,7 +335,7 @@ T.test("a cigarette waits for the match in the hand: never two in the air; a lev
 		local s = game()
 		s.press() s.w:advance(8000)
 		s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
-		s.w.G.actor_effects = { allow_animation = function() return true end }
+		s.w.G.actor_effects = { allow_animation = function() return true end, is_animations_on = function() return false end }
 		s.away(3)
 		s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test")
 		return s
@@ -388,6 +388,131 @@ T.test("the body goes while fuel is poured: everything comes back", function()
 	s.w:advance(500)
 	T.eq(s.w.input, true)
 	T.eq(s.weapon, "back")
+end)
+
+-- Review of 2.1.0-test6 ----------------------------------------------------------------------------------------------
+
+T.test("item menu with FDDA Redone: the pouring waits until its backpack is closed and it has given the hands back", function()
+	for _, ms in ipairs{ 1500, 9000 } do
+		local s = game()
+		local busy = true
+		s.w.G.lam2 = { is_running = function() return busy end, get_current_action = function() end }
+		s.free = false
+		s.w.G.cdr_player.pour_from_menu(s.w:actor():object("kerosene"))
+		s.w:advance(700)
+		s.free = true                                      -- its motion is over, but it still brings the detector back
+		s.w:advance(ms - 700)
+		T.eq(#s.played, 0)
+		busy = false
+		s.w:advance(8000)
+		T.eq(s.soaked(), ms == 1500)
+		T.eq(s.msg, ms == 9000 and "st_cdr_pl_hands" or nil) -- not forever
+		T.eq(s.w.input, true)
+	end
+end)
+
+T.test("item menu: a level end or a second start while it waits leaves one scene at most", function()
+	local s = game()
+	s.free = false
+	s.w.G.cdr_player.pour_from_menu(s.w:actor():object("kerosene"))
+	s.w:advance(500)
+	s.w.G.SendScriptCallback("actor_on_net_destroy")
+	s.free = true
+	s.w:advance(8000)
+	T.eq(#s.played, 0)
+	s = game{ uses = 3 }
+	s.free = false
+	s.w.G.cdr_player.pour_from_menu(s.w:actor():object("kerosene"))
+	s.w:advance(500)
+	s.free = true
+	s.press()
+	s.w:advance(12000)
+	T.eq(#s.played, 1)
+	T.eq(s.left, 2)
+end)
+
+T.test("item menu: a hit while it waits calls the pouring off", function()
+	local s = game()
+	s.free = false
+	s.w.G.cdr_player.pour_from_menu(s.w:actor():object("kerosene"))
+	s.w:advance(500)
+	s.w.G.SendScriptCallback("actor_on_before_hit", { power = 0.1, type = 5 }, 1, {})
+	s.free = true
+	s.w:advance(3000)
+	T.eq(#s.played, 0)
+	T.eq(s.w.input, true)
+end)
+
+T.test("a smoke without a motion of the hands (plain Anomaly): the ember flies when the game gives the weapon back; no scene before", function()
+	local s = game()
+	s.press() s.w:advance(8000)
+	s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
+	s.w.G.actor_effects = { allow_animation = function() return true end, is_animations_on = function() return true end }
+	s.away(3)
+	s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes")
+	s.w:advance(5000)
+	T.eq(s.playing("cdr_butt"), 0)
+	s.press()
+	T.eq(s.msg, "st_cdr_pl_hands")
+	T.eq(s.has("matches"), true)
+	s.w:advance(4500)
+	T.eq(s.playing("cdr_butt"), 0)
+	T.eq(s.burns(), false)
+	s.w:advance(1500)
+	T.eq(s.burns(), true)
+end)
+
+-- A fire 3 m from the player's body, lit by a stalker; spared: that fire leaves the body alone (a friend, to be buried)
+local function beside_fire(spared, items, unknown)
+	local s = game{ items = items }
+	local w, G = s.w, s.w.G
+	local other = w:npc{ at = { 0, 0, 3 } }
+	w:kill(other, w:actor())
+	for _, o in ipairs{ other, s.body } do
+		local f = w:e(o).fake
+		f.get_bone_id = function() return 65535 end
+		f.get_default_shaders, f.get_shaders, f.set_shader = function() return {} end, function() return {} end, function() end
+	end
+	G.cdr_bury.is_spared = function(b) return spared and b:id() == s.id end
+	G.release_body_manager.get_release_body_manager().release_objects_table = { [s.id] = not unknown or nil }
+	T.ok(G.cdr_burn.start(other, "stalker"))
+	return s
+end
+
+T.test("the keys pressed over a body beside a fire set nothing alight by themselves", function()
+	local s = beside_fire(true, {})
+	s.press()
+	T.eq(s.msg, "st_cdr_pl_no_fuel")
+	s.away(6)
+	s.w:advance(20000)
+	T.eq(s.burns(), false)
+	s = beside_fire(true)
+	s.press() s.w:advance(8000)
+	T.eq(s.soaked(), true)                                  -- the player may burn it, with fuel
+	s = beside_fire(false)
+	s.press()
+	T.eq(s.msg, "st_cdr_pl_spreads")
+	T.eq(#s.played, 0)
+	s.away(6)
+	s.w:advance(20000)
+	T.eq(s.burns(), true)
+	s = beside_fire(false, nil, true)                       -- a body the game does not list: no fire spreads to it
+	s.press() s.w:advance(8000)
+	T.eq(s.soaked(), true)
+end)
+
+T.test("chimera, burer, big pseudogiant: no bip01 bones; their place is read from the bones they have", function()
+	local s = game()
+	local e = s.w:e(s.body)
+	e.at = { 1.5, -1.5, 0.8 }                                -- the object's own place: off the ragdoll
+	e.fake.get_bone_id = function(_, n) return n == "spine" and 5 or n == "hip" and 1 or 65535 end
+	e.fake.bone_position = function(_, n) return s.w.G.vector():set(n == "spine" and 0.3 or 0, 0.2, 0.8) end
+	T.eq(s.press(), false)
+	T.eq(s.msg, nil)
+	s.w:advance(8000)
+	T.eq(s.soaked(), true)
+	local p = s.w.G.cdr_burn.fire_point(s.body)
+	T.eq(p.x, 0.3) T.eq(p.y, 0.2)
 end)
 
 return T.run()
