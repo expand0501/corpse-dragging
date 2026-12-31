@@ -525,3 +525,23 @@ Values and reasons: `docs\notes.md` "State detail".
 - Match flame `cdr_match_hand`: needs `particles\alpha_add` (the picture's colour fills the whole square); its path follows the match to the end (seen, run -152158). Rate 40 flickered, 150 at 0.05 s left a trail of up to four flames; now 300 at 0.025 s, **not seen in game yet**.
 - The patch lies in the world: it does not follow a soaked body that is dragged away.
 - Other way: `set_shader` on the body with its own texture (as the charred skin does): follows the body, but wets whole parts evenly and must suit every outfit's shader.
+
+## Cigarette animations to be remade (Expand, 2026-12-31; not started, no design yet)
+
+Expand, after the clip of 2.1.0-test5: "Nah, we need to remake those cigarette animations". Not said yet: what exactly is wrong, and which part to remake. Ask before building.
+
+What test5 shows: FDDA Redone's hand flicks the cigarette, which flies off to the left; our ember flies from the hand to the body at the same time. So two things leave the hand in two directions (my guess at what bothers Expand).
+
+| What | Verified 2026-12-31 |
+|---|---|
+| Short smoke | hands `asnen_cigarette` (593 frames), cigarette `cigarette` in `cigar1.omf`; leaves the fingers at about frame 575 |
+| Long smoke (Shift or "enjoy") | hands `hands_asnen_cigarette_long` (1343), cigarette `cigarette_long` (1344); leaves at about frame 1317 |
+| Speed | both played at 2 (60 frames a second): 9.9 s and 22.4 s |
+| Files | FDDA Redone (`447-`): `zzzzzzzzzzzzzzz_anens_cig.omf` (hands), `wpn_eat\injectors\cigar1.omf` (cigarette, bone 1 = `cig_body` moves); older copies in "Asnen's and Grok's Better Cigarettes Animations" |
+| Who plays it | FDDA Redone, `liz_fdda_redone_consumables` through `lam2`; Corpse Dragging only reads its time (`cdr_player` `flick_time`) |
+
+Open, for the brief:
+- Only the end (the flick) or the whole smoke? Only next to a soaked body or always? Always would change FDDA Redone's animation for every smoke, not a thing Corpse Dragging does today.
+- Changing a file of FDDA Redone or Asnen's animations: the authors' permission and credit, as for Animated Campfire Ignition; a replaced file also conflicts with those mods. An own motion for the throw, played after or in place of the end of theirs, avoids both.
+- Does the cigarette itself fly to the body (as the match does since test4), and does the ember effect then go?
+- Without FDDA Redone there is no cigarette in the hand: the ember alone, as now?
