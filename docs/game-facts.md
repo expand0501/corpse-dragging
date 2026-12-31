@@ -37,6 +37,7 @@ Fact | source | mirror | date read. Read a line again when its source file chang
 - `level.get_target_obj()` is the first thing on the camera's ray, whatever the distance: a body 40 m below counts (run 20261231-160500) | `level_script.cpp:2156` | xray-monolith-baseline | 2026-12-31
 - FDDA Redone eats the item at about a third of its animation, `actor_on_item_use` comes then | `liz_fdda_redone_consumables.script:170-185, 312` | installed | 2026-12-31
 - `use1`-`use10_functor` of an item section: called with the object, a text = the menu entry, false = none | `ui_inventory.script` `Name_Custom` | vanilla, UI Rework | 2026-12-31
+- FDDA Redone eats an item `tm` s after its motion's start (`is_consumed` true just before); `lam2.get_current_action()` then gives `duration` and `tm` in seconds | `liz_fdda_redone_consumables.script`, `lam2.script` | FDDA Redone, run 20261231-171250 | 2026-12-31
 
 ## Dialogs
 - Walking away does not end a dialog, and trading starts without ending it: `is_talking()` covers both | `UITalkWnd.cpp:206, 336-350` | xray-monolith-baseline | 2026-12-27

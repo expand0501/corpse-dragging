@@ -233,6 +233,33 @@ T.test("a cigarette lights it when the hands are free again; too near it waits f
 	T.eq(s.burns(), true)
 end)
 
+T.test("a cigarette of FDDA Redone: the ember starts at the flick, before the hands are free; a smoke cut short: at once", function()
+	for _, cut in ipairs{ false, true } do
+		local s = game()
+		s.press() s.w:advance(8000)
+		s.w.G.SYS_GetParam = function(_, _, key, def) return key == "use_sound" and "interface\\inv_smoke" or def end
+		s.w.G.actor_effects = { allow_animation = function() return s.free end }
+		-- eaten 3.85 s into a motion of 9.88 s: 6.03 s are left, the flick is 0.33 s before the end
+		s.w.G.lam2 = { get_current_action = function() return { is_consumed = true, duration = 9.88, tm = 3.85 } end }
+		s.away(3)
+		s.free = false
+		s.w.G.SendScriptCallback("actor_on_item_use", s.w:actor(), "cigarettes_test")
+		if cut then
+			s.w:advance(3000)
+			T.eq(s.playing("cdr_butt"), 0)
+			s.free = true
+			s.w:advance(300)
+		else
+			s.w:advance(5600)
+			T.eq(s.playing("cdr_butt"), 0)
+			s.w:advance(200)
+		end
+		T.eq(s.playing("cdr_butt"), 1)
+		s.w:advance(1000)
+		T.eq(s.burns(), true)
+	end
+end)
+
 T.test("a cigarette waits while somebody stands at the body, 15 s at most", function()
 	for _, leaves in ipairs{ true, false } do
 		local s = game()

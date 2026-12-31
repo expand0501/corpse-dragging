@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test5
+
+- With FDDA Redone the ember now flies to the body the moment the fingers flick the cigarette away, in the short and the long smoke. Before, it came almost a second later.
+
 ## 2.1.0-test4
 
 - Fix: the thrown match flies to the body in one curve. Before, it first began to fall at your feet and then changed its way.

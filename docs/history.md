@@ -2256,4 +2256,10 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Expand: the match first looks as if it drops close, then its way is worked out anew and it flies much further. Cause (verified by the numbers of the model): the script's flight began at frame 93, when the borrowed motion had already slowed the match and let it sink for three frames.
 - The flight now begins at frame 89, at the fingers and on the way up (`FLAME` two rows), 6 m/s instead of 5. The model's own flame is never seen; its match flies along with the flame (`tools\cdr_match_release.py`, places solved in Blender for a body 3.2 m away; further off the match ends a little beside its flame, inferred).
 - Run 20261231-164642 (open game, match scene at a fifth of the speed) PASS: one curve, but the unlit match darted back to the box for one frame; hence the way above. Run 20261231-165159 (normal launch, same slow scene) PASS, 17 checks: match and flame fly together to the body.
-- Open: the cigarette's ember still starts about 0.7 s late.
+
+## 2.1.0-test5: the ember starts at the flick (2026-12-31)
+
+- `cdr_player` `flick_time`: when the cigarette is eaten, FDDA Redone's running action (`lam2.get_current_action()`: `duration`, `tm`, seconds) tells when its motion ends; the ember starts `FLICK` 0.33 s before. By the keys of the cigarette models it leaves the fingers 0.3 s (short, 593 frames) and 0.43 s (long, 1343 frames) before the end, both at double speed. Without FDDA Redone, or a smoke cut short: when the hands are free, as before.
+- Review (`gamma-reviewer`): no fault in the mod; the test's timing check was too loose, tightened.
+- One open game (`Claude Test`, Quark, live link), no normal launch: run 20261231-170716 UNCLEAR (the aim at a body from 3.2 m was blocked; the test now steps around the body), run 20261231-171250 PASS, 24 checks: ember 0.32 s before the end of the motion, short (9.9 s) and long (22.4 s) smoke. Pictures show it leave the hand as the fingers let go.
+- Not played: a smoke cut short, smoking without FDDA Redone (offline tests only).
