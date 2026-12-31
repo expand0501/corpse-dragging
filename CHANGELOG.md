@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test2
+
+- Fix: a second burning match no longer falls at your feet; only the match that flies to the body is seen.
+
 ## 2.1.0-test1
 
 You can now burn bodies yourself, in first person.

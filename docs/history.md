@@ -2238,3 +2238,9 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Run 20261231-161319 PASS, 17 checks: hint too far, pour by Alt + use, one use of kerosene, hint too near, match, menu, cigarette 10.6 s after the start (FDDA Redone, short animation). Pictures: one flame, no trail, flies on to the body; the unlit match itself drops near the feet for a moment.
 - Review (`gamma-reviewer`): no fault in the mod, two weak checks in the scenario, fixed before the run.
 - Not played: normal launch, real key presses, hit during a scene, save and load while soaked, the long smoke, mutants, night, other outfits, other profiles.
+
+## 2.1.0-test2: no second match (2026-12-31)
+
+- Expand: a fire source drops right in front of the player while another one flies to the body. Cause (verified): the motion of Animated Campfire Ignition drops the match, with its own flame, from frame 94 on; `cdr_player` throws its flame at frame 93.
+- `tools\cdr_match_release.py` rewrote `cdr_hud_match.ogf`: from frame 94 on the match is back in the box and the flame below the view. Seen in Blender (hands view 0.6), not played.
+- The cigarette: Corpse Dragging draws none and throws none. What falls is part of FDDA Redone's animation, its glow comes from Cigarette Ember Light; unchanged.
