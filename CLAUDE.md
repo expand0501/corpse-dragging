@@ -69,7 +69,7 @@ The rules in short. Dates, numbers, file names and reasons of each row: `docs\no
 
 Conflicts: none known.
 
-## Open items (2.0.3 released 2026-12-28)
+## Open items (2.1.0 released 2027-01-02)
 
 **Next**
 - A full code review of the whole mod is planned. Clean launch of the whole suite `cdr2` still to do.
