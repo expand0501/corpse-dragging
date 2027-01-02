@@ -7,8 +7,9 @@ bone of the model's [particle_bones] list (stalkers: head, spine, forearms, thig
 script: obj:start_particles(name, bone). That call turns the effect: its local z is up.
 The author of Particles Cinematic VFX allowed the use of the textures (Expand, 2026-12-22).
 
-Run:  python cdr_flame_particle.py   -> src\\gamedata: particles\\cdr\\cdr_body_*.pe / .pg, textures\\cdr\\cdr_flame*.dds
+Run:  python cdr_flame_particle.py   -> src\\gamedata: particles\\cdr\\cdr_body_{burn,glow}*.pe, textures\\cdr\\cdr_flame*.dds
       python cdr_flame_particle.py preview <backdrop picture> <pixels per metre>   -> reports\\cdr-flame\\preview.png and preview.gif
+The group that plays them, cdr_body_fire*.pg: cdr_tongue_particle.py.
 The preview runs the numbers through a copy of the engine's actions (particle_actions_collection.cpp); no depth, no game light.
 """
 import json
@@ -28,7 +29,8 @@ FPS_ANIM, GRID, AGE = 32.0, 4, 1.5  # flipbook of blow_00, age limit of both eff
 # rate per s, radius of the source (m), size at birth and grown (m), rise (m/s, from-to), drift (m/s), glow size (m) and rate
 OLD = dict(rate=12, r=0.0, s0=1.5, s1=2.0, up=(-0.25, 0.25), drift=0.6, glow=1.5, glow1=4.0, glow_rate=5)
 # lift (m): the source lies that far over the bone, which is inside the body: from there the body hid most of the flames (Expand's picture, 2026-12-25)
-NEW = dict(rate=8, r=0.28, s0=0.45, s1=1.3, up=(0.15, 0.70), drift=0.14, glow=0.6, glow1=1.4, glow_rate=1.2, lift=0.15)
+# rate 1.8 (was 8 until 2.1.0-test7): in full these flames outshine the tongues between them (cdr_tongue_particle.py)
+NEW = dict(rate=1.8, r=0.28, s0=0.45, s1=1.3, up=(0.15, 0.70), drift=0.14, glow=0.6, glow1=1.4, glow_rate=1.2, lift=0.15)
 # the eight burn bones of the stalker on the backdrop reports\\cdr-flame\\tile.png, pixels: head, spine, forearms, thighs, calves
 BONES = [(352, 392), (285, 378), (272, 344), (268, 432), (222, 360), (215, 390), (170, 357), (155, 398)]
 
@@ -94,12 +96,6 @@ def build():
                      ("action_0001", "flt_0003"): "%.6f" % s["glow_rate"]})
         write("cdr_body_burn%s.pe" % sfx, effect("campfire_flame_hd_blow_00", "cdr\\cdr_flame", 1 | 1 << 10 | 1 << 11, flame))
         write("cdr_body_glow%s.pe" % sfx, effect("campfire_flame_hd_blow_06", "cdr\\cdr_flame_glow", 1, glow))
-        group = ["; Corpse Dragging by Expand - one flame on a bone of a burning body (tools\\cdr_flame_particle.py)", "[_group]", "version = 3",
-                 "flags = 0", "effects_count = 2", "timelimit = 0"]
-        for i, name in enumerate(("glow", "burn")):
-            group += ["", "[effect_%04d]" % i, "effect_name = cdr\\cdr_body_%s%s" % (name, sfx), "on_play_child =", "on_birth_child =",
-                      "on_death_child =", "time0 = 0", "time1 = 0", "flags = 5"]
-        write("cdr_body_fire%s.pg" % sfx, group)
     for src, dst in (("crysis_3\\fireball_anim_b.dds", "cdr_flame.dds"), ("unrealengine\\PuffColorSplash.dds", "cdr_flame_glow.dds")):
         shutil.copyfile(os.path.join(mod_dir(), "textures", *src.split("\\")), os.path.join(GD, "textures", "cdr", dst))
 

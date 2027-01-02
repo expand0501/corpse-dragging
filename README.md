@@ -13,6 +13,8 @@ Report issues with the MO2 profile, engine build, MCM settings and the `[CDR]` l
 
 By Expand.
 
+Reference: the flame tongues on burning bodies are our own rework, with the burning barrel of the mod Arrival as reference.
+
 ## По-русски
 
 NPC лагерей и баз в S.T.A.L.K.E.R. Anomaly G.A.M.M.A. вытаскивают тела мёртвых сталкеров и мутантов из лагеря со своей

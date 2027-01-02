@@ -3,7 +3,7 @@
 [_effect]
 action_count = 5
 flags = 3073
-max_particles = 22
+max_particles = 7
 version = 1
 
 [action_0000]
@@ -23,7 +23,7 @@ flags = 1
 flt_0000 = 0.000000
 flt_0001 = 1.000000
 flt_0002 = 0.000000
-flt_0003 = 8.000000
+flt_0003 = 1.800000
 flt_0004 = 0.000000
 version = 1
 

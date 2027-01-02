@@ -1,0 +1,97 @@
+; Corpse Dragging by Expand - flame tongues on a burning body (tools\cdr_tongue_particle.py)
+[_effect]
+version = 1
+max_particles = 9
+flags = 39937
+action_count = 5
+
+[sprite]
+shader = cdr_flame
+texture = cdr\cdr_tongue
+
+[frame]
+tex_size = 0.0625, 0.2500
+reserved = 0, 0
+dim_x = 16
+frame_count = 64
+speed = 30
+
+[align_to_path]
+default_rotation = -1.5708, 0, 0
+
+[action_0000]
+action_name = killold
+action_type = 10
+flags = 1
+version = 1
+flt_0000 = 1.0
+bool_0000 = off
+
+[action_0001]
+action_name = source
+action_type = 21
+flags = 1
+version = 1
+flt_0000 = 0
+flt_0001 = 1
+flt_0002 = 0
+flt_0003 = 7
+flt_0004 = 0
+bool_0000 = on
+bool_0001 = off
+
+[domain_action_0001_0000]
+type = 1
+v0 = 0.6500, 0.5330, 0.4420
+v1 = 0.6500, 0.6500, 0.6500
+v2 = 0, 0, 0
+
+[domain_action_0001_0001]
+type = 4
+v0 = -0.1440, -0.1440, 0.0691
+v1 = 0.1440, 0.1440, 0.1728
+v2 = 0, 0, 0
+
+[domain_action_0001_0002]
+type = 0
+v0 = 0.0000, 0.0000, 0.0000
+v1 = 0.0000, 0.0000, 0.0000
+v2 = 0, 0, 0
+
+[domain_action_0001_0003]
+type = 1
+v0 = 0.1296, 0.2304, 0.0000
+v1 = 0.2160, 0.3917, 0.0000
+v2 = 0, 0, 0
+
+[domain_action_0001_0004]
+type = 1
+v0 = 0.0000, 0.0000, 0.0749
+v1 = 0.0000, 0.0000, 0.1210
+v2 = 0, 0, 0
+
+[action_0002]
+action_name = targetcolor
+action_type = 23
+flags = 1
+version = 1
+flt_0000 = 0
+flt_0001 = 6
+flt_0002 = 0.5
+flt_0003 = 1
+vec_0000 = 1.0000, 0.6000, 0.4000
+
+[action_0003]
+action_name = move
+action_type = 12
+flags = 1
+version = 1
+
+
+[action_0004]
+action_name = targetsize
+action_type = 24
+flags = 1
+version = 1
+vec_0000 = 0.2880, 0.5760, 1.0000
+vec_0001 = 2.6000, 2.6000, 0.0010

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test8
+
+- New flames on burning bodies: upright tongues between the round flames, with a little blue low on the body.
+
 ## 2.1.0-test7
 
 - Fix: with FDDA Redone, "Pour on the body" in the item menu works.
