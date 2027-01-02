@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<string id="st_cdr_grave_use">
+		<text>Прочитать надпись</text>
+	</string>
+	<string id="st_cdr_grave_died">
+		<text>Смерть:</text>
+	</string>
+	<string id="st_cdr_grave_buried">
+		<text>Похороны:</text>
+	</string>
+	<string id="st_cdr_grave_close">
+		<text>[Использовать] или [Esc] - закрыть</text>
+	</string>
+	<string id="st_cdr_grave_f_stalker_1">
+		<text>Вольный сталкер. Отчёт держать было не перед кем, кроме Зоны.</text>
+	</string>
+	<string id="st_cdr_grave_f_stalker_2">
+		<text>Без знамени и приказов. Ещё один из тех, кто пришёл за удачей.</text>
+	</string>
+	<string id="st_cdr_grave_f_bandit_1">
+		<text>Из братков. Но могилу всё равно вырыли.</text>
+	</string>
+	<string id="st_cdr_grave_f_bandit_2">
+		<text>Жизнь за чужой счёт. Здесь никто ничего не требует назад.</text>
+	</string>
+	<string id="st_cdr_grave_f_dolg_1">
+		<text>Чёрно-красные цвета Долга. Караул окончен.</text>
+	</string>
+	<string id="st_cdr_grave_f_dolg_2">
+		<text>Долг хотел сдержать Зону. Дальше это будут делать другие.</text>
+	</string>
+	<string id="st_cdr_grave_f_freedom_1">
+		<text>Из Свободы. Перекличек больше не будет, да их и было немного.</text>
+	</string>
+	<string id="st_cdr_grave_f_freedom_2">
+		<text>Свободовская нашивка. Зона для всех - так говорили.</text>
+	</string>
+	<string id="st_cdr_grave_f_csky_1">
+		<text>Чистое Небо. Небольшой лагерь, и одна койка опустела.</text>
+	</string>
+	<string id="st_cdr_grave_f_csky_2">
+		<text>Из Чистого Неба, где хотели понять это место.</text>
+	</string>
+	<string id="st_cdr_grave_f_ecolog_1">
+		<text>Работа с учёными. Записи так и не закончены.</text>
+	</string>
+	<string id="st_cdr_grave_f_ecolog_2">
+		<text>Приехали изучать Зону - и в ней остаются.</text>
+	</string>
+	<string id="st_cdr_grave_f_killer_1">
+		<text>Наёмник. Такое в контракт не входит.</text>
+	</string>
+	<string id="st_cdr_grave_f_killer_2">
+		<text>Работа за деньги. Следующий заказ возьмёт кто-то другой.</text>
+	</string>
+	<string id="st_cdr_grave_f_army_1">
+		<text>Военный. Далеко от казармы и ещё дальше от дома.</text>
+	</string>
+	<string id="st_cdr_grave_f_army_2">
+		<text>Солдатская судьба. Рапорт будет коротким.</text>
+	</string>
+	<string id="st_cdr_grave_f_monolith_1">
+		<text>Из Монолита. Что бы там ни звало, теперь тихо.</text>
+	</string>
+	<string id="st_cdr_grave_f_monolith_2">
+		<text>Нашивка Монолита. Об имени мало кто спросит.</text>
+	</string>
+	<string id="st_cdr_grave_f_renegade_1">
+		<text>Ренегат. Мало где принимали. Здесь приняли.</text>
+	</string>
+	<string id="st_cdr_grave_f_renegade_2">
+		<text>Со всей Зоной в ссоре. Теперь это позади.</text>
+	</string>
+	<string id="st_cdr_grave_f_greh_1">
+		<text>Из Греха. Во что бы ни верили, земля одна.</text>
+	</string>
+	<string id="st_cdr_grave_f_greh_2">
+		<text>Нашивка Греха. Холмик такой же, как все.</text>
+	</string>
+	<string id="st_cdr_grave_f_isg_1">
+		<text>ИСГ. Пришли извне по чьему-то приказу.</text>
+	</string>
+	<string id="st_cdr_grave_f_isg_2">
+		<text>Чужое снаряжение, здешняя земля.</text>
+	</string>
+	<string id="st_cdr_grave_r_1_1">
+		<text>В Зоне совсем недолго.</text>
+	</string>
+	<string id="st_cdr_grave_r_1_2">
+		<text>Тропы ещё только учить и учить.</text>
+	</string>
+	<string id="st_cdr_grave_r_1_3">
+		<text>Новичок. Зона не ждёт, пока выучишься.</text>
+	</string>
+	<string id="st_cdr_grave_r_2_1">
+		<text>Троп пройдено достаточно, чтобы им не верить.</text>
+	</string>
+	<string id="st_cdr_grave_r_2_2">
+		<text>Не новичок. Умение читать полёт болта было.</text>
+	</string>
+	<string id="st_cdr_grave_r_2_3">
+		<text>Бывалая душа. Не один выброс за плечами.</text>
+	</string>
+	<string id="st_cdr_grave_r_3_1">
+		<text>Имя, которое знали у костров.</text>
+	</string>
+	<string id="st_cdr_grave_r_3_2">
+		<text>Дольше большинства здесь мало кто держится.</text>
+	</string>
+	<string id="st_cdr_grave_r_3_3">
+		<text>Старожил. Дорогу спрашивали именно здесь.</text>
+	</string>
+	<string id="st_cdr_grave_c_1">
+		<text>Здесь дорога кончается.</text>
+	</string>
+	<string id="st_cdr_grave_c_2">
+		<text>Остальное Зона оставит себе.</text>
+	</string>
+	<string id="st_cdr_grave_c_3">
+		<text>Кто-то не пожалел времени на могилу.</text>
+	</string>
+	<string id="st_cdr_grave_c_4">
+		<text>Проходи тихо.</text>
+	</string>
+	<string id="st_cdr_grave_c_5">
+		<text>Дежурств больше не будет.</text>
+	</string>
+	<string id="st_cdr_grave_c_6">
+		<text>Отдыхай. Нести больше нечего.</text>
+	</string>
+	<string id="st_cdr_grave_c_7">
+		<text>Крест, противогаз, имя.</text>
+	</string>
+	<string id="st_cdr_grave_c_8">
+		<text>Помяни, если есть чем.</text>
+	</string>
+	<string id="st_cdr_grave_c_9">
+		<text>Пусть земля будет пухом.</text>
+	</string>
+	<string id="st_cdr_grave_c_10">
+		<text>Больше сказать нечего.</text>
+	</string>
+	<string id="st_cdr_grave_c_11">
+		<text>Запомни имя хотя бы на день.</text>
+	</string>
+	<string id="st_cdr_grave_c_12">
+		<text>Костёр горит дальше.</text>
+	</string>
+</string_table>

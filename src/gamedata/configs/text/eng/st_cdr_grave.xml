@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<string id="st_cdr_grave_use">
+		<text>Read the grave</text>
+	</string>
+	<string id="st_cdr_grave_died">
+		<text>Died:</text>
+	</string>
+	<string id="st_cdr_grave_buried">
+		<text>Buried:</text>
+	</string>
+	<string id="st_cdr_grave_close">
+		<text>[Use] or [Esc] to close</text>
+	</string>
+	<string id="st_cdr_grave_f_stalker_1">
+		<text>A free stalker. Answered to no one but the Zone.</text>
+	</string>
+	<string id="st_cdr_grave_f_stalker_2">
+		<text>No banner, no orders. One more who came to try their luck.</text>
+	</string>
+	<string id="st_cdr_grave_f_bandit_1">
+		<text>Ran with the bandits. Still gets a grave.</text>
+	</string>
+	<string id="st_cdr_grave_f_bandit_2">
+		<text>Lived by other people's rucksacks. Here nobody is taking anything back.</text>
+	</string>
+	<string id="st_cdr_grave_f_dolg_1">
+		<text>Wore the red and black of Duty. Off watch now.</text>
+	</string>
+	<string id="st_cdr_grave_f_dolg_2">
+		<text>Duty meant to hold the Zone back. The work goes on without this one.</text>
+	</string>
+	<string id="st_cdr_grave_f_freedom_1">
+		<text>Of Freedom. No more roll calls, not that there were many.</text>
+	</string>
+	<string id="st_cdr_grave_f_freedom_2">
+		<text>Freedom's own. Wanted the Zone open to all.</text>
+	</string>
+	<string id="st_cdr_grave_f_csky_1">
+		<text>Clear Sky. A small camp, and one bed empty now.</text>
+	</string>
+	<string id="st_cdr_grave_f_csky_2">
+		<text>Of Clear Sky, who wanted to understand this place.</text>
+	</string>
+	<string id="st_cdr_grave_f_ecolog_1">
+		<text>Worked with the scientists. The notes stay unfinished.</text>
+	</string>
+	<string id="st_cdr_grave_f_ecolog_2">
+		<text>Came to study the Zone, and stays in it.</text>
+	</string>
+	<string id="st_cdr_grave_f_killer_1">
+		<text>A mercenary. No contract covers this.</text>
+	</string>
+	<string id="st_cdr_grave_f_killer_2">
+		<text>Worked for pay. Somebody else will take the next job.</text>
+	</string>
+	<string id="st_cdr_grave_f_army_1">
+		<text>Military. Far from the barracks and farther from home.</text>
+	</string>
+	<string id="st_cdr_grave_f_army_2">
+		<text>A soldier. The report will be short.</text>
+	</string>
+	<string id="st_cdr_grave_f_monolith_1">
+		<text>Of the Monolith. Whatever was heard calling, it is quiet now.</text>
+	</string>
+	<string id="st_cdr_grave_f_monolith_2">
+		<text>A Monolith patch. Few will ask for the name.</text>
+	</string>
+	<string id="st_cdr_grave_f_renegade_1">
+		<text>A renegade. Not many places would take them in. This one did.</text>
+	</string>
+	<string id="st_cdr_grave_f_renegade_2">
+		<text>Had fallen out with most of the Zone. That is over.</text>
+	</string>
+	<string id="st_cdr_grave_f_greh_1">
+		<text>Of Sin. Whatever they believed, the ground is the same.</text>
+	</string>
+	<string id="st_cdr_grave_f_greh_2">
+		<text>A Sin patch. The mound looks like any other.</text>
+	</string>
+	<string id="st_cdr_grave_f_isg_1">
+		<text>ISG. Came from outside on someone's orders.</text>
+	</string>
+	<string id="st_cdr_grave_f_isg_2">
+		<text>Foreign kit, local soil.</text>
+	</string>
+	<string id="st_cdr_grave_r_1_1">
+		<text>Had not been in the Zone long.</text>
+	</string>
+	<string id="st_cdr_grave_r_1_2">
+		<text>Still learning the paths.</text>
+	</string>
+	<string id="st_cdr_grave_r_1_3">
+		<text>Green. The Zone does not wait for anyone to learn.</text>
+	</string>
+	<string id="st_cdr_grave_r_2_1">
+		<text>Had walked enough paths to know better than to trust them.</text>
+	</string>
+	<string id="st_cdr_grave_r_2_2">
+		<text>Not new here. Knew how to read a bolt's fall.</text>
+	</string>
+	<string id="st_cdr_grave_r_2_3">
+		<text>Seasoned. Had seen a few blowouts through.</text>
+	</string>
+	<string id="st_cdr_grave_r_3_1">
+		<text>A name people knew at the campfires.</text>
+	</string>
+	<string id="st_cdr_grave_r_3_2">
+		<text>Had lasted longer than most ever do.</text>
+	</string>
+	<string id="st_cdr_grave_r_3_3">
+		<text>Old hand. Others asked which way to go.</text>
+	</string>
+	<string id="st_cdr_grave_c_1">
+		<text>The road ends here.</text>
+	</string>
+	<string id="st_cdr_grave_c_2">
+		<text>The Zone keeps the rest.</text>
+	</string>
+	<string id="st_cdr_grave_c_3">
+		<text>Somebody took the time to dig.</text>
+	</string>
+	<string id="st_cdr_grave_c_4">
+		<text>Walk on quietly.</text>
+	</string>
+	<string id="st_cdr_grave_c_5">
+		<text>No more watches.</text>
+	</string>
+	<string id="st_cdr_grave_c_6">
+		<text>Rest. Nothing left to carry.</text>
+	</string>
+	<string id="st_cdr_grave_c_7">
+		<text>A cross, a mask, a name.</text>
+	</string>
+	<string id="st_cdr_grave_c_8">
+		<text>Pour one out, if you have any.</text>
+	</string>
+	<string id="st_cdr_grave_c_9">
+		<text>May the ground lie soft.</text>
+	</string>
+	<string id="st_cdr_grave_c_10">
+		<text>That is all there is to say.</text>
+	</string>
+	<string id="st_cdr_grave_c_11">
+		<text>Remember the name for a day, at least.</text>
+	</string>
+	<string id="st_cdr_grave_c_12">
+		<text>The fire burns on without them.</text>
+	</string>
+</string_table>

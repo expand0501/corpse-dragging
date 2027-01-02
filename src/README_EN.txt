@@ -1,4 +1,4 @@
-Corpse Dragging 2.1.0-test10 by Expand
+Corpse Dragging 2.1.0-test11 by Expand
 
 Idle NPCs of a base or camp drag dead stalkers and mutants out of it, drop them beyond the camp edge and go back
 to what they were doing. The dragger crouches and pulls the body behind it with one hand (own animation, MCM option).
@@ -40,6 +40,9 @@ Burying (MCM, on by default; off = everybody is burned):
   - The NPC digs beside the body for about 65 s (MCM) and throws the earth on it until a mound covers it. The body and
     everything on it are gone then, so loot what you want first. A cross with a gas mask is set on the grave.
     The grave stays 30 minutes (MCM).
+  - You can read a cross: look at it and press Use. A window shows the dead stalker's name, faction, rank, time of death and a few
+    words about them (MCM "Read the graves"). When the time of death is not known, it shows the time of burial. Graves dug before
+    this version have nothing to read.
   - No soft ground outside the camp: the body is only dragged out. An interrupted grave is finished later by another NPC of the camp.
 
 Burning (MCM "Burn dragged bodies", on by default; off = these bodies are only dragged out):
@@ -71,7 +74,7 @@ Credits: the grave cross model is by facelessez, from "Even More Hideout Furnitu
 Install: MO2, any priority.
 Settings: MCM > Corpse Dragging (on/off, bodies moved at the same time, wait time, drop distance for faction bases (50 m by default), camps (50 m) and campfires (30 m), off-pavement drop, drag
 animation, carrying small mutants, two NPCs for a pseudogiant, pull strength, heavy body types; burying: digging time,
-grave time; sounds: on/off, volume; burning: fire radius,
+grave time, reading the graves; sounds: on/off, volume; burning: fire radius,
 spreading distance, bodies burning at once, burning and ash time, warm hands, fire light; throwing: distance, helper,
 light body types; debug log).
 Mid-playthrough: safe to add. Fires, ash piles and graves are objects stored in your save. To remove the mod, switch burning

@@ -6,6 +6,7 @@
 -- The digging runs in the NPC's action (cdr_scheme, phase "bury"). Everything else is one 1 s check, registered only while a grave exists.
 -- Times in game time and saved in m_data, as for the fires (cdr_burn).
 
+-- luacheck: globals cdr_grave
 local SHOVEL, SHOVEL_MODEL = "cdr_shovel", "dynamics\\workshop_room\\lopata.ogf" -- vanilla model
 local SOIL, SOIL_MODEL = "cdr_soil", "dynamics\\cdr\\cdr_soil.ogf" -- the earth on the blade, made in the shovel's own space (tools\cdr_build_soil.py)
 local LEFT, RIGHT = "bip01_l_hand", "bip01_r_hand"
@@ -97,7 +98,7 @@ local OLD_STAGES = { [0] = 0, 3, 6, 8 }
 local sqrt, sin, cos, atan, atan2, abs, max, min, floor = math.sqrt, math.sin, math.cos, math.atan, math.atan2, math.abs, math.max, math.min, math.floor
 
 local graves     -- saved: number -> { body, body_sec, camp (smart id), n = strokes needed, done, stage, x, y, z, yaw, lv, gv, mound, mound_sec, old, old_sec,
-                 -- cross, cross_due = it is not set yet, cover = the body goes when the last mound is there, over = finished, lost = the body lies elsewhere, t0 (CTime table), life_s,
+                 -- info = what the cross's window shows (cdr_grave describe), cross, cross_due = it is not set yet, cover = the body goes when the last mound is there, over = finished, lost = the body lies elsewhere, t0 (CTime table), life_s,
                  -- pits = list of { id, sec, size, x, z, old, old_sec, y = its height before it sinks }, pits_ms = time since the body is covered, wait = { mound, pit, cross = { id, sec } }: made, still under the ground } }
 local by_body    -- body id -> grave number, until the body is covered
 local workers    -- grave number -> NPC id (not saved)
@@ -419,6 +420,7 @@ tick = function()
 	tick_ms = now + TICK_MS
 	cdr_lines.step(now)
 	local gt = game.get_game_time()
+	local show_info = cdr_settings.get().grave_info
 	for n, g in pairs(graves) do
 		for _, p in ipairs(g.pits or {}) do
 			if p.old and level.object_by_id(p.id) then
@@ -445,6 +447,7 @@ tick = function()
 			end
 		end
 		if graves[n] and by_body[g.body] == n then cdr_bodies.hold_burning(g.body) end -- nobody loots it
+		if graves[n] and g.cross then cdr_grave.wire(g, show_info) end
 	end
 end
 
@@ -678,7 +681,7 @@ function begin(npc, job, body, tg)
 	local n = next_n
 	next_n = n + 1
 	graves[n] = {
-		body = job.body_id, body_sec = body:section(), camp = smart and smart.id, stage = 0, done = 0,
+		body = job.body_id, body_sec = body:section(), info = cdr_grave.describe(body), camp = smart and smart.id, stage = 0, done = 0,
 		n = max(#MOUNDS, floor(v.dig_ms / DIG_MS + 0.5)), -- never more than one mound per stroke: each one is seen (Expand 2026-12-24)
 		t0 = utils_data.CTime_to_table(game.get_game_time()), life_s = v.grave_s * (level.get_time_factor() or 1),
 	}
@@ -1019,6 +1022,12 @@ function step(npc, job, tg)
 		end
 	end
 	return false
+end
+
+function grave_of_cross(id)
+	for _, g in pairs(graves) do
+		if g.cross == id then return g end
+	end
 end
 
 -- Tests: the saved record of grave n (read only), the NPC at work there.

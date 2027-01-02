@@ -2,6 +2,7 @@
 
 ## 2.1.0-test10
 
+- Graves can be read: press Use on a cross to see who lies there (name, faction, rank, time of death) and a short epitaph (MCM "Read the graves", on by default). Where the time of death is not known, the time of burial is shown. Graves dug before this version have nothing to read.
 - New flames on burning bodies: upright tongues between the round flames, with a little blue low on the body.
 - Fix: for a burer, chimera or big pseudogiant the fire's damage zone is placed at the body, not beside it.
 

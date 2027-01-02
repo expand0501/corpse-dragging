@@ -1,0 +1,123 @@
+-- Corpse Dragging by Expand - the grave's window: the use key on the cross shows who lies there and a short epitaph.
+-- The facts are taken from the body when the grave is dug (cdr_bury begin) and saved with the grave; the window only shows them.
+-- The epitaph is a faction line, a rank line and a closing line (st_cdr_grave.xml), picked by the body's id: the same grave always
+-- reads the same. No line says how the stalker died: the mod does not know it.
+-- The time of death is noted when a stalker dies (Quark has no game_death_time). Not noted and not told by the engine: the window
+-- says when it was buried instead. Not noted: it died offline, before this version, or with no stalker or monster as the killer
+-- (anomaly, fire; xr_motivator sends no npc_on_death_callback then).
+
+local CROSS_SECTION = "cdr_grave_cross"
+local FACTION_LINES, TIER_LINES, CLOSING_LINES = 2, 3, 12
+local FACTIONS = { stalker = true, bandit = true, dolg = true, freedom = true, csky = true, ecolog = true, killer = true, army = true, monolith = true, renegade = true, greh = true, isg = true }
+local TIERS = { novice = 1, trainee = 1, experienced = 2, professional = 2, veteran = 2, expert = 3, master = 3, legend = 3 }
+
+local window -- the open one
+local deaths = {} -- saved: stalker id -> CTime table of its death
+
+-- What the grave remembers about the body: plain values, saved with it.
+function describe(body)
+	local died = deaths[body:id()]
+	if not died and body.game_death_time then
+		local t = utils_data.CTime_to_table(body:game_death_time())
+		if t.Y > 2000 then died = t end -- 0 for a body that was spawned dead (alife_creature_abstract.cpp)
+	end
+	return {
+		name = body:character_name(), comm = body:character_community(), rank = ranks.get_obj_rank_name(body),
+		died = died or utils_data.CTime_to_table(game.get_game_time()), buried = not died or nil,
+	}
+end
+
+-- The string ids of the epitaph, in order. An unknown faction or rank has no line.
+function epitaph(info, body_id)
+	local ids = {}
+	if FACTIONS[info.comm] then ids[#ids + 1] = "st_cdr_grave_f_" .. info.comm .. "_" .. (body_id % FACTION_LINES + 1) end
+	local tier = TIERS[info.rank]
+	if tier then ids[#ids + 1] = "st_cdr_grave_r_" .. tier .. "_" .. (math.floor(body_id / FACTION_LINES) % TIER_LINES + 1) end
+	ids[#ids + 1] = "st_cdr_grave_c_" .. (math.floor(body_id / (FACTION_LINES * TIER_LINES)) % CLOSING_LINES + 1)
+	return ids
+end
+
+function close()
+	if window then window:HideDialog() end
+	window = nil
+end
+
+function is_open() -- tests
+	return window ~= nil
+end
+
+class "CdrGraveWindow" (CUIScriptWnd)
+function CdrGraveWindow:__init(info, body_id) super()
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	local xml = CScriptXmlInit()
+	xml:ParseFile("ui_cdr_grave.xml")
+	local back = xml:InitStatic("back", self)
+	local function field(name, text)
+		xml:InitTextWnd("back:" .. name, back):SetText(text)
+	end
+	local d = info.died
+	local lines = epitaph(info, body_id)
+	for i = 1, #lines do lines[i] = game.translate_string(lines[i]) end
+	field("name", info.name)
+	field("about", game.translate_string(info.comm) .. ", " .. game.translate_string("st_rank_" .. info.rank))
+	field("died", string.format("%s %02d.%02d.%d, %02d:%02d", game.translate_string(info.buried and "st_cdr_grave_buried" or "st_cdr_grave_died"), d.D, d.M, d.Y, d.h, d.m))
+	field("epitaph", table.concat(lines, "\\n"))
+	field("hint", game.translate_string("st_cdr_grave_close"))
+end
+
+function CdrGraveWindow:Update()
+	CUIScriptWnd.Update(self)
+	if not db.actor or not db.actor:alive() then close() end
+end
+
+function CdrGraveWindow:OnKeyboard(dik, action)
+	CUIScriptWnd.OnKeyboard(self, dik, action)
+	if action == ui_events.WINDOW_KEY_PRESSED and (dik == DIK_keys.DIK_ESCAPE or dik_to_bind(dik) == key_bindings.kUSE) then
+		close()
+	end
+	return true
+end
+
+local function on_use(obj)
+	local g = cdr_bury.grave_of_cross(obj:id())
+	if not g or not g.info or not actor_menu.is_hud_free() then return end
+	close()
+	window = CdrGraveWindow(g.info, g.body)
+	window:ShowDialog(true)
+end
+
+-- Every second for a grave with a cross (cdr_bury): an object that comes online again has lost its tip and its callback.
+function wire(g, on)
+	local obj = level.object_by_id(g.cross)
+	if not obj or obj:section() ~= CROSS_SECTION then return end
+	on = on and g.info ~= nil
+	obj:set_tip_text(on and "st_cdr_grave_use" or "")
+	obj:set_callback(callback.use_object, on and on_use or nil)
+end
+
+local function on_death(npc)
+	deaths[npc:id()] = utils_data.CTime_to_table(game.get_game_time())
+end
+
+-- The body is gone: its id may be given to a new one.
+local function on_unregister(se_obj)
+	if se_obj and se_obj.id then deaths[se_obj.id] = nil end
+end
+
+local function save_state(m_data)
+	m_data.cdr_grave = next(deaths) and { deaths = deaths } or nil
+end
+
+local function load_state(m_data)
+	local d = m_data.cdr_grave
+	m_data.cdr_grave = nil
+	deaths = d and d.deaths or {}
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_net_destroy", close)
+	RegisterScriptCallback("npc_on_death_callback", on_death)
+	RegisterScriptCallback("server_entity_on_unregister", on_unregister)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+end

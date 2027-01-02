@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- Corpse Dragging by Expand: the window of a grave (cdr_grave.script) -->
+<w>
+	<back x="292" y="184" width="440" height="360" stretch="1">
+		<texture>ui_inGame2_message_box</texture>
+		<name x="40" y="34" width="360" height="24">
+			<text font="graffiti22" r="238" g="195" b="90" align="c"/>
+		</name>
+		<about x="40" y="68" width="360" height="20">
+			<text font="letterica18" r="200" g="200" b="190" align="c"/>
+		</about>
+		<died x="40" y="92" width="360" height="20">
+			<text font="letterica16" r="160" g="160" b="150" align="c"/>
+		</died>
+		<epitaph x="40" y="136" width="360" height="170" complex_mode="1">
+			<text font="letterica18" r="235" g="235" b="225" align="c"/>
+		</epitaph>
+		<hint x="40" y="318" width="360" height="18">
+			<text font="letterica16" r="130" g="130" b="125" align="c"/>
+		</hint>
+	</back>
+</w>

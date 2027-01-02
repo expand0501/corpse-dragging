@@ -35,6 +35,7 @@ The rules in short. Dates, numbers, file names and reasons of each row: `docs\no
 | Burying | stalkers neutral or friendly to the working NPC's faction are buried, others burned; graves of one camp side by side, 3 m apart | `burying` (on), `dig_time` (65 s), `grave_time` (30 min) **MCM**; rest **fixed** |
 | Player burns a body | not here: the own pouring and lighting was removed 2027-01-02 (Expand), Gasoline Trails does it. It calls `cdr_burn.start(body, comm, true)`: works with the NPCs' burning off, not with the master switch off | **fixed** |
 | Sounds | own files; the fire's crackle belongs to the zone and ignores both options | `sounds` (on), `sound_volume` (100 %) **MCM** |
+| Reading a grave (Expand 2027-01-02: neutral epitaph, own texts) | use on the cross opens a window: name, faction, rank, time of death (else "Buried" + burial time, also for anomaly, fire and offline deaths), three epitaph lines picked by faction, rank tier and body id; texts `st_cdr_grave.xml` | `grave_info` **MCM** (on); rest **fixed** |
 | Line at the grave | approved list per voice (`docs\grave-lines.md`), spoken by the NPC itself; no fitting recording = silence, only the bowed head | **fixed** |
 
 - Costly work approved: per-frame ragdoll pull only while a drag, carry, toss or one-NPC throw runs, up to 5 bodies at once; the giant's wide way search.
@@ -47,7 +48,7 @@ The rules in short. Dates, numbers, file names and reasons of each row: `docs\no
 
 - `cdr_bodies`: which body, which NPC, drop points, reservations, teams. `cdr_scheme`: the NPC's job from grab to way home. `cdr_route`: ways.
 - `cdr_pull`: the forces; rows `BODY_DEFAULT`, `STALKER`, `MUTANT`, `LURKER` (kikimora, by section name), `FIT`, `TEAM_LEGS`.
-- `cdr_burn`, `cdr_toss`, `cdr_unlit`, `cdr_warm`: fire, throw, bodies not lit yet, warm hands. `cdr_bury`, `cdr_row`, `cdr_lines`: graves. `cdr_carry`: tushkano and rat in the hand.
+- `cdr_burn`, `cdr_toss`, `cdr_unlit`, `cdr_warm`: fire, throw, bodies not lit yet, warm hands. `cdr_bury`, `cdr_row`, `cdr_lines`, `cdr_grave` (window, `ui_cdr_grave*.xml`): graves. `cdr_carry`: tushkano and rat in the hand.
   `cdr_fuel`: the NPC's fuel can. `cdr_sound`, `cdr_settings`, `cdr_mcm`.
 - Every bone check goes through `cdr_settings.bone_id` (a missing bone gives 65535); never use `get_element_by_bone_id` (crash).
 - Motions are built by `tools\cdr_build_drag.py` (`-- left` for the giant) and checked by `tools\cdr_verify_omf.py`.
@@ -87,6 +88,7 @@ Conflicts: none known.
 - The fire stays above a body sinking into the ground. Another direction and the third failure after a caught body.
 
 **Never tried in game**
+- Grave window: Russian text and line breaks, 4:3 layout, Esc / use closing it, a load with graves.
 - Base GAMMA (profile `G.A.M.M.A`, own save, `-Isolated`): last, after everything else (Expand 2026-12-10); its drag-speed branch too.
 - Modded exes without Quark and Quark without Atmospherics: heat mark; DX9 fallback. Only Quark can be tested for now (Expand).
 - Real gate and other bodies than the dog when caught; kikimora: the rail's solidity and a fail at the old force. Five drags at once (three proven).

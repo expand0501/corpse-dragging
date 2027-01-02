@@ -23,6 +23,7 @@ Rule | kept by | from. Decisions behind them: `CLAUDE.md`. Checked by `tests\uni
 
 19. The NPCs burn bodies only with `burning` on. The player's fire (Gasoline Trails, `start` with `by_player`) needs only the master switch; with `burning` off no fire spreads | `cdr_burn` `on_drop`, `start` | decision 2026-12-26, 2027-01-02
 20. Where a body lies is read from a bone it has, never from `position()` while it has one | `cdr_burn.fire_point` | review 2026-12-31, finding 4
+21. The grave's window shows only what was read off the body or noted at the death, saved with the grave; no line claims how the stalker died; without a known time of death it says "Buried" | `cdr_grave` `describe`, `epitaph`; `cdr_bury.begin` | 2.1.0, Expand
 
 ## State table: a body dropped to be burned
 

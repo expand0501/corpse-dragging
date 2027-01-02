@@ -24,6 +24,8 @@ local function world()
 		vector = vec, time_global = function() return w.now end,
 		cdr_settings = { get = function() return w.settings end, log = function(f, ...) w.log = (w.log or "") .. string.format(f, ...) .. "\n" end, warn = function(f, ...) error("warned: " .. string.format(f, ...)) end,
 			bone_id = function(_, name) return name end },
+		cdr_grave = { describe = function() return { name = "Vasya", comm = "stalker", rank = "novice", died = { Y = 2012, M = 5, D = 1, h = 10, m = 5, s = 0, ms = 0 } } end,
+			wire = function(g, on) w.wired = { cross = g.cross, on = on, info = g.info } end },
 		cdr_bodies = {
 			camp_of = function() return { id = w.camp or 5 } end, claim = function() end, hold_burning = function() end,
 			drop_ring = function() return 50 + w.settings.drop_distance.base end,
@@ -890,6 +892,27 @@ T.test("1.5.0: somebody shoves the digger away: it walks back and goes on, no st
 	end
 	T.eq(why, "pushed away too often")
 	T.ok(job.gave_up)
+end)
+
+T.test("the grave keeps what its window shows, also over a save; its cross is wired every check, off with the switch", function()
+	local w = world()
+	w.settings.grave_info = true
+	local npc, body, job = start(w)
+	T.eq(run(w, npc, job, 120000), "done")
+	local m = {}
+	w.cb.save_state(m)
+	w.cb.load_state(m)
+	w.cb.actor_on_first_update()
+	local g = w.bury.get_grave(1)
+	T.eq(g.info.name, "Vasya")
+	tick(w, 2)
+	T.eq(w.wired.cross, g.cross)
+	T.eq(w.wired.on, true)
+	T.eq(w.bury.grave_of_cross(g.cross), g)
+	T.eq(w.bury.grave_of_cross(-1), nil)
+	w.settings.grave_info = false
+	tick(w, 2)
+	T.eq(w.wired.on, false)
 end)
 
 return T.run()

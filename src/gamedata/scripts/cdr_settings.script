@@ -1,4 +1,4 @@
--- Corpse Dragging 2.1.0-test10 by Expand - settings.
+-- Corpse Dragging 2.1.0-test11 by Expand - settings.
 -- One defaults table (also the MCM defaults), read once at game start and again on MCM Apply.
 MCM_ID = "corpse_dragging"
 
@@ -19,6 +19,7 @@ defaults = {
 	burying = true,        -- neutral and friendly stalkers are buried (cdr_bury); off: burned like the others
 	dig_time = 65,         -- s: how long an NPC digs for one grave; 65 = 8 strokes, one for each mound (cdr_bury)
 	grave_time = 30,       -- real minutes a grave stays
+	grave_info = true,     -- the use key on a grave's cross shows who lies there (cdr_grave)
 	sounds = true,         -- the mod's own sounds (cdr_sound)
 	sound_volume = 100,    -- %, on top of the game's own volume
 	burning = true,        -- bodies are burned (cdr_burn); off: as 1.0.0
@@ -97,6 +98,7 @@ local function load_values()
 		carry_tiny = read("carry_tiny") == true,
 		team_giant = read("team_giant") == true,
 		burying = read("burying") == true,
+		grave_info = read("grave_info") == true,
 		dig_ms = math.min(120, math.max(65, number("dig_time"))) * 1000,
 		grave_s = math.min(120, math.max(1, number("grave_time"))) * 60,
 		sounds = read("sounds") == true,

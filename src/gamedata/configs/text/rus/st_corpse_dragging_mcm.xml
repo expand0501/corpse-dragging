@@ -98,6 +98,12 @@
 	<string id="ui_mcm_corpse_dragging_bury_title">
 		<text>Погребение</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_grave_info">
+		<text>Надписи на могилах</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_grave_info_desc">
+		<text>Нажми клавишу использования на кресте, чтобы узнать, кто там лежит: имя, группировка, ранг, время смерти и несколько слов. У могил, вырытых до этой версии, надписи нет.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burying">
 		<text>Хоронить нейтральных и дружественных сталкеров</text>
 	</string>

@@ -98,6 +98,12 @@
 	<string id="ui_mcm_corpse_dragging_bury_title">
 		<text>Burying</text>
 	</string>
+	<string id="ui_mcm_corpse_dragging_grave_info">
+		<text>Read the graves</text>
+	</string>
+	<string id="ui_mcm_corpse_dragging_grave_info_desc">
+		<text>Press use on a grave's cross to see who lies there: name, faction, rank, time of death and a few words. Graves dug before this version have nothing to show.</text>
+	</string>
 	<string id="ui_mcm_corpse_dragging_burying">
 		<text>Bury neutral and friendly stalkers</text>
 	</string>

@@ -2303,3 +2303,10 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Offline: 8 files, 0 failed; mod-check: 0 errors, 4 old `lua-limits` warnings; `gamma-reviewer`: no findings.
 - Game run `20270102-092549` (suite `cdr2`, profile `Claude Test`, Quark): `basics`, `take_over` PASS, an NPC pours and lights, the body burns; `cdr_player` and the slot 10 entries are gone. Then a crash in Useful Idiots (`illish\lib\npc.lua:494`, `beh` nil, danger callback), right after a stalker and a live dog were spawned (cause inferred). Burning gasoline lighting a body not seen in game yet.
 - Game run `20270102-093047` (suite `gt`, `corpses`, profile `Claude Test`, Quark): PASS, 11 checks: burning gasoline lights dead bodies and a dead dog through Corpse Dragging.
+
+## 2.1.0-test11: reading the graves (2027-01-02)
+
+- Expand: a use button on the grave with a window about the dead and a short neutral epitaph. New `cdr_grave`, MCM `grave_info`.
+- Offline: 9 files, 0 failed; `gamma-reviewer`: one limit (Quark has no `game_death_time`; anomaly / fire deaths send no callback, so "Buried"), kept as the fallback.
+- Game run `20270102-182409` (suite `cdr`, `grave_info`, profile `Claude Test`, Quark): PASS, 25 checks; tip on the cross, use opens the window (English, 16:9, seen in screenshots), closed by script.
+- Runs `20270102-180841` and `181517` failed on faults of the test (use pressed before the view settled; action id instead of key). `181517` also failed `cross_set_by_hand` (cross not seen in the digger's hands), passed in the two other runs; cause unknown.
