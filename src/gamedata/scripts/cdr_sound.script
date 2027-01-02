@@ -49,16 +49,6 @@ function begin(npc, kind, p, delay)
 	return snd
 end
 
--- A sound in the player's ears, by its file name; returns it to stop it with, or nil.
-function own(name)
-	local v = cdr_settings.get()
-	if not v.sounds then return end
-	local snd = sound_object(name)
-	snd:play(db.actor, 0, sound_object.s2d)
-	snd.volume = v.sound_volume
-	return snd
-end
-
 -- Called by cdr_pull on every frame of a drag: works every DRAG_MS. The scrape is as loud as the body is fast; it rests while the body does.
 function drag(body_id, now)
 	local s = scrapes[body_id]

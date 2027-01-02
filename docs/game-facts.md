@@ -32,6 +32,7 @@ Fact | source | mirror | date read. Read a line again when its source file chang
 - Part of a stalker's loot is made at the first use of the body or when an NPC loots it; `death_dropped` is saved then | `death_manager.script:187-191`, `xr_motivator.script:411-413`, `xr_corpse_detection.script:504` | vanilla | 2026-12-27
 
 ## The player's hands and keys
+(used by Gasoline Trails; here no longer since 2.1.0-test10)
 - `game.play_hud_motion` returns the length in ms, 0 when section or motion is missing or the motion has no StopAtEnd flag (it then plays until replaced); `game.hud_motion_allowed()` is false while it plays and while an item is drawn or put away | `player_hud.cpp:2095-2160, 2447` | xray-monolith-baseline | 2026-12-31
 - `game.play_hud_motion` over a running motion: its `item_visual` replaces the running one's item at once, with `bMixIn` the hands blend by the new motion's accrue; at its end `StopScriptAnim`. FDDA Redone's action (`lam2`) ends by its own timer and does not look at the motion | `player_hud.cpp:2095-2205, 2015`; `lam2.script` `actor_on_update` | xray-monolith-baseline | 2026-12-31
 - `level.add_attachment(name, model)`: a model in the world; `set_position`, `set_rotation(h, p, b)` in degrees move it, its scale is ignored. A model without bone shapes gets no physics: one log line "Failed to create physics shell!", harmless | `script_attachment_manager.cpp:771-828, 946-1006`, `level_script.cpp:2632` | xray-monolith-baseline, Quark 1.5.5 | 2026-12-31

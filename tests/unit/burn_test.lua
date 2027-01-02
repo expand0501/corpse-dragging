@@ -189,6 +189,25 @@ T.test("no fire: switch off, living body, second start on the same body", functi
 	T.eq(w.burn.start(b), nil)
 end)
 
+T.test("the player's fire (Gasoline Trails): burns with the NPCs' burning off, not with the mod off", function()
+	local w = world()
+	local b = body(w)
+	w.settings.burning, w.settings.enabled = false, false
+	T.eq(w.burn.start(b, nil, true), nil)
+	w.settings.enabled = true
+	T.eq(w.burn.start(b), nil)
+	T.eq(w.burn.start(b, nil, true), 1)
+end)
+
+T.test("the place of a body without bip01 bones (burer, chimera, big pseudogiant) is read from the bones it has", function()
+	local w = world()
+	local b = body(w, true)
+	b.bones = { spine = 0.3, hip = 0.1 }
+	T.eq(w.burn.fire_point(b).x, 1.3)
+	b.bones = { hip = 0.1 }
+	T.eq(w.burn.fire_point(b).x, 1.1)
+end)
+
 T.test("a burning body is held against looters: at the start and every check while it burns, not after the ash", function()
 	local w = world()
 	local b, id = body(w)

@@ -1,50 +1,9 @@
 # Changelog
 
-## 2.1.0-test9
-
-- Fix: the MCM list of the key held to burn a body shows Shift, Ctrl and Alt instead of text ids.
-
-## 2.1.0-test8
+## 2.1.0-test10
 
 - New flames on burning bodies: upright tongues between the round flames, with a little blue low on the body.
-
-## 2.1.0-test7
-
-- Fix: with FDDA Redone, "Pour on the body" in the item menu works.
-- Fix: "Your hands are not free" when FDDA Redone brought your detector back after you chose to pour from the item menu.
-- Fix: a dead burer or big pseudogiant could answer "Step closer to the body" although you stood right next to it.
-- Fix: for a burer, chimera or big pseudogiant the player's hints and the fire's damage zone are placed at the body, not beside it.
-- Fix: without a smoke motion (plain Anomaly, joints, cigars, tobacco) the ember no longer flies before the smoke ends.
-- Fix: asking to burn a body beside a fire no longer makes that fire burn it for nothing.
-
-## 2.1.0-test6
-
-- With FDDA Redone the cigarette at the end of a smoke is now thrown forward to the soaked body, turning over in the air with its tip glowing. Its way is worked out for where the body lies. Before, the hand flicked it to the side while an ember flew to the body. Every other smoke ends as FDDA Redone made it.
-
-## 2.1.0-test5
-
-- With FDDA Redone the ember now flies to the body the moment the fingers flick the cigarette away, in the short and the long smoke. Before, it came almost a second later.
-
-## 2.1.0-test4
-
-- Fix: the thrown match flies to the body in one curve. Before, it first began to fall at your feet and then changed its way.
-
-## 2.1.0-test3
-
-- At the end of a smoke a small ember now flies from your hand to the soaked body, and the body lights when it lands.
-
-## 2.1.0-test2
-
-- Fix: a second burning match no longer falls at your feet; only the match that flies to the body is seen.
-
-## 2.1.0-test1
-
-You can now burn bodies yourself, in first person.
-
-- Stand right next to a dead body and press Alt + use, or choose "Pour on the body" in the item menu of kerosene or a fuel canister: you pour fuel on it, and body and ground get wet. No new key bind; the modifier (Shift, Ctrl, Alt) is in MCM.
-- Step back and press the same keys: you strike a match and throw it. Or smoke: the cigarette you drop at the end lights the soaked body (MCM).
-- Works also when the NPCs' burning is switched off; then your fire does not spread to other bodies.
-- Three new settings: burning bodies yourself, the modifier, cigarettes light soaked bodies. "Enable corpse dragging" off switches this off too.
+- Fix: for a burer, chimera or big pseudogiant the fire's damage zone is placed at the body, not beside it.
 
 ## 2.0.3
 

@@ -98,7 +98,6 @@ local function world()
 			is_waiting = function() return w.waits or false end,
 			at_edge = function(p) return w.fire ~= nil and p:distance_to(w.fire) < 2 end,
 		},
-		cdr_player = { is_held = function(id) return w.held ~= nil and w.held[id] or false end },
 		cdr_bury = {
 			verdict = function() return w.bury and "bury" or w.settings.burning and "burn" or "leave" end,
 			judge = function() return w.bury and "bury" or w.settings.burning and "burn" or "leave" end,

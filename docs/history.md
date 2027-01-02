@@ -2295,3 +2295,11 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 ## 2.1.0-test9: names of the MCM list (2027-01-02)
 
 - `player_burn_mod`, the only list: its entry ids had `ui_mcm_` in front, where MCM never looks. Texts only, not played.
+
+
+## 2.1.0-test10: the player's own burning removed (2027-01-02)
+
+- Expand: Gasoline Trails does it, much expanded. Gone: `cdr_player`, its three options, texts, hands, match, cigarette, wet patch. Scripts are 2.0.3's again but for `cdr_burn`: `fire_point` (bodies without bip01 bones), `burnt` in `on_drop`, `start(..., by_player)` for Gasoline Trails.
+- Offline: 8 files, 0 failed; mod-check: 0 errors, 4 old `lua-limits` warnings; `gamma-reviewer`: no findings.
+- Game run `20270102-092549` (suite `cdr2`, profile `Claude Test`, Quark): `basics`, `take_over` PASS, an NPC pours and lights, the body burns; `cdr_player` and the slot 10 entries are gone. Then a crash in Useful Idiots (`illish\lib\npc.lua:494`, `beh` nil, danger callback), right after a stalker and a live dog were spawned (cause inferred). Burning gasoline lighting a body not seen in game yet.
+- Game run `20270102-093047` (suite `gt`, `corpses`, profile `Claude Test`, Quark): PASS, 11 checks: burning gasoline lights dead bodies and a dead dog through Corpse Dragging.

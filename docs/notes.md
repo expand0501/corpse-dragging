@@ -352,6 +352,8 @@ Expand: stalkers do not walk around the cross; they are to walk around it (not p
 
 ## Player burns a body, first person (PLAN 2026-12-26, for 2.1.0; approved by Expand 2026-12-26; hands and can accepted 2026-12-31, second clip with a falling stream waits for the verdict; no script yet)
 
+Removed 2027-01-02 (2.1.0-test10): Gasoline Trails does it. Files: commit `bb22c96`.
+
 Expand 2026-12-26: burning first (fuel and match scene plus the player's burn action), no burying yet.
 
 ### Flow: two steps, no key of its own (changed 2026-12-26: Expand does not want another key bind)
