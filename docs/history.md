@@ -2290,3 +2290,8 @@ Open items as they stood, unchanged text (2.0.3 has been released since).
 - Expand chose the combined look and asked for a little blue. `Claude Test`, Quark, live link, suite `gt`, fresh start 20270102-081746: `flames` (a man and a boar, day and night) and `corpses` (man, dog, one who dies in the fire) PASS. No script changed.
 - Run 20270102-080151 showed a white lump over the chest: round flames 2.5 -> 1.8 a second, tongues at 0.65 of their light.
 - Open: a grey-green patch in the flames of the boar at night, close up (the smoke in front of them? not confirmed).
+
+
+## 2.1.0-test9: names of the MCM list (2027-01-02)
+
+- `player_burn_mod`, the only list: its entry ids had `ui_mcm_` in front, where MCM never looks. Texts only, not played.

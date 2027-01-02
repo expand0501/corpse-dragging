@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0-test9
+
+- Fix: the MCM list of the key held to burn a body shows Shift, Ctrl and Alt instead of text ids.
+
 ## 2.1.0-test8
 
 - New flames on burning bodies: upright tongues between the round flames, with a little blue low on the body.

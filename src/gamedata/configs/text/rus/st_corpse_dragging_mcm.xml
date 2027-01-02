@@ -410,13 +410,13 @@
 	<string id="ui_mcm_corpse_dragging_player_burn_mod_desc">
 		<text>Удерживайте её и нажмите клавишу использования, глядя на труп, чтобы облить или поджечь его. Одна клавиша использования, как всегда, обыскивает тело. С Shift обычное перетаскивание тел игрой вблизи перестаёт работать.</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_shift">
+	<string id="corpse_dragging_player_burn_mod_lst_shift">
 		<text>Shift</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_ctrl">
+	<string id="corpse_dragging_player_burn_mod_lst_ctrl">
 		<text>Ctrl</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_alt">
+	<string id="corpse_dragging_player_burn_mod_lst_alt">
 		<text>Alt</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_smoke_ignite">

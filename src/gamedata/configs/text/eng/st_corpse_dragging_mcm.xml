@@ -410,13 +410,13 @@
 	<string id="ui_mcm_corpse_dragging_player_burn_mod_desc">
 		<text>Hold it and press the use key over a dead body to pour fuel or to light the body. The use key alone searches the body as always. With Shift you can no longer drag a body within reach the game's own way.</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_shift">
+	<string id="corpse_dragging_player_burn_mod_lst_shift">
 		<text>Shift</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_ctrl">
+	<string id="corpse_dragging_player_burn_mod_lst_ctrl">
 		<text>Ctrl</text>
 	</string>
-	<string id="ui_mcm_corpse_dragging_player_burn_mod_lst_alt">
+	<string id="corpse_dragging_player_burn_mod_lst_alt">
 		<text>Alt</text>
 	</string>
 	<string id="ui_mcm_corpse_dragging_smoke_ignite">
